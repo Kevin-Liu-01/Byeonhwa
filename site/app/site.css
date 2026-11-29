@@ -49,6 +49,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .bar {
   position: fixed; top: 0; left: 0; right: 0; z-index: 3; display: flex; justify-content: space-between;
   align-items: baseline; padding: 18px var(--gutter); pointer-events: none;
+  background: var(--sheet); /* what scrolls under the name stays under it; every stage keeps its glyphs below */
 }
 .bar > * { pointer-events: auto; }
 .bar .name { font-size: var(--step-1); line-height: 1.2; }
