@@ -1,0 +1,528 @@
+"""Write the scroll story's data from the pipeline itself.
+
+    python port/story.py      # site/public/story/<input>.json and site/data/story-first.json
+
+Outlines are simplified so they hold no overlaps and fill the same even-odd or not.
+Every glyph on a stage is held as strokes: a median resampled to N points and the width
+of the drawn stroke along it, so the page can carry one stroke into another and every
+frame is drawn from real Utsushi strokes. Each glyph also keeps its drawn outline, which
+the page shows while a stage holds still.
+
+The stages: the Latin line, the strokes Utsushi measures in it, 永 built from them (each
+stroke from the letter the pipeline says it borrows from), hanzi, kana, Hangul as jamo and
+then as syllables, and Traditional Chinese with Hebrew. Links say which stroke of one stage
+becomes which stroke of the next. The finale sets "hello" in every script, each marked
+ported or source: a script is ported only where Utsushi keeps every counter of the source
+glyphs in all four inputs.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import pickle
+import sys
+from dataclasses import replace
+
+sys.path.insert(0, __file__.rsplit("/", 1)[0])  # -I drops the script folder; it holds only our code
+
+import numpy as np  # noqa: E402
+import pathops  # noqa: E402
+import skia  # noqa: E402
+import uharfbuzz as hb  # noqa: E402
+
+from build_font import contours  # noqa: E402
+from glyphs import Font  # noqa: E402
+from inputs import INPUTS  # noqa: E402
+from measure import _seg_dist, cjk_widths, measure  # noqa: E402
+from render import CENTER, draw_glyph, face_advance, glyph_parts, style_from  # noqa: E402
+from site_data import NAMES, borrowed, svg_d  # noqa: E402
+from skeleton import HEAVY_WGHT, heavy_widths, strokes  # noqa: E402
+from testset import ROOT, SOURCE, SOURCE_JP  # noqa: E402
+
+N = 16  # points per stroke
+V = ROOT / "vendor"
+FONTS = {"sc": SOURCE, "jp": SOURCE_JP, "tc": V / "noto-cjk-tc-vf/NotoSansCJKtc-VF.otf",
+         "he": V / "noto-hebrew/NotoSansHebrew[wdth,wght].ttf", "ar": V / "noto-arabic/NotoSansArabic[wdth,wght].ttf",
+         "th": V / "noto-thai/NotoSansThai[wdth,wght].ttf", "de": V / "noto-devanagari/NotoSansDevanagari[wdth,wght].ttf"}
+SOURCE_NAMES = {"tc": "Noto Sans CJK TC", "he": "Noto Sans Hebrew", "ar": "Noto Sans Arabic",
+                "th": "Noto Sans Thai", "de": "Noto Sans Devanagari"}
+LATIN_LINE = "Hello, jovial scripts"
+OUT = ROOT / "site/public/story"
+WIDE, NARROW = (1600, 900), (900, 1600)
+
+CAPTIONS = [
+    "Utsushi reads a Latin typeface and draws Chinese, Japanese and Korean with its strokes.",
+    "It measures each stroke of the Latin: the stem, the bar, the bowl, the diagonal, the terminal, the tail and the dot.",
+    "Each stroke of 永 takes its width and its ends from the letter it borrows from.",
+    "Hanzi are drawn from the same strokes.",
+    "Kana keep their curves.",
+    "Hangul syllables are built from jamo.",
+    "Utsushi draws each jamo and sets them into syllables.",
+    "Traditional Chinese and Hebrew port the same way.",
+]
+
+# the finale: hello in every script. "latin" rows come with the Latin input itself
+FINALE = [("Latin", "latin", "Hello"), ("Greek", "latin", "Γειά σας"), ("Cyrillic", "latin", "Привет"),
+          ("Chinese, simplified", "sc", "你好"), ("Chinese, traditional", "tc", "哈囉"), ("Japanese", "jp", "こんにちは"),
+          ("Korean", "sc", "안녕하세요"), ("Hebrew", "he", "שלום"), ("Arabic", "ar", "مرحبا"),
+          ("Thai", "th", "สวัสดี"), ("Devanagari", "de", "नमस्ते")]
+TRY_PORT = ("he", "ar", "th", "de")  # scripts beyond CJK, kept only where they hold up; TC is the CJK pipeline itself
+
+
+# ---- geometry ------------------------------------------------------------------------------
+
+def resample(pts: np.ndarray, closed: bool) -> np.ndarray:
+    p = np.vstack([pts, pts[:1]]) if closed and not np.allclose(pts[0], pts[-1]) else pts
+    sl = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+    if sl[-1] < 1e-6:
+        return np.repeat(p[:1], N, axis=0)
+    t = np.linspace(0, sl[-1], N)
+    return np.stack([np.interp(t, sl, p[:, 0]), np.interp(t, sl, p[:, 1])], 1)
+
+
+def record(pts: np.ndarray, polys, closed: bool) -> dict:
+    """A stroke as N points (y down) with the drawn width at each, from the outline."""
+    q = resample(pts, closed)
+    w = 2 * _seg_dist(q, polys) if polys else np.full(N, 40.0)
+    w = np.clip(w, 6, 400)
+    flat = np.column_stack([q[:, 0], -q[:, 1], w]).round(1).ravel().tolist()
+    return {"p": flat, "c": int(closed)}
+
+
+def holes(path: skia.Path, px: int = 160) -> int:
+    """Counters in an outline, read from a raster: the background regions that the
+    background around the glyph cannot reach. A counter thinner than a pixel at this
+    size does not count."""
+    b = path.computeTightBounds()
+    k = (px - 8) / max(b.width(), b.height(), 1)
+    surf = skia.Surface(px, px)
+    c = surf.getCanvas()
+    c.clear(skia.ColorWHITE)
+    c.translate(4 - b.left() * k, 4 + b.bottom() * k)
+    c.scale(k, -k)
+    c.drawPath(path, skia.Paint(Color=skia.ColorBLACK, AntiAlias=False))
+    ink = np.array(surf.makeImageSnapshot().toarray())[:, :, 0] < 128
+    seen = ink.copy()
+    count = 0
+    for sy, sx in [(0, 0)] + [tuple(q) for q in np.argwhere(~ink)]:
+        if seen[sy, sx]:
+            continue
+        stack, touches = [(sy, sx)], False
+        seen[sy, sx] = True
+        while stack:
+            y, x = stack.pop()
+            if y in (0, px - 1) or x in (0, px - 1):
+                touches = True
+            for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                if 0 <= ny < px and 0 <= nx < px and not seen[ny, nx]:
+                    seen[ny, nx] = True
+                    stack.append((ny, nx))
+        count += not touches
+    return count
+
+
+# ---- glyphs -----------------------------------------------------------------------------------
+
+def shaped(path, text: str, lang: str | None = None, wght: float = 400):
+    """(glyph name, x offset, y offset, advance) per glyph, in em units, in visual order."""
+    f = hb.Font(hb.Face(hb.Blob.from_file_path(str(path))))
+    tt = Font(path, wght)
+    if tt.variable:
+        f.set_variations({"wght": wght})
+    buf = hb.Buffer()
+    buf.add_str(text)
+    buf.guess_segment_properties()
+    if lang:
+        buf.language = lang
+    hb.shape(f, buf, {})
+    return [(tt.tt.getGlyphName(i.codepoint), p.x_offset * tt.k, p.y_offset * tt.k, p.x_advance * tt.k)
+            for i, p in zip(buf.glyph_infos, buf.glyph_positions)]
+
+
+class Glyphs:
+    def __init__(self):
+        self.table = {}
+
+    def latin(self, font: Font, g: str) -> str:
+        gid = "L:" + g
+        if gid not in self.table:
+            path = font.skpath(g)
+            polys = font.polys(g, 16) if font.glyph(g) else []
+            sts = []
+            try:
+                sts = strokes(font, g, 60) if polys else []
+            except Exception:  # noqa: BLE001 - a space or a glyph the thinning cannot read
+                sts = []
+            self.table[gid] = {"d": svg_d(skia.Simplify(path) or path), "a": round(font.advance(g), 1),
+                               "s": [record(st.pts, polys, st.closed) for st in sts]}
+        return gid
+
+    def ported(self, key: str, meds, s, rep: str, adv: float) -> str:
+        if key in self.table:
+            return key
+        dx = (1000 - adv) / 2 if abs(adv - 1000) >= 1 else 0.0
+        shifted = [replace(st, pts=st.pts + (dx, 0)) for st in meds] if dx else meds
+        out = (face_advance(adv, s) - 1000) / 2 if dx else 0.0
+        cx, cy = CENTER
+        recs = []
+        for path, _, st in glyph_parts(shifted, s, rep):
+            polys, _ = contours(path, 1.0)
+            pts = np.array([(cx + (x - cx) * s.sx, cy + (y - cy) * s.sy) for x, y in st.pts])
+            r = record(pts, polys, st.closed)
+            r["p"] = [v + out if i % 3 == 0 else v for i, v in enumerate(r["p"])]
+            recs.append(r)
+        drawn = draw_glyph(meds, s, rep, adv)
+        self.table[key] = {"d": svg_d(skia.Simplify(drawn) or drawn), "a": round(face_advance(adv, s), 1), "s": recs}
+        return key
+
+    def source(self, font: Font, g: str, tag: str) -> str:
+        gid = f"S:{tag}:{g}"
+        if gid not in self.table:
+            path = font.skpath(g)
+            self.table[gid] = {"d": svg_d(skia.Simplify(path) or path), "a": round(font.advance(g), 1), "s": []}
+        return gid
+
+
+class Medians:
+    """Stroke medians per source and glyph: the cached CJK set, or traced on demand."""
+
+    def __init__(self):
+        self.cache = pickle.loads((ROOT / "build/medians-full.pkl").read_bytes())
+        self.fonts = {}
+        self.stem = cjk_widths(Font(SOURCE, HEAVY_WGHT))["v"]
+
+    def get(self, src: str, g: str, ch: str | None = None):
+        if src in ("sc", "jp") and ch is not None:
+            key = ("ja:" + ch) if src == "jp" and ("ja:" + ch) in self.cache else ch
+            if self.cache.get(key):
+                return self.cache[key]
+        if src not in self.fonts:
+            self.fonts[src] = (Font(FONTS[src], 250), Font(FONTS[src], HEAVY_WGHT), Font(FONTS[src], 400))
+        light, heavy, _ = self.fonts[src]
+        if not light.glyph(g):
+            return []
+        return heavy_widths(heavy, g, strokes(light, g, 60), self.stem)
+
+    def regular(self, src: str) -> Font:
+        if src not in self.fonts:
+            self.fonts[src] = (Font(FONTS[src], 250), Font(FONTS[src], HEAVY_WGHT), Font(FONTS[src], 400))
+        return self.fonts[src][2]
+
+
+def port_word(G: Glyphs, M: Medians, s, label: str, src: str, text: str, lang=None):
+    """A word drawn by Utsushi: (gid, x offset, y offset, advance) per glyph."""
+    out = []
+    reg = M.regular(src)
+    for g, xo, yo, adv in shaped(FONTS[src], text, lang):
+        ch = next((c for c in text if reg.glyph(c) == g), None)
+        meds = M.get(src, g, ch)
+        if not meds:
+            continue
+        rep = ch or text[0]
+        gid = G.ported(f"P:{label}:{src}:{g}", meds, s, rep, reg.advance(g))
+        out.append((gid, xo, yo, G.table[gid]["a"]))  # the drawn glyph sits in its face advance
+    return out
+
+
+def source_word(G: Glyphs, M: Medians, src: str, text: str):
+    reg = M.regular(src)
+    return [(G.source(reg, g, src), xo, yo, adv) for g, xo, yo, adv in shaped(FONTS[src], text)]
+
+
+def latin_word(G: Glyphs, font: Font, path, text: str):
+    return [(G.latin(font, g), xo, yo, adv) for g, xo, yo, adv in shaped(path, text)]
+
+
+# ---- layout -------------------------------------------------------------------------------------
+
+def line(word, size: float, cx: float, base: float):
+    """Instances [gid, x, y, scale] for a word centred on cx with its baseline at base."""
+    k = size / 1000
+    total = sum(a for *_, a in word) * k
+    x, out = cx - total / 2, []
+    for gid, xo, yo, adv in word:
+        out.append([gid, round(x + xo * k, 1), round(base - yo * k, 1), round(k, 4)])
+        x += adv * k
+    return out
+
+
+def cjk_base(size: float, cy: float) -> float:
+    return cy + 0.38 * size  # the ideographic box's centre sits 380 units above the baseline
+
+
+def split(word, *counts):
+    out, i = [], 0
+    for c in counts:
+        out.append(word[i:i + c])
+        i += c
+    return out
+
+
+# ---- links between stages ---------------------------------------------------------------------
+
+def world(G: Glyphs, inst, off=None):
+    """Every stroke of a stage in world units: (instance, stroke, points, length, closed)."""
+    out = []
+    for ii, (gid, x, y, k) in enumerate(inst):
+        for si, r in enumerate(G.table[gid]["s"]):
+            p = np.array(r["p"]).reshape(-1, 3)[:, :2] * k + (x, y)
+            if off and off[ii]:
+                p = p + off[ii][si]
+            out.append((ii, si, p, float(np.hypot(*np.diff(p, axis=0).T).sum()), r["c"]))
+    return out
+
+
+def match(A, B, diag: float):
+    """Pair strokes of two stages by position, direction and length; the rest appear or go."""
+    cost = []
+    for a, (_, _, pa, la, _) in enumerate(A):
+        ca, da = pa.mean(0), pa[-1] - pa[0]
+        for b, (_, _, pb, lb, _) in enumerate(B):
+            cb, db = pb.mean(0), pb[-1] - pb[0]
+            cos = abs(np.dot(da, db)) / max(np.hypot(*da) * np.hypot(*db), 1e-6)
+            c = math.dist(ca, cb) / diag + 0.35 * (1 - cos) + 0.25 * abs(la - lb) / max(la, lb, 1)
+            cost.append((c, a, b))
+    cost.sort()
+    used_a, used_b, links = set(), set(), []
+    for c, a, b in cost:
+        if a in used_a or b in used_b or c > 0.75:
+            continue
+        used_a.add(a), used_b.add(b)
+        pa, pb = A[a][2], B[b][2]
+        rev = int(math.dist(pa[0], pb[-1]) + math.dist(pa[-1], pb[0]) < math.dist(pa[0], pb[0]) + math.dist(pa[-1], pb[-1]))
+        links.append([A[a][0], A[a][1], B[b][0], B[b][1], rev])
+    links += [[A[a][0], A[a][1], -1, -1, 0] for a in range(len(A)) if a not in used_a]
+    links += [[-1, -1, B[b][0], B[b][1], 0] for b in range(len(B)) if b not in used_b]
+    return links
+
+
+def identity(G: Glyphs, inst):
+    return [[i, k, i, k, 0] for i, (gid, *_) in enumerate(inst) for k in range(len(G.table[gid]["s"]))]
+
+
+PRIORITY = "jticaesrEovlH"  # a 永 stroke takes the letter it borrows its most telling part from
+
+
+def borrow_links(G: Glyphs, latin_inst, latin_word_glyphs, yong_inst, yong_borrow, off):
+    """Each stroke of 永 from a stroke of the letter it borrows from; other strokes go."""
+    letters = {}
+    for ii, (gid, *_) in enumerate(latin_inst):
+        letters.setdefault(latin_word_glyphs[ii], []).append(ii)
+    A = world(G, latin_inst, off)
+    B = world(G, yong_inst)
+    used, links = set(), []
+    for b, (bi, bk, pb, lb, _) in enumerate(B):
+        want = next((ch for ch in PRIORITY if ch in yong_borrow[bk] and ch in letters), None)
+        cands = [a for a, (ai, *_) in enumerate(A) if want and ai in letters[want] and a not in used]
+        if not cands:
+            cands = [a for a in range(len(A)) if a not in used]
+        db = pb[-1] - pb[0]
+
+        def fit(a):
+            pa = A[a][2]
+            da = pa[-1] - pa[0]
+            cos = abs(np.dot(da, db)) / max(np.hypot(*da) * np.hypot(*db), 1e-6)
+            short = want == "i" or want == "."
+            return (A[a][3] if short else -A[a][3] * cos)  # the dot: the shortest; others: long and aligned
+
+        a = min(cands, key=fit)
+        used.add(a)
+        pa = A[a][2]
+        rev = int(math.dist(pa[0], pb[-1]) + math.dist(pa[-1], pb[0]) < math.dist(pa[0], pb[0]) + math.dist(pa[-1], pb[-1]))
+        links.append([A[a][0], A[a][1], bi, bk, rev])
+    links += [[A[a][0], A[a][1], -1, -1, 0] for a in range(len(A)) if a not in used]
+    return links
+
+
+def explode(G: Glyphs, inst, amount: float):
+    """Per instance and stroke, an offset that pulls each stroke away from its glyph's middle."""
+    out = []
+    for gid, x, y, k in inst:
+        recs = G.table[gid]["s"]
+        if not recs:
+            out.append(None)
+            continue
+        cents = [np.array(r["p"]).reshape(-1, 3)[:, :2].mean(0) * k for r in recs]
+        mid = np.mean(cents, axis=0)
+        offs = []
+        for c in cents:
+            v = c - mid
+            n = np.hypot(*v)
+            offs.append((v / n * amount * k * 1000 * 0.22 + v * 0.35).round(1).tolist() if n > 1e-6 else [0.0, -amount * k * 220])
+        out.append(offs)
+    return out
+
+
+# ---- the story -------------------------------------------------------------------------------
+
+def build(label: str, path, G: Glyphs, M: Medians, src_m, cw, holds: dict) -> dict:
+    latin = Font(path, 400)
+    s = style_from(measure(latin), src_m, cw)
+    lw = latin_word(G, latin, path, LATIN_LINE)
+    chars = [c for c in LATIN_LINE]
+    lw_chars = chars[:len(lw)] if len(lw) == len(chars) else [""] * len(lw)
+    yong = port_word(G, M, s, label, "sc", "永")
+    hanzi = port_word(G, M, s, label, "sc", "你好")
+    kana = port_word(G, M, s, label, "jp", "こんにちは", "ja")
+    hangul = port_word(G, M, s, label, "sc", "안녕하세요", "ko")
+    extra = [port_word(G, M, s, label, src, text, lang) for src, text, lang in (("tc", "哈囉", "zh-Hant"), ("he", "שלום", None))
+             if src == "tc" or holds.get(src)]
+
+    stages = {"wide": [], "narrow": []}
+    for lay, (W, H) in (("wide", WIDE), ("narrow", NARROW)):
+        cx, cy = W / 2, H / 2
+        if lay == "wide":
+            L = line(lw, 150, cx, cy + 52)
+            Y = line(yong, 600, cx, cjk_base(600, cy))
+            HZ = line(hanzi, 380, cx, cjk_base(380, cy))
+            KA = line(kana, 270, cx, cjk_base(270, cy))
+            HG = line(hangul, 300, cx, cjk_base(300, cy))
+            WO = sum((line(w, 300, cx + (i - (len(extra) - 1) / 2) * 660, cjk_base(300, cy)) for i, w in enumerate(extra)), [])
+            L_chars = lw_chars
+        else:
+            a, b = split(lw, 6, len(lw) - 6)
+            b = b[1:]  # the space that started the second line
+            L = line(a, 120, cx, cy - 40) + line(b, 120, cx, cy + 120)
+            L_chars = lw_chars[:6] + lw_chars[7:]
+            Y = line(yong, 760, cx, cjk_base(760, cy))
+            HZ = line(hanzi, 400, cx, cjk_base(400, cy))
+            k1, k2 = split(kana, 3, 2)
+            KA = line(k1, 260, cx, cjk_base(260, cy - 150)) + line(k2, 260, cx, cjk_base(260, cy + 150))
+            h1, h2 = split(hangul, 3, 2)
+            HG = line(h1, 280, cx, cjk_base(280, cy - 150)) + line(h2, 280, cx, cjk_base(280, cy + 150))
+            WO = sum((line(w, 300, cx, cjk_base(300, cy + (i - (len(extra) - 1) / 2) * 420)) for i, w in enumerate(extra)), [])
+        parts_off = explode(G, L, 1.0)
+        hang_off = explode(G, HG, 0.8)
+        labels = part_labels(G, L, L_chars, parts_off)
+        yong_borrow = [st["letters"] for st in yong_letters(s, M)]
+        seq = [("latin", L, None, []), ("parts", L, parts_off, labels), ("yong", Y, None, yong_labels(s, M, Y)),
+               ("hanzi", HZ, None, []), ("kana", KA, None, []), ("jamo", HG, hang_off, []), ("hangul", HG, None, []),
+               ("world", WO, None, [])][:8 if extra else 7]
+        diag = math.hypot(W, H)
+        for i, (key, inst, off, lab) in enumerate(seq):
+            link = None
+            if i > 0:
+                pkey, pinst, poff, _ = seq[i - 1]
+                if key in ("parts", "hangul"):
+                    link = identity(G, inst)
+                elif key == "yong":
+                    link = borrow_links(G, pinst, L_chars, inst, yong_borrow, poff)
+                else:
+                    link = match(world(G, pinst, poff), world(G, inst, off), diag)
+            stages[lay].append({"key": key, "inst": inst, "off": off, "labels": lab, "link": link})
+
+    finale = []
+    for name, src, text in FINALE:
+        if src == "latin":
+            word = latin_word(G, latin, path, text) if all(latin.glyph(c) for c in text if c != " ") else None
+            status = "source" if word else "missing"
+            note = f"From {NAMES[label][1]}" if word else f"{NAMES[label][1]} has no {name}"
+        elif src in ("sc", "jp", "tc") or holds.get(src):
+            word = port_word(G, M, s, label, src, text, {"jp": "ja", "tc": "zh-Hant"}.get(src))
+            status, note = "ported", "Ported by Utsushi"
+        else:
+            word = source_word(G, M, src, text)
+            status, note = "source", f"From {SOURCE_NAMES[src]}: Utsushi loses its counters"
+        if word:
+            row = line(word, 1000, 0, 0)
+            finale.append({"name": name, "status": status, "note": note, "inst": row,
+                           "width": round(sum(a for *_, a in word), 1), "rtl": src in ("he", "ar")})
+        else:
+            finale.append({"name": name, "status": status, "note": note, "inst": [], "width": 0, "rtl": False})
+    names = {"tc": "Traditional Chinese", "he": "Hebrew"}
+    kept = [names[k] for k in ("tc", "he") if k == "tc" or holds.get(k)]
+    captions = CAPTIONS[:7] + ([f"{' and '.join(kept)} {'port' if len(kept) > 1 else 'ports'} the same way."] if kept else [])
+    return {"input": NAMES[label][0], "name": NAMES[label][1], "captions": captions,
+            "stages": stages, "finale": finale}
+
+
+def yong_letters(s, M: Medians):
+    meds = M.get("sc", None, "永")
+    parts = glyph_parts(meds, s, "永")
+    return [{"letters": letters} for _, letters, _ in borrowed(parts, s)]
+
+
+def yong_labels(s, M: Medians, inst):
+    """The Latin letter beside each borrowed end of 永, in world units."""
+    meds = M.get("sc", None, "永")
+    gid, x, y, k = inst[0]
+    out = []
+    for _, _, labels in borrowed(glyph_parts(meds, s, "永"), s):
+        for q, letter in labels:
+            out.append([letter, round(x + q[0] * k, 1), round(y - q[1] * k, 1)])
+    return out
+
+
+NAMED = {"H": "bar", "l": "stem", "o": "bowl", "v": "diagonal", "c": "terminal", "j": "tail", "i": "dot"}
+
+
+def part_labels(G: Glyphs, inst, chars, off):
+    """Names for the strokes Utsushi measures, beside the first letter of each kind."""
+    out, seen = [], set()
+    for ii, (gid, x, y, k) in enumerate(inst):
+        ch = chars[ii] if ii < len(chars) else ""
+        if ch not in NAMED or ch in seen or not G.table[gid]["s"]:
+            continue
+        seen.add(ch)
+        recs = G.table[gid]["s"]
+        pts = [np.array(r["p"]).reshape(-1, 3)[:, :2] for r in recs]
+        length = [np.hypot(*np.diff(q, axis=0).T).sum() for q in pts]
+        if ch == "i":
+            pick = int(np.argmin(length))  # the dot
+        elif ch == "H":
+            pick = int(np.argmax([abs(q[-1, 0] - q[0, 0]) - abs(q[-1, 1] - q[0, 1]) for q in pts]))  # the bar
+        else:
+            pick = int(np.argmax(length))
+        p = np.array(recs[pick]["p"]).reshape(-1, 3)[:, :2] * k + (x, y) + (off[ii][pick] if off and off[ii] else 0)
+        top = len(out) % 2 == 0
+        c = p.mean(0)
+        out.append([NAMED[ch], round(float(c[0]), 1), round(float(p[:, 1].min() - 75 if top else p[:, 1].max() + 90), 1)])
+    return out
+
+
+def main():
+    M = Medians()
+    src = Font(SOURCE, 400)
+    src_m, cw = measure(src), cjk_widths(src)
+    styles = {label: style_from(measure(Font(path, 400)), src_m, cw) for label, path, _ in INPUTS}
+    # which extra scripts hold up: every counter of the source kept, in every input
+    holds, report = {}, {}
+    words = {src: text for name, src, text in FINALE if src in TRY_PORT}
+    for src in TRY_PORT:
+        reg = M.regular(src)
+        ok = True
+        for g, *_ in shaped(FONTS[src], words[src]):
+            meds = M.get(src, g)
+            if not meds or not reg.glyph(g):
+                continue
+            want = holes(reg.skpath(g))
+            for label, s in styles.items():
+                got = holes(draw_glyph(meds, s, words[src][0], reg.advance(g)))
+                if got != want:
+                    ok = False
+                    report.setdefault(src, []).append(f"{g} {label}: {got} counters for {want}")
+        holds[src] = ok
+    print("holds", holds)
+    for src, lines in report.items():
+        print(" ", src, "; ".join(lines[:6]))
+    OUT.mkdir(parents=True, exist_ok=True)
+    first = None
+    for label, path, _ in INPUTS:
+        G = Glyphs()
+        data = build(label, path, G, M, src_m, cw, holds)
+        data["glyphs"] = G.table
+        data["holds"] = holds
+        (OUT / f"{data['input']}.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+        print(label, f"{(OUT / (data['input'] + '.json')).stat().st_size / 1024:.0f} KB")
+        if first is None:  # the first paint: the Latin line of the default input, no strokes
+            first = {lay: {"inst": data["stages"][lay][0]["inst"],
+                           "glyphs": {gid: G.table[gid]["d"] for gid, *_ in data["stages"][lay][0]["inst"]}}
+                     for lay in ("wide", "narrow")}
+            first["n"] = len(data["stages"]["wide"])
+            first["caption"] = data["captions"][0]
+    (ROOT / "site/data/story-first.json").write_text(json.dumps(first, ensure_ascii=False, separators=(",", ":")))
+
+
+if __name__ == "__main__":
+    main()

@@ -43,7 +43,7 @@ class Style:
     dot_width_punct: float = 93.0
     dot_taper: float = 0.45  # a dot's light end, in dot widths: the Latin's stroke contrast
     terminals: tuple = ()  # (out degrees, cut degrees or None, thickness share, ball or 0, key) per Latin terminal
-    script_square: tuple = (("han", 1.0), ("hangul", 1.0), ("kana", 0.35))  # share of the curve warp
+    script_square: tuple = (("han", 1.0), ("hangul", 1.0), ("kana", 0.35), ("other", 0.35))  # share of the curve warp
 
     def width(self, angle: float) -> float:
         """Straight strokes: the measured stem, bar and diagonals, by line angle."""
@@ -931,6 +931,8 @@ def script_of(ch: str) -> str:
         return "kana"
     if 0xAC00 <= cp <= 0xD7A3 or 0x1100 <= cp <= 0x11FF or 0x3130 <= cp <= 0x318F:
         return "hangul"
+    if 0x0590 <= cp <= 0x0DFF or 0x0E00 <= cp <= 0x0E7F or 0x0600 <= cp <= 0x06FF or 0xFB1D <= cp <= 0xFEFF:
+        return "other"  # Hebrew, Arabic, Indic and Thai: curves kept as kana keep theirs, no roofs
     return "han"
 
 

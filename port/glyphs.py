@@ -92,6 +92,9 @@ class Font:
         self.family = names.getDebugName(16) or names.getDebugName(1)
 
     def glyph(self, ch: str) -> str | None:
+        """The glyph for a character, or a glyph name given as is (shaped scripts)."""
+        if len(ch) != 1:
+            return ch if ch in self.gs else None
         return self.cmap.get(ord(ch))
 
     def advance(self, name: str) -> float:
