@@ -13,7 +13,9 @@ stroke from the letter the pipeline says it borrows from), hanzi, kana, Hangul a
 then as syllables, and Traditional Chinese with Hebrew. Links say which stroke of one stage
 becomes which stroke of the next. The finale sets "hello" in every script, each marked
 ported or source: a script is ported only where Utsushi keeps every counter of the source
-glyphs in all four inputs.
+glyphs in all four inputs. Greek and Cyrillic come with the Latin input; an input without
+them takes the letters they share with Latin from its own Latin, and the rest are drawn
+from Noto Sans's strokes in its measures.
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ from build_font import contours  # noqa: E402
 from glyphs import Font  # noqa: E402
 from inputs import INPUTS  # noqa: E402
 from measure import _seg_dist, cjk_widths, measure  # noqa: E402
-from render import CENTER, draw_glyph, face_advance, glyph_parts, style_from  # noqa: E402
+from render import CENTER, draw_glyph, face_advance, glyph_parts, script_of, style_from  # noqa: E402
 from site_data import NAMES, borrowed, svg_d  # noqa: E402
 from skeleton import HEAVY_WGHT, heavy_widths, strokes  # noqa: E402
 from testset import ROOT, SOURCE, SOURCE_JP  # noqa: E402
@@ -44,9 +46,12 @@ N = 16  # points per stroke
 V = ROOT / "vendor"
 FONTS = {"sc": SOURCE, "jp": SOURCE_JP, "tc": V / "noto-cjk-tc-vf/NotoSansCJKtc-VF.otf",
          "he": V / "noto-hebrew/NotoSansHebrew[wdth,wght].ttf", "ar": V / "noto-arabic/NotoSansArabic[wdth,wght].ttf",
-         "th": V / "noto-thai/NotoSansThai[wdth,wght].ttf", "de": V / "noto-devanagari/NotoSansDevanagari[wdth,wght].ttf"}
+         "th": V / "noto-thai/NotoSansThai[wdth,wght].ttf", "de": V / "noto-devanagari/NotoSansDevanagari[wdth,wght].ttf",
+         "ns": V / "noto-sans/NotoSans[wdth,wght].ttf"}
 SOURCE_NAMES = {"tc": "Noto Sans CJK TC", "he": "Noto Sans Hebrew", "ar": "Noto Sans Arabic",
-                "th": "Noto Sans Thai", "de": "Noto Sans Devanagari"}
+                "th": "Noto Sans Thai", "de": "Noto Sans Devanagari", "ns": "Noto Sans"}
+# Greek and Cyrillic letters drawn like Latin ones: an input without them takes these from its own Latin
+SHARED = dict(zip("АВЕКМНОРСТХаеорсухΑΒΕΖΗΙΚΜΝΟΡΤΥΧο", "ABEKMHOPCTXaeopcyxABEZHIKMNOPTYXo"))
 LATIN_LINE = "Hello, jovial scripts"
 OUT = ROOT / "site/public/story"
 WIDE, NARROW = (1600, 900), (900, 1600)
@@ -158,22 +163,28 @@ class Glyphs:
                                "s": [record(st.pts, polys, st.closed) for st in sts]}
         return gid
 
-    def ported(self, key: str, meds, s, rep: str, adv: float) -> str:
+    def ported(self, key: str, meds, s, rep: str, adv: float, source: skia.Path | None = None) -> str:
+        """A glyph drawn by Utsushi. CJK sits in the face (its advance and size from the
+        Latin); other scripts keep the source's scale and advance, and with the source's
+        outline keep its counters."""
         if key in self.table:
             return key
-        dx = (1000 - adv) / 2 if abs(adv - 1000) >= 1 else 0.0
+        native = script_of(rep) in ("other", "latin")
+        dx = (1000 - adv) / 2 if abs(adv - 1000) >= 1 and not native else 0.0
         shifted = [replace(st, pts=st.pts + (dx, 0)) for st in meds] if dx else meds
         out = (face_advance(adv, s) - 1000) / 2 if dx else 0.0
         cx, cy = CENTER
+        fx, fy = (1.0, 1.0) if native else (s.sx, s.sy)
         recs = []
-        for path, _, st in glyph_parts(shifted, s, rep):
+        for path, _, st in glyph_parts(shifted, s, rep, source):
             polys, _ = contours(path, 1.0)
-            pts = np.array([(cx + (x - cx) * s.sx, cy + (y - cy) * s.sy) for x, y in st.pts])
+            pts = np.array([(cx + (x - cx) * fx, cy + (y - cy) * fy) for x, y in st.pts])
             r = record(pts, polys, st.closed)
             r["p"] = [v + out if i % 3 == 0 else v for i, v in enumerate(r["p"])]
             recs.append(r)
-        drawn = draw_glyph(meds, s, rep, adv)
-        self.table[key] = {"d": svg_d(skia.Simplify(drawn) or drawn), "a": round(face_advance(adv, s), 1), "s": recs}
+        drawn = draw_glyph(meds, s, rep, adv, source)
+        self.table[key] = {"d": svg_d(skia.Simplify(drawn) or drawn),
+                           "a": round(adv if native else face_advance(adv, s), 1), "s": recs}
         return key
 
     def source(self, font: Font, g: str, tag: str) -> str:
@@ -220,8 +231,54 @@ def port_word(G: Glyphs, M: Medians, s, label: str, src: str, text: str, lang=No
         if not meds:
             continue
         rep = ch or text[0]
-        gid = G.ported(f"P:{label}:{src}:{g}", meds, s, rep, reg.advance(g))
+        source = reg.skpath(g) if script_of(rep) == "other" else None
+        gid = G.ported(f"P:{label}:{src}:{g}", meds, s, rep, reg.advance(g), source)
         out.append((gid, xo, yo, G.table[gid]["a"]))  # the drawn glyph sits in its face advance
+    return out
+
+
+def letters_style(m: dict, m_ns: dict):
+    """The input's own Latin measures, for letters drawn from Noto Sans: style_from keeps
+    how a source pairs with its own Latin, and Noto Sans's Greek and Cyrillic are its Latin."""
+    s = style_from(m, m_ns, {"v": m_ns["stem"], "h": m_ns["bar"], "dl": m_ns["diag_down_left"],
+                             "dr": m_ns["diag_down_right"], "hook_tip": m_ns["j_tail_thick"],
+                             "dot_width": m_ns.get("i_dot_size", m_ns["dot_size"]) * m_ns["stem"]})
+    return replace(s, curve=(m["o_top"], m["o_side"], m["stress_deg"]))
+
+
+def letter_scale(latin: Font, m: dict, ns: Font, m_ns: dict, ch: str) -> tuple[float, float]:
+    """Noto Sans to the input: capitals by cap height and H's width, the rest by x-height
+    and n's width, about the baseline."""
+    up = ch.isupper()
+    sy = m["cap"] / m_ns["cap"] if up else m["xheight"] / m_ns["xheight"]
+    ref = "H" if up else "n"
+    return latin.advance(latin.glyph(ref)) / ns.advance(ns.glyph(ref)), sy
+
+
+def letters_word(G: Glyphs, M: Medians, latin: Font, m: dict, label: str, text: str):
+    """Greek or Cyrillic for an input that has none. A letter the script shares with Latin
+    is the input's own (Р is its P); every other letter is drawn from Noto Sans's strokes in
+    the input's measures. None when a letter loses a counter of its source."""
+    ns = M.regular("ns")
+    m_ns = measure(ns)
+    s = letters_style(m, m_ns)
+    out = []
+    for ch in text:
+        if ch in SHARED or ch == " ":
+            g = latin.glyph(SHARED.get(ch, ch))
+            out.append((G.latin(latin, g), 0.0, 0.0, latin.advance(g)))
+            continue
+        g = ns.glyph(ch)
+        sx, sy = letter_scale(latin, m, ns, m_ns, ch)
+        meds = [replace(st, pts=st.pts * (sx, sy)) for st in M.get("ns", g)]
+        src = skia.Path(ns.skpath(g))
+        src.transform(skia.Matrix.Scale(sx, sy))
+        got, want = holes(draw_glyph(meds, s, ch, ns.advance(g) * sx, src)), holes(src)
+        if got != want:
+            print(f"  {label} {ch}: {got} counters for {want}")
+            return None
+        gid = G.ported(f"P:{label}:ns:{g}", meds, s, ch, ns.advance(g) * sx, src)
+        out.append((gid, 0.0, 0.0, G.table[gid]["a"]))
     return out
 
 
@@ -414,10 +471,13 @@ def build(label: str, path, G: Glyphs, M: Medians, src_m, cw, holds: dict) -> di
 
     finale = []
     for name, src, text in FINALE:
-        if src == "latin":
-            word = latin_word(G, latin, path, text) if all(latin.glyph(c) for c in text if c != " ") else None
-            status = "source" if word else "missing"
-            note = f"From {NAMES[label][1]}" if word else f"{NAMES[label][1]} has no {name}"
+        if src == "latin" and all(latin.glyph(c) for c in text if c != " "):
+            word = latin_word(G, latin, path, text)
+            status, note = "source", f"From {NAMES[label][1]}"
+        elif src == "latin":
+            word = letters_word(G, M, latin, measure(latin), label, text)
+            status = "ported" if word else "missing"
+            note = "Ported by Utsushi" if word else f"{NAMES[label][1]} has no {name}"
         elif src in ("sc", "jp", "tc") or holds.get(src):
             word = port_word(G, M, s, label, src, text, {"jp": "ja", "tc": "zh-Hant"}.get(src))
             status, note = "ported", "Ported by Utsushi"
@@ -498,7 +558,7 @@ def main():
                 continue
             want = holes(reg.skpath(g))
             for label, s in styles.items():
-                got = holes(draw_glyph(meds, s, words[src][0], reg.advance(g)))
+                got = holes(draw_glyph(meds, s, words[src][0], reg.advance(g), reg.skpath(g)))
                 if got != want:
                     ok = False
                     report.setdefault(src, []).append(f"{g} {label}: {got} counters for {want}")
