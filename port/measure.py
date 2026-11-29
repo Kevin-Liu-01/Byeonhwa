@@ -1,0 +1,271 @@
+"""Measure a Latin font's design details from its outlines.
+
+    python port/measure.py FONT [--wght 400]
+
+Every length is in units of a 1000-unit em unless its name says it is a ratio. The
+letters measured: l and H for stems, H for the bar, o for curve contrast, stress and
+curve tension, v for the two diagonals, c for the terminal cut, l for the head and foot
+serifs, E for the beak on an arm, H, E and l for corners, the period for the dot, and
+x, H, n and o for proportions and spacing.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import sys
+
+import numpy as np
+
+sys.path.insert(0, __file__.rsplit("/", 1)[0])  # -I drops the script folder; it holds only our code
+from glyphs import Font, area, bbox, ray, runs  # noqa: E402
+
+
+def _nearest(rs, x):
+    return min(rs, key=lambda r: abs((r[0] + r[1]) / 2 - x))
+
+
+def _width(rs):
+    return rs[1] - rs[0]
+
+
+def stems(f: Font) -> dict:
+    l = f.polys("l")
+    x0, y0, x1, y1 = bbox(l)
+    stem_l = _width(_nearest(runs(l, (y0 + y1) / 2), (x0 + x1) / 2))
+    H = f.polys("H")
+    hx0, _, hx1, cap = bbox(H)
+    left = runs(H, cap * 0.25)[0]
+    stem_H = _width(left)
+    bar_runs = runs(H, (hx0 + hx1) / 2, "x")
+    bar = _width(_nearest(bar_runs, cap / 2))
+    return {"stem": round(stem_l, 1), "stem_cap": round(stem_H, 1), "bar": round(bar, 1),
+            "contrast_straight": round(bar / stem_H, 3), "cap": round(cap, 1)}
+
+
+def bowl(f: Font) -> dict:
+    """o: curve contrast, stress and curve tension (superellipse exponent)."""
+    o = f.polys("o")
+    outer = max(o, key=lambda p: abs(area(p)))
+    inner = [p for p in o if p is not outer]
+    x0, y0, x1, y1 = bbox([outer])
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    side = np.mean([_width(r) for r in runs(o, cy)])
+    tb = runs(o, cx, "x")
+    top, bottom = _width(tb[-1]), _width(tb[0])
+    # ring thickness along rays from the centre; fit a + b cos 2t + c sin 2t
+    th, ts = [], []
+    for deg in range(0, 360, 5):
+        t = math.radians(deg)
+        hits = ray(o, (cx, cy), (math.cos(t), math.sin(t)))
+        if len(hits) >= 2:
+            th.append(hits[1] - hits[0]); ts.append(t)
+    ts, th = np.array(ts), np.array(th)
+    A = np.stack([np.ones_like(ts), np.cos(2 * ts), np.sin(2 * ts)], 1)
+    a, b, c = np.linalg.lstsq(A, th, rcond=None)[0]
+    thick_dir = math.degrees(0.5 * math.atan2(c, b))  # direction of the thickest part
+    stress = (thick_dir + 90) % 180 - 90  # thin axis tilt from vertical; + leans left at the top
+
+    def exponent(poly, up):
+        px0, py0, px1, py1 = bbox([poly])
+        qx, qy = (px0 + px1) / 2, (py0 + py1) / 2
+        ax, by = (px1 - px0) / 2, (py1 - py0) / 2
+        ns = []
+        for sx in (-1, 1):
+            d = (sx * ax, (1 if up else -1) * by)
+            s = ray([poly], (qx, qy), d)[0] / math.hypot(*d)
+            ns.append(-math.log(2) / math.log(s))
+        return float(np.mean(ns))
+
+    out = {"o_side": round(side, 1), "o_top": round(top, 1), "o_bottom": round(bottom, 1),
+           "contrast_curve": round(top / side, 3), "stress_deg": round(stress, 1),
+           "o_width_ratio": round((x1 - x0) / (y1 - y0), 3),
+           "superellipse_upper": round(exponent(outer, True), 3),
+           "superellipse_lower": round(exponent(outer, False), 3)}
+    if inner:
+        cnt = max(inner, key=lambda p: abs(area(p)))
+        out["counter_superellipse"] = round((exponent(cnt, True) + exponent(cnt, False)) / 2, 3)
+    return out
+
+
+def diagonals(f: Font, xh: float) -> dict:
+    """v: perpendicular thickness of the down-right (left) and down-left (right) strokes."""
+    v = f.polys("v")
+    ya, yb = xh * 0.4, xh * 0.62
+    ra, rb = runs(v, ya), runs(v, yb)
+    if len(ra) != 2 or len(rb) != 2:
+        return {}
+    out = {}
+    for i, key in ((0, "diag_down_right"), (1, "diag_down_left")):
+        ca, cb = sum(ra[i]) / 2, sum(rb[i]) / 2
+        ang = math.atan2(yb - ya, cb - ca)
+        w = (_width(ra[i]) + _width(rb[i])) / 2 * abs(math.sin(ang))
+        out[key] = round(w, 1)
+        out[key + "_angle"] = round(math.degrees(ang), 1)
+    return out
+
+
+def terminal(f: Font, stem: float) -> dict:
+    """c: the angle of the straight face that cuts its upper terminal, from horizontal."""
+    pen = f.outline("c")
+    x0, y0, x1, y1 = bbox(pen.polys)
+    cx = (x0 + x1) / 2
+    faces = []
+    for a, b in pen.lines:
+        mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+        if mx > cx and math.dist(a, b) > 0.3 * stem and my > (y0 + y1) / 2:
+            faces.append((my, a, b))
+    if not faces:
+        return {"terminal": "curved"}
+    _, a, b = max(faces)
+    ang = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+    ang = (ang + 90) % 180 - 90
+    # thickness of the terminal: the face length projected across the stroke
+    return {"terminal": "cut", "terminal_angle": round(ang, 1),
+            "terminal_face": round(math.dist(a, b), 1)}
+
+
+def _profile(polys, y_from, y_to, n=60):
+    ys = np.linspace(y_from, y_to, n)
+    return ys, [runs(polys, y) for y in ys]
+
+
+def serifs(f: Font, stem: float, xh: float) -> dict:
+    """l: the foot and head serifs as reach (stems past each side), depth and tip (stems)."""
+    l = f.polys("l")
+    x0, y0, x1, y1 = bbox(l)
+    mid = _nearest(runs(l, (y0 + y1) / 2), (x0 + x1) / 2)
+    out = {}
+    for end, (ya, yb) in (("foot", (y0 + 1, y0 + 0.35 * xh)), ("head", (y1 - 1, y1 - 0.35 * xh))):
+        ys, rs = _profile(l, ya, yb)
+        near = [(_nearest(r, sum(mid) / 2) if r else None) for r in rs]
+        widths = [(_width(n) if n else 0) for n in near]
+        top = [n for n in near[:30] if n]
+        first = (min(n[0] for n in top), max(n[1] for n in top))
+        reach_l = (mid[0] - first[0]) / stem
+        reach_r = (first[1] - mid[1]) / stem
+        # a foot serif reaches both ways (an l's tail reaches one); a head serif may reach one
+        if (min if end == "foot" else max)(reach_l, reach_r) < 0.2:
+            out[end] = {"serif": False}
+            continue
+        imax = int(np.argmax(widths))
+        depth = next((abs(y - ys[0]) for y, w in zip(ys[imax:], widths[imax:]) if w <= _width(mid) * 1.04),
+                     abs(yb - ya))
+        flat = next((abs(y - ys[0]) for y, w in zip(ys[imax:], widths[imax:]) if w < widths[imax] * 0.97), 0)
+        # tip: height of the serif just inside its outer end, on the wider side
+        if reach_l >= reach_r:
+            tx = first[0] + 0.06 * (mid[0] - first[0])
+        else:
+            tx = first[1] - 0.06 * (first[1] - mid[1])
+        tr = runs(l, tx, "x")
+        tip_run = min(tr, key=lambda r: abs(r[0] - y0) if end == "foot" else abs(r[1] - y1)) if tr else (0, 0)
+        tip = _width(tip_run)
+        # slope of the serif's outer edge across the stem (a sloped head reads as a wedge)
+        sa = runs(l, mid[0] + 0.1 * stem, "x"); sb = runs(l, mid[1] - 0.1 * stem, "x")
+        if end == "head" and sa and sb:
+            slope = math.degrees(math.atan2(max(r[1] for r in sb) - max(r[1] for r in sa), _width(mid) * 0.8))
+        else:
+            slope = 0.0
+        out[end] = {"serif": True, "reach_left": round(reach_l, 3), "reach_right": round(reach_r, 3),
+                    "depth": round(depth / stem, 3), "tip": round(tip / stem, 3),
+                    "flat": round(flat / stem, 3), "slope_deg": round(slope, 1)}
+    # the top of a sans l: its cut angle
+    sa = runs(l, mid[0] + 0.1 * stem, "x"); sb = runs(l, mid[1] - 0.1 * stem, "x")
+    if sa and sb:
+        out["stem_top_deg"] = round(math.degrees(math.atan2(max(r[1] for r in sb) - max(r[1] for r in sa),
+                                                             _width(mid) * 0.8)), 1)
+    return out
+
+
+def beak(f: Font, stem: float) -> dict:
+    """E: how far the end of the top arm runs past the arm's thickness, in stems."""
+    E = f.polys("E")
+    x0, y0, x1, y1 = bbox(E)
+    end = runs(E, x1 - 0.12 * stem, "x")
+    mid = runs(E, x0 + 1.6 * stem + 0.3 * (x1 - x0 - 1.6 * stem), "x")
+    if not end or not mid:
+        return {}
+    arm_end, arm = max(end, key=lambda r: r[1]), max(mid, key=lambda r: r[1])
+    return {"arm": round(_width(arm), 1), "beak": round((_width(arm_end) - _width(arm)) / stem, 3)}
+
+
+def corners(f: Font, stem: float) -> dict:
+    """Radius at outer corners (H bottom left, E top left, l top right), in stems."""
+    rs = []
+    for ch, corner in (("H", (0, 0)), ("E", (0, 1)), ("l", (1, 1)), ("H", (1, 1))):
+        ps = f.polys(ch, 48)
+        b = bbox(ps)
+        pt = np.array([b[2] if corner[0] else b[0], b[3] if corner[1] else b[1]])
+        d = min(np.min(np.hypot(*(p - pt).T)) for p in ps)
+        rs.append(d / (math.sqrt(2) - 1) / stem)
+    return {"corner_radius": round(float(np.median(rs)), 3), "corners_each": [round(r, 3) for r in rs]}
+
+
+def dot(f: Font, stem: float) -> dict:
+    ps = f.polys(".", 48)
+    x0, y0, x1, y1 = bbox(ps)
+    fill = abs(sum(area(p) for p in ps)) / ((x1 - x0) * (y1 - y0))
+    return {"dot_fill": round(fill, 3), "dot_size": round((x1 - x0) / stem, 3),
+            "dot": "square" if fill > 0.9 else "round"}
+
+
+def proportions(f: Font, stem: float) -> dict:
+    xh = bbox(f.polys("x"))[3]
+    cap = bbox(f.polys("H"))[3]
+    n = f.polys("n")
+    nx0, _, nx1, _ = bbox(n)
+    nr = runs(n, xh * 0.45)
+    counter = nr[1][0] - nr[0][1] if len(nr) >= 2 else float("nan")
+    adv_n = f.advance(f.glyph("n"))
+    adv_o = f.advance(f.glyph("o"))
+    o = bbox(f.polys("o"))
+    lower = "abcdefghijklmnopqrstuvwxyz"
+    mean_adv = np.mean([f.advance(f.glyph(c)) for c in lower])
+    return {"xheight": round(xh, 1), "xheight_ratio": round(xh / cap, 3),
+            "n_width_ratio": round((nx1 - nx0) / xh, 3),
+            "n_sidebearings": round((adv_n - (nx1 - nx0)) / adv_n, 3),
+            "o_sidebearings": round((adv_o - (o[2] - o[0])) / adv_o, 3),
+            "counter_ratio": round(counter / stem, 3),
+            "mean_lower_advance": round(float(mean_adv), 1)}
+
+
+def measure(f: Font) -> dict:
+    s = stems(f)
+    p = proportions(f, s["stem"])
+    out = {"font": f.family, "wght": f.wght}
+    out.update(s)
+    out.update(bowl(f))
+    out.update(diagonals(f, p["xheight"]))
+    out.update(terminal(f, s["stem"]))
+    out.update(serifs(f, s["stem"], p["xheight"]))
+    out.update(beak(f, s["stem_cap"]))
+    out.update(corners(f, s["stem"]))
+    out.update(dot(f, s["stem"]))
+    out.update(p)
+    return out
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    wght = 400
+    if "--wght" in args:
+        i = args.index("--wght"); wght = float(args[i + 1]); del args[i:i + 2]
+    for path in args:
+        print(json.dumps(measure(Font(path, wght)), ensure_ascii=False, indent=1))
+
+
+def cjk_widths(f: Font) -> dict:
+    """The CJK source's own stroke widths by direction: 王's stem and bars, 人's two strokes."""
+    wang = f.polys("王")
+    x0, _, x1, _ = bbox(wang)
+    v = _width(_nearest(runs(wang, 300), (x0 + x1) / 2))
+    h = float(np.mean([_width(r) for r in runs(wang, 0.3 * x0 + 0.7 * x1, "x")]))
+    ren = f.polys("人")
+    ya, yb = 120, 260
+    ra, rb = runs(ren, ya), runs(ren, yb)
+    out = {"v": round(v, 1), "h": round(h, 1)}
+    for i, key in ((0, "dl"), (1, "dr")):
+        ca, cb = sum(ra[i]) / 2, sum(rb[i]) / 2
+        ang = math.atan2(yb - ya, cb - ca)
+        out[key] = round((_width(ra[i]) + _width(rb[i])) / 2 * abs(math.sin(ang)), 1)
+    return out
