@@ -117,7 +117,6 @@ export default function Page() {
 
       <section className="four">
         <h2>Four inputs</h2>
-        <p>{data.four}</p>
         <div className="four-grid">
           {data.inputs.map((i) => (
             <figure key={i.id} style={{ ["--f" as string]: `"Latin ${i.id}"`, ["--p" as string]: `"Port ${i.id}"` }}>

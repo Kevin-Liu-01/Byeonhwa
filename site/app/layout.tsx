@@ -14,10 +14,13 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
+  metadataBase: new URL(data.url),
   title: data.name,
   description: data.description,
   authors: [{ name: "Kevin Liu" }],
   icons: { icon: [{ url: "/favicon.svg", type: "image/svg+xml" }] },
+  openGraph: { title: data.name, description: data.description, url: data.url, images: [{ url: "/og.png", width: 1200, height: 630 }] },
+  twitter: { card: "summary_large_image", title: data.name, description: data.description, images: ["/og.png"] },
 };
 
 // The saved theme and input, set before the first paint so neither pops.

@@ -1,0 +1,14 @@
+# Utsushi
+
+> Utsushi reads a Latin typeface and draws Chinese, Japanese and Korean characters with its stems, serifs, terminals and curves.
+
+- Noto Sans CJK draws most strokes of a character as their own overlapping outline.
+- Each outline is thinned to a line, and each end is marked free or joined to another stroke.
+- Each stroke takes its width and its ends from the Latin letters set beside it.
+- Every stroke is drawn again with the shapes measured from those letters.
+
+Each input becomes an installable test font of about 4,000 glyphs. It covers the kana, the 2,350 common Hangul syllables and the 1,000 most frequent hanzi, with Japanese forms for Japanese text. These paragraphs are set in the test font of the input chosen above.
+
+- Source and README: https://github.com/Kevin-Liu-01/Utsushi
+- Site: https://utsushi.kevinliu.studio
+- License: MIT for the code, SIL Open Font License 1.1 for every font it outputs.

@@ -1,5 +1,5 @@
 {
-  "name": "script-port-site",
+  "name": "utsushi-site",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.20.0",
