@@ -20,9 +20,9 @@ from glyphs import Font  # noqa: E402
 from measure import cjk_widths, measure  # noqa: E402
 from render import draw_glyph, face_advance, style_from  # noqa: E402
 from skeleton import HEAVY_WGHT, heavy_widths, strokes  # noqa: E402
+from inputs import KATAGAMI  # noqa: E402
 from testset import HANGUL, HANZI, KANA, ROOT, SOURCE, SOURCE_WGHT, TEXT  # noqa: E402
 
-KATAGAMI = ROOT.parent / "Katagami/fonts"
 INK, PAPER, MUTED, RULE = 0xff121214, 0xfff7f6f2, 0xff8c8c8c, 0xffdcdad3
 LATIN = "Hamburgefonstiv"
 MIXED_CJK = "永国字のする한글"
@@ -186,12 +186,12 @@ def sheet(font_path, out, katagami=False):
     c.clear(PAPER)
     rule = lambda yy: c.drawLine(x0, yy, W - x0, yy, skia.Paint(Color=RULE, StrokeWidth=2))
     x0, y = 80, 70
-    label(c, f"{m['font']} to CJK, round 2", x0, y, 40, INK, True)
+    label(c, f"{m['font']} to CJK in Utsushi", x0, y, 40, INK, True)
     label(c, f"Latin at {('wght ' + format(target.wght, 'g')) if target.wght else 'Regular'}; CJK drawn from Noto Sans CJK SC stroke medians in its measured style",
           x0 + 1000, y, 26)
     y += 290
     latin_line(c, target, LATIN, x0, y - 20, 250)
-    blocks = [("round 2", ported)]
+    blocks = [("Utsushi", ported)]
     if round1:
         blocks.append(("round 1 (commit f6c4bcb)", round1))
     if katagami:
@@ -210,7 +210,7 @@ def sheet(font_path, out, katagami=False):
     rule(y - 40)
     big = 400
     y += big * 0.95
-    versions = [("round 1", round1.get("永")), ("round 2", ported["永"])]
+    versions = [("round 1", round1.get("永")), ("Utsushi", ported["永"])]
     if katagami:
         versions.append(("Katagami CJK today", katagami_cjk("永")))
     versions.append(("Noto Sans CJK SC (the source)", src400.skpath(src400.glyph("永"))))
@@ -221,7 +221,7 @@ def sheet(font_path, out, katagami=False):
         label(c, name, xx, y + big * 0.12 + 40, 24)
     y += big * 0.12 + 80
     rule(y)
-    label(c, "mixed line, round 2", x0, y + 36, 24)
+    label(c, "mixed line", x0, y + 36, 24)
     y += 190
     end = latin_line(c, target, LATIN + " ", x0, y, 130)
     cjk_run(c, [ported.get(ch) for ch in MIXED_CJK], [adv[ch] for ch in MIXED_CJK], end, y, 130)

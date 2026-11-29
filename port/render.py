@@ -523,11 +523,13 @@ def _terminal(s: Style, u) -> tuple:
 
 
 def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
-                punct: bool = False) -> tuple[skia.Path, list[tuple]]:
+                punct: bool = False) -> tuple[skia.Path, skia.Path, list[tuple]]:
+    """One stroke: its body (with any round end or ball), its sharp parts (serifs, beaks
+    and hook wedges, which corner rounding leaves alone) and what its ends became."""
     cx, cy = CENTER
     pts = np.array([(cx + (x - cx) * s.sx, cy + (y - cy) * s.sy) for x, y in st.pts])
     if st.kind == "dot" or (not st.closed and _is_dot(st, pts, script)):
-        return _dot(pts, s, punct), [(None, "dot")]
+        return _dot(pts, s, punct), skia.Path(), [(None, "dot")]
     square = s.square * dict(s.script_square).get(script, 1.0)
     hooks = {}
     if st.kind == "roof":  # 宀's 横钩: the bar's right end turns down-left into a wedge
@@ -642,7 +644,7 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
                                       P, uu, across_w)
             elif kind in ("h_right", "h_left"):
                 angle = 90.0
-                if s.beak and kind == "h_right" and not plain:
+                if s.beak and kind == "h_right" and not plain and k == finish:  # E's beak ends its arm
                     down = P[1] > glyph_mid_y  # E: the top arm's beak points down, the bottom's up
                     acr = np.array([0.0, -1.0 if down else 1.0])
                     uu = np.array([1.0, 0.0])
@@ -697,14 +699,16 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
         cp = skia.Path()
         _poly(cp, cut)
         path = _op(path, cp, skia.PathOp.kDifference_PathOp)
+    sharp = skia.Path()
     for e in extras:
         ep = skia.Path()
         if e[0] == "circle":
             ep.addCircle(e[1][0], e[1][1], e[2])
+            path = _op(path, ep, skia.PathOp.kUnion_PathOp)
         else:
             _poly(ep, e[1])
-        path = _op(path, ep, skia.PathOp.kUnion_PathOp)
-    return path, kinds
+            sharp = _op(sharp, ep, skia.PathOp.kUnion_PathOp)
+    return path, sharp, kinds
 
 
 def script_of(ch: str) -> str:
@@ -751,16 +755,35 @@ def face_advance(advance: float, s: Style) -> float:
     return 1000.0 if abs(advance - 1000) < 1 else advance * s.sx
 
 
-def glyph_parts(strokes: list[Stroke], s: Style, ch: str = "永") -> list[tuple[skia.Path, list[str], Stroke]]:
-    """Each stroke of the glyph drawn on its own, in the em: its path, what its ends became
-    as (end index, kind) pairs, and the stroke it was drawn from. A kind is an end kind, a
-    hook class, "dot" (index None) or "term:" and the Latin letter a curved end takes."""
+def _drawn(strokes: list[Stroke], s: Style, ch: str) -> list[tuple[Stroke, tuple]]:
+    """Each stroke with draw_stroke's (body, sharp parts, end kinds)."""
     if s.foot and script_of(ch) == "han":
         strokes = _roofs(strokes)
     ys = np.vstack([st.pts for st in strokes])[:, 1]
     mid = CENTER[1] + ((ys.min() + ys.max()) / 2 - CENTER[1]) * s.sy
     script, punct = script_of(ch), is_punct(ch)
-    return [(*draw_stroke(st, s, mid, script, punct), st) for st in strokes]
+    return [(st, draw_stroke(st, s, mid, script, punct)) for st in strokes]
+
+
+def glyph_parts(strokes: list[Stroke], s: Style, ch: str = "永") -> list[tuple[skia.Path, list[tuple], Stroke]]:
+    """Each stroke of the glyph drawn on its own, in the em: its path, what its ends became
+    as (end index, kind) pairs, and the stroke it was drawn from. A kind is an end kind, a
+    hook class, "dot" (index None) or "term:" and the Latin letter a curved end takes."""
+    return [(_op(body, sharp, skia.PathOp.kUnion_PathOp) if not sharp.isEmpty() else body, kinds, st)
+            for st, (body, sharp, kinds) in _drawn(strokes, s, ch)]
+
+
+def _union(paths: list[skia.Path]) -> skia.Path:
+    ops = skia.OpBuilder()
+    for p in paths:
+        ops.add(skia.Simplify(p) or p, skia.PathOp.kUnion_PathOp)
+    try:
+        return ops.resolve()
+    except RuntimeError:  # near-degenerate overlaps: union one path at a time instead
+        out = skia.Path()
+        for p in paths:
+            out = _op(out, p, skia.PathOp.kUnion_PathOp)
+        return out
 
 
 def draw_glyph(strokes: list[Stroke], s: Style, ch: str = "永", advance: float = 1000.0) -> skia.Path:
@@ -771,20 +794,15 @@ def draw_glyph(strokes: list[Stroke], s: Style, ch: str = "永", advance: float 
         out = draw_glyph(strokes, s, ch)
         out.offset((face_advance(advance, s) - 1000) / 2, 0)
         return out
-    parts = [p for p, _, _ in glyph_parts(strokes, s, ch)]
-    ops = skia.OpBuilder()
-    for p in parts:
-        ops.add(skia.Simplify(p) or p, skia.PathOp.kUnion_PathOp)
-    try:
-        out = ops.resolve()
-    except RuntimeError:  # near-degenerate overlaps: union one stroke at a time instead
-        out = skia.Path()
-        for p in parts:
-            out = _op(out, p, skia.PathOp.kUnion_PathOp)
-    if s.corner > 0.5:  # round every sharp vertex, as Katagami Round's corner_radius does
+    drawn = [d for _, d in _drawn(strokes, s, ch)]
+    out = _union([body for body, _, _ in drawn])
+    if s.corner > 0.5:  # round the bodies' corners, as Katagami Round's corner_radius does
         rounded = skia.Path()
         skia.CornerPathEffect.Make(s.corner).filterPath(rounded, out, skia.StrokeRec(skia.StrokeRec.kFill_InitStyle),
                                                         out.computeTightBounds())
         rounded.setFillType(out.getFillType())
         out = rounded
+    sharp = [sp for _, sp, _ in drawn if not sp.isEmpty()]
+    if sharp:  # serifs, beaks and hook tips stay as sharp as the Latin draws them
+        out = _union([out] + sharp)
     return out

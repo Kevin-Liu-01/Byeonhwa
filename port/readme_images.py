@@ -1,6 +1,6 @@
 """Draw the README's pictures from the pipeline itself.
 
-    python port/readme_images.py      # docs/pipeline.png, docs/inputs.png, docs/jp-forms.png
+    python port/readme_images.py      # docs/pipeline.png, docs/inputs.png, docs/jp-forms.png, site/public/og.png
 
 pipeline.png shows 永 at each step for Katagami Serif: Noto's outlines, the medians with
 their ends, the Latin letter each stroke borrows from, and the redrawn glyph.
@@ -137,7 +137,7 @@ def inputs_line(med, src, src_m, cw):
 def jp_forms():
     label_, path, _ = INPUTS[0]
     latin = Face(path)
-    cjk = Face(ROOT / f"build/fonts/ScriptPortTest-{label_}.ttf", None)
+    cjk = Face(ROOT / f"build/fonts/UtsushiTest-{label_}.ttf", None)
     text = "漢字の画と海と直線を角に写す。"
     W = 1300
     surf = skia.Surface(W * DPR, 330 * DPR)
@@ -153,12 +153,28 @@ def jp_forms():
     return out
 
 
+def share_card(strip):
+    """The site's share image: the four inputs' mixed lines on paper, 1200 by 630."""
+    img = skia.Image.open(str(strip))
+    W, H = 1200, 630
+    surf = skia.Surface(W, H)
+    c = surf.getCanvas()
+    c.clear(PAPER)
+    k = (W - 80) / img.width()
+    h = img.height() * k
+    c.drawImageRect(img, skia.Rect.MakeXYWH(40, (H - h) / 2, W - 80, h), skia.SamplingOptions(skia.FilterMode.kLinear))
+    out = ROOT / "site/public/og.png"
+    surf.makeImageSnapshot().save(str(out), skia.kPNG)
+    return out
+
+
 def main():
     DOCS.mkdir(exist_ok=True)
     med = pickle.loads((ROOT / "build/medians-full.pkl").read_bytes())
     src = Font(SOURCE, 400)
     src_m, cw = measure(src), cjk_widths(src)
-    for out in (pipeline(med, src, src_m, cw), inputs_line(med, src, src_m, cw), jp_forms()):
+    strip = inputs_line(med, src, src_m, cw)
+    for out in (pipeline(med, src, src_m, cw), strip, jp_forms(), share_card(strip)):
         print(out)
 
 
