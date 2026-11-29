@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 import skia
 
+from glyphs import area, runs
 from skeleton import Stroke, rdp
 
 CENTER = (500.0, 380.0)  # centre of the ideographic em box (-120 to 880)
@@ -43,7 +44,7 @@ class Style:
     dot_width_punct: float = 93.0
     dot_taper: float = 0.45  # a dot's light end, in dot widths: the Latin's stroke contrast
     terminals: tuple = ()  # (out degrees, cut degrees or None, thickness share, ball or 0, key) per Latin terminal
-    script_square: tuple = (("han", 1.0), ("hangul", 1.0), ("kana", 0.35), ("other", 0.35))  # share of the curve warp
+    script_square: tuple = (("han", 1.0), ("hangul", 1.0), ("kana", 0.35), ("other", 0.0), ("latin", 1.0))  # share of the curve warp; other scripts keep the source's curves
 
     def width(self, angle: float) -> float:
         """Straight strokes: the measured stem, bar and diagonals, by line angle."""
@@ -705,6 +706,84 @@ def _op(a: skia.Path, b: skia.Path, op) -> skia.Path:
     return a
 
 
+def _round_corner(source: skia.Path, P, ua, ub, turn: float) -> bool:
+    """Whether the source rounds the corner its median turns at P. A turn under 60 degrees
+    is a bend, drawn round. At a sharper turn a squared corner would reach out along the
+    outer bisector to the stroke's half width over cos(turn / 2), and a round one only to
+    the half width: the source rounds the corner when its ink stops short of halfway."""
+    if abs(turn) < 60:
+        return True
+    side = 1.0 if turn > 0 else -1.0  # a left turn's outside is on the right: (u.y, -u.x)
+    na, nb = side * np.array([ua[1], -ua[0]]), side * np.array([ub[1], -ub[0]])
+    out = _unit(na + nb)
+    P = np.asarray(P, float)
+
+    def reach(d):  # how far the source's ink runs from P along d
+        r = 0.0
+        while r < 3 * SOURCE_STEM and source.contains(float(P[0] + d[0] * (r + 2)), float(P[1] + d[1] * (r + 2))):
+            r += 2
+        return r
+    h = min(reach(na), reach(nb))
+    q = P + out * h * (1 + 1 / max(math.cos(math.radians(abs(turn)) / 2), 0.3)) / 2
+    return not source.contains(float(q[0]), float(q[1]))
+
+
+def _landed(strokes: list[Stroke]) -> list[Stroke]:
+    """A free end that stops on a stroke (its own, away from its end, or another's) meets
+    that stroke: thinning leaves م's loop open where it closes on itself. Such an end is
+    joined, and takes no terminal or serif."""
+    out = []
+    for i, st in enumerate(strokes):
+        ends = list(st.ends)
+        for k in (0, 1):
+            if st.closed or ends[k] != "free" or len(st.pts) < 2:
+                continue
+            P = st.pts[0] if k == 0 else st.pts[-1]
+            for j, other in enumerate(strokes):
+                q = other.pts
+                if j == i:
+                    sl = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(q, axis=0).T))])
+                    far = sl > 2 * SOURCE_STEM if k == 0 else sl < sl[-1] - 2 * SOURCE_STEM
+                    q = q[far]
+                if len(q) >= 2 and min(_segdist(P, q[m], q[m + 1]) for m in range(len(q) - 1)) < 0.5 * SOURCE_STEM:
+                    ends[k] = "joined"
+                    break
+        out.append(replace(st, ends=ends) if ends != list(st.ends) else st)
+    return out
+
+
+def _segdist(P, A, B) -> float:
+    d = B - A
+    t = 0.0 if not d.any() else min(1.0, max(0.0, float(np.dot(P - A, d) / np.dot(d, d))))
+    return float(np.hypot(*(A + t * d - P)))
+
+
+def _corner_serif(s: Style, P, ua, ub, wa, wb, la, lb):
+    """F's top left: where a letter's stem turns into a bar, the stem's serif runs on past
+    the corner, away from the bar (Γ, П, в). A stem's head serif at a top corner, its foot
+    serif at a bottom one; None where the corner is not a stem (2.5 stems long or more)
+    meeting a bar (2 stems or more), as α's short tail is not."""
+    axis = lambda u: abs(u[0]) < math.sin(math.radians(20))  # vertical
+    level = lambda u: abs(u[1]) < math.sin(math.radians(20))
+    if axis(ua) and level(ub):
+        v, h, wv, wh, lv, lh = -ua, ub, wa, wb, la, lb  # v: from the corner along the stem; h: along the bar
+    elif level(ua) and axis(ub):
+        v, h, wv, wh, lv, lh = ub, -ua, wb, wa, lb, la
+    else:
+        return None
+    if lv < 2.5 * s.stem or lh < 2 * s.stem:
+        return None
+    top = v[1] < 0  # the stem runs down from the corner
+    spec = s.head if top else s.foot
+    if not spec:
+        return None
+    reach = spec["reach_left"] if top else (spec["reach_left"] if h[0] > 0 else spec["reach_right"])
+    left, right = (reach, 0.0) if h[0] > 0 else (0.0, reach)
+    edge = np.asarray(P, float) + np.array([0.0, wh / 2 if top else -wh / 2])
+    return _to_world(_serif(wv, s.stem, left, right, spec["depth"], spec["tip"]), edge,
+                     np.array([0.0, 1.0 if top else -1.0]), np.array([1.0, 0.0]))
+
+
 def _terminal(s: Style, u) -> tuple:
     """The Latin curved terminal that points the way this stroke end does."""
     ang = math.degrees(math.atan2(u[1], u[0]))
@@ -712,10 +791,14 @@ def _terminal(s: Style, u) -> tuple:
 
 
 def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
-                punct: bool = False, taper: dict | None = None) -> tuple[skia.Path, skia.Path, list[tuple]]:
+                punct: bool = False, taper: dict | None = None,
+                edge: dict | None = None, source: skia.Path | None = None) -> tuple[skia.Path, skia.Path, list[tuple]]:
     """One stroke: its body (with any round end or ball), its sharp parts (serifs, beaks
     and hook wedges, which corner rounding leaves alone) and what its ends became. `taper`
-    maps a joined end to the share of its width it starts at (see _joins)."""
+    maps a joined end to the share of its width it starts at (see _joins); `edge` maps an
+    end that joins the next letter to the x of the source's edge it meets (see _join_edges).
+    With the source's outline, a corner the source rounds is rounded (other scripts)."""
+    edge = edge or {}
     cx, cy = CENTER
     pts = np.array([(cx + (x - cx) * s.sx, cy + (y - cy) * s.sy) for x, y in st.pts])
     if st.kind == "dot" or (not st.closed and _is_dot(st, pts, script)):
@@ -725,13 +808,21 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
     if st.kind == "roof":  # 宀's 横钩: the bar's right end turns down-left into a wedge
         T = np.array([cx + (st.hook[0] - cx) * s.sx, cy + (st.hook[1] - cy) * s.sy])
         hooks[1] = (pts[-1], T, _unit(pts[-1] - pts[-2]), "wedge", "横钩")
-    elif not st.closed:
+    elif not st.closed and script not in ("other", "latin"):  # hooks are CJK strokes (竖钩, 斜钩); letters keep their curves
         for k in (0, 1):
             if st.ends[k] == "free":
                 found = _find_hook(pts, k)
                 if found:
                     pts = found[0]
                     hooks[k] = found[1:]
+    if not st.closed and script in ("other", "latin"):
+        # thinning bends a slanted end cut (ส's tail) into a short spur: the stroke ends where
+        # its line does, and the port's own terminal finishes it
+        for k in (0, 1):
+            if st.ends[k] == "free" and k not in edge and len(pts) >= 3:
+                e, p1, p2 = (pts[0], pts[1], pts[2]) if k == 0 else (pts[-1], pts[-2], pts[-3])
+                if math.dist(e, p1) < 0.9 * SOURCE_STEM and abs(_turn(p1 - p2, e - p1)) > 35:
+                    pts = pts[1:] if k == 0 else pts[:-1]
     pts = _snap(pts, st.closed, short=0.75 * s.stem)
     segs, turns, loop = _split(pts, st.closed, close=0.45 * s.stem)
     if st.closed and not loop and len(segs) == 1:  # a ring (ㅇ, ゜) has no corner: close it smoothly
@@ -779,12 +870,17 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
         widths[i] = widths[i] * (ramp if k == 0 else ramp[::-1])
     # corners: each segment runs half the other's width past the corner, squaring it. A turn
     # past 100 degrees (横撇) gets a miter instead: the outer edges run on until they meet
-    miters = []
+    miters, rounds, corner_serifs = [], [], []
     for i in range(len(curves) - 1):
         a, b = curves[i], curves[i + 1]
         ua, ub = _unit(a[-1] - a[-2]), _unit(b[1] - b[0])
         wa, wb = widths[i][-1], widths[i + 1][0]
-        if abs(turns[i]) < 100:
+        if script == "latin" and 60 < abs(turns[i]) < 120:
+            la, lb = (np.hypot(*np.diff(v, axis=0).T).sum() for v in (a, b))
+            corner_serifs.append(_corner_serif(s, a[-1], ua, ub, wa, wb, la, lb))
+        if abs(turns[i]) < 100 and source is not None and _round_corner(source, a[-1], ua, ub, turns[i]):
+            rounds.append((a[-1], max(wa, wb) / 2))  # ا's foot: the source turns it on a curve
+        elif abs(turns[i]) < 100:
             curves[i] = np.vstack([a, a[-1] + ua * wb / 2])
             widths[i] = np.append(widths[i], wa)
             curves[i + 1] = np.vstack([b[0] - ub * wa / 2, b])
@@ -818,6 +914,19 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
             w = (widths[0][0] if k == 0 else widths[-1][-1])
             P = c[0] if k == 0 else c[-1]
             u = _unit(c[0] - c[min(3, len(c) - 1)]) if k == 0 else _unit(c[-1] - c[max(-4, -len(c))])
+            if k in edge:
+                # an end that joins the next letter runs on to the source's edge and is cut
+                # upright there, so the two letters meet in one line as the source's do
+                X = edge[k]
+                if (X - P[0]) * u[0] > 0:
+                    run = np.linspace(P, (X + np.sign(u[0]), P[1]), max(2, int(abs(X - P[0]) / STEP) + 2))[1:]
+                    if k == 0:
+                        curves[0] = np.vstack([run[::-1], curves[0]]); widths[0] = np.concatenate([np.full(len(run), w), widths[0]])
+                    else:
+                        curves[-1] = np.vstack([curves[-1], run]); widths[-1] = np.concatenate([widths[-1], np.full(len(run), w)])
+                cuts.append((k, _cutter(np.array([X, P[1]]), np.array([np.sign(u[0]), 0.0]), 90.0, 3 * w), 3 * w))
+                kinds.append((k, "join"))
+                continue
             if k in hooks:
                 C, T, a, mode, hk = hooks[k]
                 kinds.append((k, hk))
@@ -855,10 +964,11 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
                                       P, uu, across_w)
             elif kind in ("h_right", "h_left"):
                 angle = 90.0
-                if s.beak and kind == "h_right" and not plain and k == finish:  # E's beak ends its arm
+                # E's beak ends its arm; a letter's every arm and bar end takes one (Γ, т), as T's do
+                if s.beak and not plain and ((kind == "h_right" and k == finish) or script == "latin"):
                     down = P[1] > glyph_mid_y  # E: the top arm's beak points down, the bottom's up
                     acr = np.array([0.0, -1.0 if down else 1.0])
-                    uu = np.array([1.0, 0.0])
+                    uu = np.array([1.0 if kind == "h_right" else -1.0, 0.0])
                     serif = _to_world(_serif(w, s.stem, 0.0, s.beak, s.foot["depth"], s.foot["tip"]), P, uu, acr)
                     kinds.append((k, "beak"))
             elif kind == "diag_top":
@@ -901,18 +1011,49 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
                         curves[0] = np.vstack([P + u * ext, curves[0]]); widths[0] = np.insert(widths[0], 0, w)
                     else:
                         curves[-1] = np.vstack([curves[-1], P + u * ext]); widths[-1] = np.append(widths[-1], w)
-                    cuts.append(_cutter(P, u, angle, 3 * w))
+                    cuts.append((k, _cutter(P, u, angle, 3 * w), ext + 1.5 * w))
             if serif is not None:
                 extras.append(("poly", serif))
-    for c, w in zip(curves, widths):
-        _ribbon(path, c, w, closed=loop)
+    # a cut squares off its own end only. A short curved stroke (ส's bowl, る's loop) passes
+    # back within the cutter's reach, and a stroke's two ends can sit close (ด's bowl and
+    # foot): so each end piece is drawn apart and cut by its own cutter, and the rest of the
+    # stroke is left whole
+    reach = {k: r for k, _, r in cuts}
+    pieces = []
+    for i, (c, w) in enumerate(zip(curves, widths)):
+        s0 = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(c, axis=0).T))])
+        s1 = s0[-1] - s0
+        lim = {k: r for k, r in reach.items() if i == (0 if k == 0 else len(curves) - 1)}
+        if len(lim) == 2:
+            lim = {k: min(r, s0[-1] / 2) for k, r in lim.items()}
+        keep = np.ones(len(c), bool)
+        for k, r in lim.items():
+            keep &= (s0 if k == 0 else s1) > r
+        pieces.append((c[keep], w[keep]))
+        for k, r in lim.items():
+            near = (s0 if k == 0 else s1) <= r + 3 * STEP
+            near[[0] if k == 0 else [-1]] = True
+            end_ = skia.Path()
+            end_.setFillType(skia.PathFillType.kWinding)
+            if near.sum() >= 2:
+                _ribbon(end_, c[near], w[near], closed=False)
+            reach[k] = end_
+    for c, w in pieces:
+        if len(c) >= 2:
+            _ribbon(path, c, w, closed=loop)
     for m in miters:
         _poly(path, m)
+    for P, r in rounds:
+        path.addCircle(P[0], P[1], r)
     path = skia.Simplify(path) or path
-    for cut in cuts:
+    for k, cut, _ in cuts:
         cp = skia.Path()
         _poly(cp, cut)
-        path = _op(path, cp, skia.PathOp.kDifference_PathOp)
+        piece = skia.Simplify(reach[k]) or reach[k]
+        if not piece.isEmpty():
+            piece = _op(piece, cp, skia.PathOp.kDifference_PathOp)
+            path = _op(path, piece, skia.PathOp.kUnion_PathOp) if not path.isEmpty() else piece
+    extras += [("poly", q) for q in corner_serifs if q is not None]
     sharp = skia.Path()
     for e in extras:
         ep = skia.Path()
@@ -933,6 +1074,8 @@ def script_of(ch: str) -> str:
         return "hangul"
     if 0x0590 <= cp <= 0x0DFF or 0x0E00 <= cp <= 0x0E7F or 0x0600 <= cp <= 0x06FF or 0xFB1D <= cp <= 0xFEFF:
         return "other"  # Hebrew, Arabic, Indic and Thai: curves kept as kana keep theirs, no roofs
+    if 0x0370 <= cp <= 0x03FF or 0x1F00 <= cp <= 0x1FFF or 0x0400 <= cp <= 0x04FF:
+        return "latin"  # Greek and Cyrillic, drawn alongside the Latin input
     return "han"
 
 
@@ -971,32 +1114,349 @@ def face_advance(advance: float, s: Style) -> float:
     return 1000.0 if abs(advance - 1000) < 1 else advance * s.sx
 
 
-def _drawn(strokes: list[Stroke], s: Style, ch: str) -> list[tuple[Stroke, tuple]]:
+def _scripted(s: Style, ch: str) -> Style:
+    """The face size is a CJK measure: other scripts draw at the source's own scale, so their
+    advances, joins (Arabic) and mark anchors stay where the source put them."""
+    return replace(s, sx=1.0, sy=1.0) if script_of(ch) in ("other", "latin") else s
+
+
+def _arabic(ch: str) -> bool:
+    cp = ord(ch)
+    return 0x0600 <= cp <= 0x06FF or 0x0750 <= cp <= 0x077F or 0xFB50 <= cp <= 0xFDFF or 0xFE70 <= cp <= 0xFEFF
+
+
+def _join_edges(strokes: list[Stroke], source: skia.Path) -> dict[int, dict[int, float]]:
+    """The free ends that join the next letter: they leave the source's ink at its left or
+    right edge, heading outward within 50 degrees of level (م's tail comes down into its
+    join), at the height of the baseline stroke Arabic letters join on."""
+    L, _, R, _ = source.computeTightBounds()
+    out = {}
+    for i, st in enumerate(strokes):
+        if st.closed or len(st.pts) < 2:
+            continue
+        for k in (0, 1):
+            if st.ends[k] != "free":
+                continue
+            P, Q = (st.pts[0], st.pts[1]) if k == 0 else (st.pts[-1], st.pts[-2])
+            u = _unit(P - Q)
+            if abs(u[1]) > math.sin(math.radians(50)) or not -60 < P[1] < 200:
+                continue
+            if u[0] < 0 and P[0] - L < 0.75 * SOURCE_STEM:
+                out.setdefault(i, {})[k] = L
+            elif u[0] > 0 and R - P[0] < 0.75 * SOURCE_STEM:
+                out.setdefault(i, {})[k] = R
+    return out
+
+
+def _devanagari(ch: str) -> bool:
+    return 0x0900 <= ord(ch) <= 0x097F
+
+
+def _headline(strokes: list[Stroke], source: skia.Path) -> list[Stroke]:
+    """Devanagari hangs its letters from one bar, the shirorekha. The glyph's topmost long
+    horizontal is that bar: its ends run to the source's ink at that height and are cut
+    plain (joined), so the bars of neighbouring letters meet as one."""
+    best, top = None, -math.inf
+    for i, st in enumerate(strokes):
+        if st.closed or len(st.pts) < 2:
+            continue
+        v = st.pts[-1] - st.pts[0]
+        if np.hypot(*v) > 120 and abs(v[1]) < 0.2 * abs(v[0]) and st.pts[:, 1].mean() > top:
+            best, top = i, st.pts[:, 1].mean()
+    if best is None:
+        return strokes
+    st = strokes[best]
+    polys, _ = _source_polys(source)
+    spans = runs(polys, float(top), "y")
+    if not spans:
+        return strokes
+    x0, x1 = min(a for a, _ in spans), max(b for _, b in spans)
+    pts = st.pts if st.pts[0][0] < st.pts[-1][0] else st.pts[::-1]
+    pts = np.vstack([[x0, pts[0][1]], pts, [x1, pts[-1][1]]])
+    out = list(strokes)
+    out[best] = replace(st, pts=pts, ends=["joined", "joined"])
+    return out
+
+
+def _source_polys(source: skia.Path):
+    """A source outline as polygons, curves sampled."""
+    out, cur = [], []
+    it = skia.Path.Iter(source, True)
+    V = skia.Path.Verb
+    while True:
+        verb, pts = it.next()
+        if verb == V.kDone_Verb:
+            break
+        p = [(q.x(), q.y()) for q in pts]
+        if verb == V.kMove_Verb:
+            if len(cur) > 2:
+                out.append(np.array(cur))
+            cur = [p[0]]
+        elif verb == V.kLine_Verb:
+            cur.append(p[1])
+        elif verb in (V.kQuad_Verb, V.kConic_Verb, V.kCubic_Verb):
+            P = np.array(p)
+            for t in np.linspace(0, 1, 9)[1:]:
+                if verb == V.kCubic_Verb:
+                    u = 1 - t
+                    cur.append(tuple(u ** 3 * P[0] + 3 * u * u * t * P[1] + 3 * u * t * t * P[2] + t ** 3 * P[3]))
+                else:
+                    w = it.conicWeight() if verb == V.kConic_Verb else 1.0
+                    a, b, c = (1 - t) ** 2, 2 * w * (1 - t) * t, t * t
+                    cur.append(tuple((a * P[0] + b * P[1] + c * P[2]) / (a + b + c)))
+        elif verb == V.kClose_Verb:
+            if len(cur) > 2:
+                out.append(np.array(cur))
+            cur = []
+    if len(cur) > 2:
+        out.append(np.array(cur))
+    return out, source.getFillType()
+
+
+def _holes(path: skia.Path, least: float = 30.0) -> list[np.ndarray]:
+    """The counters of an outline: contours that an odd number of other contours enclose,
+    once overlaps are gone."""
+    simple = skia.Simplify(path) or path
+    polys, _ = _source_polys(simple)
+    out = []
+    for i, p in enumerate(polys):
+        q = p[0]  # a point on the contour: a ring's centre would sit in its own hole
+        inside = sum(1 for j, o in enumerate(polys) if j != i and _inside(q, o))
+        if inside % 2 == 1 and abs(area(p)) > least:
+            out.append(p)
+    return out
+
+
+def _interior(poly) -> np.ndarray:
+    """A point inside a polygon: its centre if that is inside, else the middle of the
+    widest span across it."""
+    c = poly.mean(0)
+    if _inside(c, poly):
+        return c
+    best, pt = 0.0, c
+    for y in np.linspace(poly[:, 1].min(), poly[:, 1].max(), 12)[1:-1]:
+        for a, b in runs([poly], float(y), "y"):
+            if b - a > best:
+                best, pt = b - a, np.array([(a + b) / 2, y])
+    return pt
+
+
+def _inside(q, poly) -> bool:
+    x, y = q
+    c = False
+    for (x0, y0), (x1, y1) in zip(poly, np.roll(poly, -1, axis=0)):
+        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+            c = not c
+    return c
+
+
+def _extras(out: skia.Path, src: list, marks: list) -> list[np.ndarray]:
+    """The port's counters that match no source counter."""
+    return [h for h in _holes(out, least=0.0)
+            if not any(_inside(m, h) for m in marks) and not any(_inside(_interior(h), sh) for sh in src)]
+
+
+def _slivers(path: skia.Path, least: float) -> skia.Path:
+    """The path without the small separate pieces a cut can leave."""
+    simple = skia.Simplify(path) or path
+    polys, _ = _source_polys(simple)
+    keep = skia.Path()
+    keep.setFillType(skia.PathFillType.kEvenOdd)
+    for i, p in enumerate(polys):
+        depth = sum(1 for j, o in enumerate(polys) if j != i and _inside(p[0], o))
+        if depth % 2 == 0 and abs(area(p)) < least:
+            continue
+        _poly(keep, p)
+    return keep
+
+
+def _keep_counters(out: skia.Path, source: skia.Path, s: Style, body: skia.Path | None = None,
+                   sharp: list | None = None, knots: skia.Path | None = None) -> skia.Path:
+    """The port keeps the source's counters, no more and no fewer. Each source counter is
+    cut back into the port (shrunk where the port is heavier, never below half its size);
+    where the port's strokes do not close around it, a rim of the port's stroke width is
+    drawn first. A counter the port closes that matches no source counter is filled where
+    the source has ink there; where the source leaves it open (त's bowl), the serifs that
+    close it go, and if that is not enough the port is opened where the source has no ink.
+    So a script whose counters are small for its strokes (م, ف, Thai heads) keeps them,
+    and none appears that the source does not have."""
+    # a crack or slit under 6 units where two strokes or a serif almost meet is closed first:
+    # grown by 3 units, then shrunk by 3 (a morphological closing), so the weight stays
+    def band(path, w):
+        thin = skia.Path()
+        skia.Paint(Style=skia.Paint.kStroke_Style, StrokeWidth=w, StrokeJoin=skia.Paint.kRound_Join,
+                   StrokeCap=skia.Paint.kRound_Cap).getFillPath(path, thin)
+        return thin
+
+    def seal(path):
+        grown = _op(path, band(path, 6.0), skia.PathOp.kUnion_PathOp)
+        return _op(grown, band(grown, 6.0), skia.PathOp.kDifference_PathOp)
+
+    src = _holes(source)
+    marks = [_interior(h) for h in src]
+
+    def cut(path, h, c, f):
+        p = skia.Path()
+        _poly(p, c + (h - c) * f)
+        return _op(path, p, skia.PathOp.kDifference_PathOp)
+
+    def carve(path, sealed=True):
+        if sealed:
+            path = seal(path)
+        for h, c in zip(src, marks):
+            size = max(1.0, min(np.ptp(h[:, 0]), np.ptp(h[:, 1])))
+            f = min(1.0, max(0.5, 1 - max(0.0, s.stem - SOURCE_STEM) / size))
+            path = cut(path, h, c, f)
+            if not any(_inside(c, ph) for ph in _holes(path)):  # the strokes left it open: close it
+                rim = skia.Path()
+                _poly(rim, c + (h - c) * (f + 2 * s.stem / size))
+                path = cut(_op(path, rim, skia.PathOp.kUnion_PathOp), h, c, f)
+        return path
+
+    want = raster_holes(source)
+    miss = lambda path: abs(raster_holes(path) - want)
+
+    def better(old, new):  # a repair stays only where it brings the counters closer to the source's
+        return new if miss(new) < miss(old) else old
+
+    raw = out
+    out = carve(out, sealed=False)
+    if miss(out) > miss(raw):
+        out = raw
+    if miss(out) == 0:
+        return out
+    out = better(out, carve(out))
+    if miss(out) == 0:
+        return out
+    open_ = [h for h in _extras(out, src, marks) if not source.contains(*_interior(h))]
+    if open_ and body is not None and sharp:  # serifs that bridge an opening of the source go
+        def touches(sp):
+            return any(sp.contains(*q) for h in open_ for q in h[::max(1, len(h) // 24)])
+        kept = [sp for sp in sharp if not touches(sp)]
+        if len(kept) < len(sharp):
+            out = better(out, carve(_union([body] + kept + ([knots] if knots is not None and not knots.isEmpty() else []))))
+    if miss(out) == 0:
+        return out
+    for h in _extras(out, src, marks):
+        before = out
+        shape = skia.Path()
+        _poly(shape, h)
+        if source.contains(*_interior(h)):  # the source has ink there: fill it
+            out = _op(out, shape, skia.PathOp.kUnion_PathOp)
+        else:  # open it where the source has no ink, and clear what the cut leaves behind
+            c = _interior(h)
+            size = max(1.0, min(np.ptp(h[:, 0]), np.ptp(h[:, 1])))
+            wide = skia.Path()
+            _poly(wide, c + (h - c) * (1 + 2.5 * s.stem / size))
+            out = _op(out, _op(wide, source, skia.PathOp.kDifference_PathOp), skia.PathOp.kDifference_PathOp)
+            out = _slivers(out, 0.5 * s.stem ** 2)
+        out = better(before, out)
+    return out
+
+
+def raster_holes(path: skia.Path, px: int = 160) -> int:
+    """Counters as the eye finds them at text size: background regions, on a raster, that
+    the background around the glyph cannot reach."""
+    b = path.computeTightBounds()
+    k = (px - 8) / max(b.width(), b.height(), 1)
+    surf = skia.Surface(px, px)
+    c = surf.getCanvas()
+    c.clear(skia.ColorWHITE)
+    c.translate(4 - b.left() * k, 4 + b.bottom() * k)
+    c.scale(k, -k)
+    c.drawPath(path, skia.Paint(Color=skia.ColorBLACK, AntiAlias=False))
+    ink = np.array(surf.makeImageSnapshot().toarray())[:, :, 0] < 128
+    seen = ink.copy()
+    count = 0
+    for sy, sx in [(0, 0)] + [tuple(q) for q in np.argwhere(~ink)]:
+        if seen[sy, sx]:
+            continue
+        stack, touches = [(sy, sx)], False
+        seen[sy, sx] = True
+        while stack:
+            y, x = stack.pop()
+            if y in (0, px - 1) or x in (0, px - 1):
+                touches = True
+            for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                if 0 <= ny < px and 0 <= nx < px and not seen[ny, nx]:
+                    seen[ny, nx] = True
+                    stack.append((ny, nx))
+        count += not touches
+    return count
+
+
+def _knots(source: skia.Path, s: Style) -> skia.Path:
+    """Devanagari draws some letters with a solid knot (म, भ): ink far thicker than any
+    stroke, which thinning reduces to nothing. Where the source's ink is half again as wide
+    as a stroke, the port draws a round knot of the same size at the port's weight."""
+    b = source.computeTightBounds()
+    k = 0.25  # raster pixels per unit
+    W, H = int(b.width() * k) + 6, int(b.height() * k) + 6
+    surf = skia.Surface(W, H)
+    c = surf.getCanvas()
+    c.clear(skia.ColorWHITE)
+    c.translate(3 - b.left() * k, 3 + b.bottom() * k)
+    c.scale(k, -k)
+    c.drawPath(source, skia.Paint(Color=skia.ColorBLACK, AntiAlias=False))
+    ink = np.array(surf.makeImageSnapshot().toarray())[:, :, 0] < 128
+    d = np.where(ink, 1e9, 0.0)
+    for _ in range(2):  # a two-pass chamfer distance, forward then back
+        for y in range(1, H):
+            d[y] = np.minimum(d[y], d[y - 1] + 1)
+        for x in range(1, W):
+            d[:, x] = np.minimum(d[:, x], d[:, x - 1] + 1)
+        for y in range(H - 2, -1, -1):
+            d[y] = np.minimum(d[y], d[y + 1] + 1)
+        for x in range(W - 2, -1, -1):
+            d[:, x] = np.minimum(d[:, x], d[:, x + 1] + 1)
+    out = skia.Path()
+    limit = 0.75 * SOURCE_STEM * k  # half a stroke, half again
+    while d.max() > limit:
+        y, x = np.unravel_index(int(np.argmax(d)), d.shape)
+        r = d[y, x] / k
+        cx, cy = (x - 3) / k + b.left(), b.bottom() - (y - 3) / k
+        out.addCircle(cx, cy, r * min(1.6, s.stem / SOURCE_STEM))
+        yy, xx = np.ogrid[:H, :W]
+        d[(yy - y) ** 2 + (xx - x) ** 2 <= (2 * d[y, x]) ** 2] = 0
+    return out
+
+
+SOURCE_STEM = 78.4  # Noto Sans CJK's vertical at wght 400, the width the source strokes are drawn at
+
+
+def _drawn(strokes: list[Stroke], s: Style, ch: str, source: skia.Path | None = None) -> list[tuple[Stroke, tuple]]:
     """Each stroke with draw_stroke's (body, sharp parts, end kinds), its joined ends put
     back on their lines and, where one sticks out of the stroke it meets, tapered into it."""
     strokes = [_straighten(st, JOIN_REACH) for st in strokes]
+    if source is not None and script_of(ch) in ("other", "latin"):
+        strokes = _landed(strokes)
+    if source is not None and _devanagari(ch):
+        strokes = _headline(strokes, source)
     if s.foot and script_of(ch) == "han":
         strokes = _roofs(strokes)
     ys = np.vstack([st.pts for st in strokes])[:, 1]
     mid = CENTER[1] + ((ys.min() + ys.max()) / 2 - CENTER[1]) * s.sy
     script, punct = script_of(ch), is_punct(ch)
-    drawn = [draw_stroke(st, s, mid, script, punct) for st in strokes]
+    edges = _join_edges(strokes, source) if source is not None and _arabic(ch) else {}
+    src = source if script in ("other", "latin") else None
+    drawn = [draw_stroke(st, s, mid, script, punct, edge=edges.get(i), source=src) for i, st in enumerate(strokes)]
     for i, st in _reach(strokes, drawn, s).items():
         strokes[i] = st
-        drawn[i] = draw_stroke(st, s, mid, script, punct)
+        drawn[i] = draw_stroke(st, s, mid, script, punct, edge=edges.get(i), source=src)
     for i, taper in _joins(strokes, drawn, s).items():
-        drawn[i] = draw_stroke(strokes[i], s, mid, script, punct, taper)
+        drawn[i] = draw_stroke(strokes[i], s, mid, script, punct, taper, edge=edges.get(i), source=src)
     for i, piece in _corners(strokes, drawn, s).items():
         drawn[i] = (_op(drawn[i][0], piece, skia.PathOp.kUnion_PathOp),) + tuple(drawn[i][1:])
     return list(zip(strokes, drawn))
 
 
-def glyph_parts(strokes: list[Stroke], s: Style, ch: str = "永") -> list[tuple[skia.Path, list[tuple], Stroke]]:
+def glyph_parts(strokes: list[Stroke], s: Style, ch: str = "永", source: skia.Path | None = None) -> list[tuple[skia.Path, list[tuple], Stroke]]:
     """Each stroke of the glyph drawn on its own, in the em: its path, what its ends became
     as (end index, kind) pairs, and the stroke it was drawn from. A kind is an end kind, a
     hook class, "dot" (index None) or "term:" and the Latin letter a curved end takes."""
+    s = _scripted(s, ch)
     return [(_op(body, sharp, skia.PathOp.kUnion_PathOp) if not sharp.isEmpty() else body, kinds, st)
-            for st, (body, sharp, kinds) in _drawn(strokes, s, ch)]
+            for st, (body, sharp, kinds) in _drawn(strokes, s, ch, source)]
 
 
 def _union(paths: list[skia.Path]) -> skia.Path:
@@ -1009,15 +1469,18 @@ def _union(paths: list[skia.Path]) -> skia.Path:
     return out
 
 
-def draw_glyph(strokes: list[Stroke], s: Style, ch: str = "永", advance: float = 1000.0) -> skia.Path:
-    """The ported glyph, placed in face_advance(advance, s); `advance` is the source's."""
-    if abs(advance - 1000) >= 1:  # centre in the em, draw, then move into the narrower advance
+def draw_glyph(strokes: list[Stroke], s: Style, ch: str = "永", advance: float = 1000.0,
+               source: skia.Path | None = None) -> skia.Path:
+    """The ported glyph, placed in face_advance(advance, s); `advance` is the source's. With
+    the source's outline (other scripts), the port keeps the source's counters."""
+    s = _scripted(s, ch)
+    if abs(advance - 1000) >= 1 and script_of(ch) not in ("other", "latin"):  # centre in the em, then move into the narrower advance
         dx = (1000 - advance) / 2
         strokes = [replace(st, pts=st.pts + (dx, 0)) for st in strokes]
         out = draw_glyph(strokes, s, ch)
         out.offset((face_advance(advance, s) - 1000) / 2, 0)
         return out
-    drawn = [d for _, d in _drawn(strokes, s, ch)]
+    drawn = [d for _, d in _drawn(strokes, s, ch, source)]
     out = _union([body for body, _, _ in drawn])
     if s.corner > 0.5:  # round the bodies' corners, as Katagami Round's corner_radius does
         rounded = skia.Path()
@@ -1026,6 +1489,12 @@ def draw_glyph(strokes: list[Stroke], s: Style, ch: str = "永", advance: float 
         rounded.setFillType(out.getFillType())
         out = rounded
     sharp = [sp for _, sp, _ in drawn if not sp.isEmpty()]
+    body = out
     if sharp:  # serifs, beaks and hook tips stay as sharp as the Latin draws them
         out = _union([out] + sharp)
+    if source is not None:
+        knots = _knots(source, s) if _devanagari(ch) else None
+        if knots is not None and not knots.isEmpty():
+            out = _op(out, knots, skia.PathOp.kUnion_PathOp)
+        out = _keep_counters(out, source, s, body, sharp, knots)
     return out
