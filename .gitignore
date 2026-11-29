@@ -5,3 +5,7 @@ __pycache__/
 *.pyc
 .DS_Store
 build/
+site/node_modules/
+site/.next/
+site/next-env.d.ts
+site/tsconfig.tsbuildinfo

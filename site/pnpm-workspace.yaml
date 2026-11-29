@@ -1,0 +1,5 @@
+# sharp serves next/image, which this site does not use; its install script is not needed
+ignoredBuiltDependencies:
+  - sharp
+allowBuilds:
+  sharp: false
