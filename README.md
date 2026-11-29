@@ -81,6 +81,7 @@ It reads its sources from `vendor/`, which git ignores. Put each download in its
 - `noto-cjk-jp-vf/`: `NotoSansCJKjp-VF.otf` from the same folder, under the same license.
 - `noto-cjk-tc-vf/`: `NotoSansCJKtc-VF.otf` from the same folder, under the same license.
 - `noto-hebrew/`, `noto-arabic/`, `noto-thai/`, `noto-devanagari/`: Noto Sans Hebrew, Arabic, Thai and Devanagari from google/fonts (`ofl/notosans…`), each with its OFL.txt, for the site's other scripts.
+- `noto-sans/`: `NotoSans[wdth,wght].ttf` from google/fonts (`ofl/notosans`), with its OFL.txt, for the Greek and Cyrillic an input lacks.
 - `arvo/`: `Arvo-Regular.ttf` from [google/fonts](https://github.com/google/fonts) (`ofl/arvo`), with its OFL.txt (Reserved Font Name "Arvo").
 - `eb-garamond/`: `EBGaramond[wght].ttf` from google/fonts (`ofl/ebgaramond`), with its OFL.txt.
 - `hanzi-freq/`: `junda-modern.html`, Jun Da's Modern Chinese character frequency list (lingua.mtsu.edu). Only its ranking is used, to choose the 1,000 hanzi.
@@ -155,9 +156,9 @@ The set was sized by build time. Medians for the whole set take about 4 minutes 
   - Each stroke of 永 comes from the Latin letter the pipeline says it borrows from. Other links pair strokes by position, direction and length.
   - Every frame of a move is drawn from those strokes. While a stage holds, the glyph's own drawn outline shows.
 - A script outside the CJK set counts as ported only where Utsushi keeps every counter of the source glyphs, in all four inputs. Counters are counted from a raster.
-  - Hebrew passes.
-  - Arabic, Thai and Devanagari do not, so the finale sets them from their Noto sources and says so.
-  - Greek and Cyrillic come with the Latin input.
+  - Hebrew, Arabic, Thai and Devanagari pass. Utsushi draws them from their Noto sources' medians in the input's measures, at the source's own scale and advances, and keeps every counter of the source outline.
+  - Arabic letters join at the source's edges. Devanagari keeps its headline as one bar, and its knots.
+  - Greek and Cyrillic come with the Latin input. An input without them takes the letters they share with Latin from its own Latin, and Utsushi draws the rest from Noto Sans's strokes in its measures. Arvo is that input.
 - `port/site_data.py` writes the rest of the page's data and cuts the web fonts.
 
 ```bash
