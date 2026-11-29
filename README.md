@@ -79,6 +79,8 @@ It reads its sources from `vendor/`, which git ignores. Put each download in its
 
 - `noto-cjk-sc-vf/`: `NotoSansCJKsc-VF.otf` from [notofonts/noto-cjk](https://github.com/notofonts/noto-cjk) (`Sans/Variable/OTF`), with its LICENSE (OFL 1.1, Reserved Font Name "Source").
 - `noto-cjk-jp-vf/`: `NotoSansCJKjp-VF.otf` from the same folder, under the same license.
+- `noto-cjk-tc-vf/`: `NotoSansCJKtc-VF.otf` from the same folder, under the same license.
+- `noto-hebrew/`, `noto-arabic/`, `noto-thai/`, `noto-devanagari/`: Noto Sans Hebrew, Arabic, Thai and Devanagari from google/fonts (`ofl/notosans…`), each with its OFL.txt, for the site's other scripts.
 - `arvo/`: `Arvo-Regular.ttf` from [google/fonts](https://github.com/google/fonts) (`ofl/arvo`), with its OFL.txt (Reserved Font Name "Arvo").
 - `eb-garamond/`: `EBGaramond[wght].ttf` from google/fonts (`ofl/ebgaramond`), with its OFL.txt.
 - `hanzi-freq/`: `junda-modern.html`, Jun Da's Modern Chinese character frequency list (lingua.mtsu.edu). Only its ranking is used, to choose the 1,000 hanzi.
@@ -145,17 +147,28 @@ The set was sized by build time. Medians for the whole set take about 4 minutes 
 
 ## Site
 
-`site/` is the one-page Next.js site at utsushi.kevinliu.studio. `port/site_data.py` writes everything it draws: Noto's outlines of 永, its medians, and for each input the ported 永 with each stroke's path and the Latin letters it borrows from. It also cuts the test fonts and the Latin inputs to the characters the page sets, as WOFF2, with each font's license beside it.
+`site/` is the one-page Next.js site at utsushi.kevinliu.studio. As the page scrolls, a Latin line comes apart into the strokes Utsushi measures, and those strokes become 永, then hanzi, kana, Hangul jamo and syllables, Traditional Chinese and Hebrew. The page ends on "hello" in every script, with the four inputs to switch between.
+
+- `port/story.py` writes the story's data into `site/public/story/`, one file per input.
+  - Every glyph on a stage is held as Utsushi strokes: 16 points along each median, with the drawn stroke's width at each point.
+  - Links say which stroke of one stage becomes which stroke of the next.
+  - Each stroke of 永 comes from the Latin letter the pipeline says it borrows from. Other links pair strokes by position, direction and length.
+  - Every frame of a move is drawn from those strokes. While a stage holds, the glyph's own drawn outline shows.
+- A script outside the CJK set counts as ported only where Utsushi keeps every counter of the source glyphs, in all four inputs. Counters are counted from a raster.
+  - Hebrew passes.
+  - Arabic, Thai and Devanagari do not, so the finale sets them from their Noto sources and says so.
+  - Greek and Cyrillic come with the Latin input.
+- `port/site_data.py` writes the rest of the page's data and cuts the web fonts.
 
 ```bash
-.venv/bin/python -I -B port/site_data.py
+.venv/bin/python -I -B port/story.py
 ```
 
 ```bash
 cd site && pnpm install && pnpm dev
 ```
 
-The page serves at http://localhost:3079. Pointing at a Latin letter lights the strokes that borrow from it, and the four buttons switch the input for the whole page.
+The page serves at http://localhost:3079. With reduced motion asked for, it shows one still per stage in place of the moving story.
 
 ## Why this stroke source
 
