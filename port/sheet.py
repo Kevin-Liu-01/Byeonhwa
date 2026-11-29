@@ -40,10 +40,22 @@ def medians() -> dict:
     return out
 
 
-def label(c, text, x, y, size=26, color=MUTED, bold=False):
-    family = "PingFang SC" if any(ord(ch) > 0x2FFF for ch in text) else "Helvetica Neue"  # labels may name CJK strokes
-    tf = skia.Typeface(family, skia.FontStyle.Bold() if bold else skia.FontStyle.Normal())
-    c.drawString(text, x, y, skia.Font(tf, size), skia.Paint(Color=color, AntiAlias=True))
+def label(c, text, x, y, size=26, color=MUTED, bold=False) -> float:
+    """Draw a label in Helvetica Neue, falling back to PingFang SC per character for the CJK
+    stroke names. Neither face has every sign the labels use (PingFang lacks ° and ×), so
+    the text is drawn in runs. Returns the x after the text."""
+    style = skia.FontStyle.Bold() if bold else skia.FontStyle.Normal()
+    faces = [skia.Font(skia.Typeface(f, style), size) for f in ("Helvetica Neue", "PingFang SC")]
+    paint = skia.Paint(Color=color, AntiAlias=True)
+    run, cur = "", None
+    for ch in text + "\0":
+        f = None if ch == "\0" else next((g for g in faces if g.getTypeface().unicharToGlyph(ord(ch))), faces[0])
+        if f is not cur and run:
+            c.drawString(run, x, y, cur, paint)
+            x += cur.measureText(run)
+            run = ""
+        cur, run = f, run + ch if ch != "\0" else run
+    return x
 
 
 def shaped(font: Font, text: str):

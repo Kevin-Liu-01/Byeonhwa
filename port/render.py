@@ -98,6 +98,8 @@ def _n_of_warp(a: float) -> float:
     return -math.log(2) / math.log(p[0])
 
 
+CAP_WEIGHT = 0.75  # the face's share taken from cap height; the rest from x-height
+
 _A = np.linspace(-0.8, 0.95, 36)
 _N = np.array([_n_of_warp(a) for a in _A])
 
@@ -116,8 +118,9 @@ def style_from(m: dict, src: dict, cjk: dict) -> Style:
     n_t = (m["superellipse_upper"] + m["superellipse_lower"]) / 2
     n_s = (src["superellipse_upper"] + src["superellipse_lower"]) / 2
     # the face: Noto pairs its CJK with its Latin; keep that pairing through the cap height
-    # and x-height, and narrow or widen it by the Latin's side bearings (o's)
-    sy = (m["cap"] / src["cap"] + m["xheight"] / src["xheight"]) / 2
+    # and x-height, three parts caps to one part x-height so a short x-height (Garamond's)
+    # does not shrink the CJK, and narrow or widen it by the Latin's side bearings (o's)
+    sy = CAP_WEIGHT * m["cap"] / src["cap"] + (1 - CAP_WEIGHT) * m["xheight"] / src["xheight"]
     sx = sy * (1 - m["o_sidebearings"]) / (1 - src["o_sidebearings"])
     terms = []
     for key, t in m["terminals"].items():
