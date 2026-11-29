@@ -11,7 +11,7 @@ import render  # noqa: E402
 from glyphs import Font  # noqa: E402
 from inputs import INPUTS  # noqa: E402
 from measure import cjk_widths, measure  # noqa: E402
-from sheet import INK, MUTED, PAPER, RULE, cjk_row, label, latin_line, medians  # noqa: E402
+from sheet import INK, MUTED, PAPER, RULE, cjk_run, label, latin_line, medians  # noqa: E402
 from testset import ROOT, SOURCE  # noqa: E402
 
 TEXT = "永国字のする한글"
@@ -34,8 +34,10 @@ for lab, path, _ in INPUTS:
         s = render.style_from(m, src_m, cw)
         y += 150
         end = latin_line(c, t, "Hamburgefonstiv ", x0, y, 110)
-        cjk_row(c, [render.draw_glyph(med[ch], s, ch) for ch in TEXT], end, y, 110, 1.0)
-        label(c, f"{name} · face {s.sx:.3f} × {s.sy:.3f}", end + 110 * len(TEXT) + 40, y - 30, 22, MUTED)
+        adv = [src.advance(src.glyph(ch)) for ch in TEXT]
+        end = cjk_run(c, [render.draw_glyph(med[ch], s, ch, a) for ch, a in zip(TEXT, adv)],
+                      [render.face_advance(a, s) for a in adv], end, y, 110)
+        label(c, f"{name} · face {s.sx:.3f} × {s.sy:.3f}", end + 40, y - 30, 22, MUTED)
     y += 50
 img = surf.makeImageSnapshot().makeSubset(skia.IRect.MakeWH(W, int(y + 20)))
 out = ROOT / "proofs/face-compare.png"

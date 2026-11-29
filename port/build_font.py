@@ -29,12 +29,12 @@ from fontTools.fontBuilder import FontBuilder  # noqa: E402
 from fontTools.pens.roundingPen import RoundingPen  # noqa: E402
 from fontTools.pens.ttGlyphPen import TTGlyphPen  # noqa: E402
 
-from charset import charset  # noqa: E402
+from charset import charset, jp_forms  # noqa: E402
 from glyphs import Font  # noqa: E402
 from measure import cjk_widths, measure  # noqa: E402
-from render import draw_glyph, rdp_poly, style_from  # noqa: E402
-from skeleton import strokes  # noqa: E402
-from testset import ROOT, SOURCE, SOURCE_WGHT  # noqa: E402
+from render import draw_glyph, face_advance, rdp_poly, style_from  # noqa: E402
+from skeleton import HEAVY_WGHT, heavy_widths, strokes  # noqa: E402
+from testset import ROOT, SOURCE, SOURCE_JP, SOURCE_WGHT  # noqa: E402
 
 JOBS = int(os.environ.get("PORT_JOBS", "6"))
 MEDIANS = ROOT / "build/medians-full.pkl"
@@ -45,19 +45,30 @@ NOTO_LICENSE = ROOT / "vendor/noto-cjk-sc-vf/LICENSE"
 # ---- medians -----------------------------------------------------------------------------
 
 def _medians(chunk):
-    src = Font(SOURCE, SOURCE_WGHT)
+    """Medians for each key: a character from the SC source, or "ja:" and a character from
+    the JP source."""
+    fonts = {lang: (Font(path, SOURCE_WGHT), Font(path, HEAVY_WGHT)) for lang, path in (("", SOURCE), ("ja:", SOURCE_JP))}
+    stem = cjk_widths(fonts[""][1])["v"]
     out = {}
-    for ch in chunk:
+    for key in chunk:
+        lang, ch = ("ja:", key[3:]) if key.startswith("ja:") else ("", key)
+        src, heavy = fonts[lang]
         try:
-            out[ch] = strokes(src, ch, 60) if src.glyph(ch) else None
+            out[key] = heavy_widths(heavy, ch, strokes(src, ch, 60), stem) if src.glyph(ch) else None
         except Exception as e:  # noqa: BLE001 - one bad glyph must not stop the set
-            out[ch] = None
-            print("median failed", ch, repr(e), flush=True)
+            out[key] = None
+            print("median failed", key, repr(e), flush=True)
     return out
 
 
-def build_medians() -> dict:
+def keys() -> list[str]:
+    """Every glyph the test fonts draw: the character set, then the Japanese forms."""
     chars = charset()
+    return chars + ["ja:" + ch for ch in jp_forms(chars)]
+
+
+def build_medians() -> dict:
+    chars = keys()
     chunks = [chars[i::JOBS * 4] for i in range(JOBS * 4)]
     t = time.time()
     med = {}
@@ -76,12 +87,13 @@ def build_medians() -> dict:
 
 _STYLE = None
 _MED = None
+_SRC = None
 
 
 def _init(font_path, wght):
-    global _STYLE, _MED
-    src = Font(SOURCE, 400)
-    _STYLE = style_from(measure(Font(font_path, wght)), measure(src), cjk_widths(src))
+    global _STYLE, _MED, _SRC
+    _SRC = {"": Font(SOURCE, 400), "ja:": Font(SOURCE_JP, 400)}
+    _STYLE = style_from(measure(Font(font_path, wght)), measure(_SRC[""]), cjk_widths(_SRC[""]))
     _MED = pickle.loads(MEDIANS.read_bytes())
 
 
@@ -125,16 +137,18 @@ def contours(path: skia.Path, tol: float = 0.6) -> tuple[list[np.ndarray], bool]
 
 def _draw(chunk):
     out = {}
-    for ch in chunk:
-        st = _MED.get(ch)
+    for key in chunk:
+        st = _MED.get(key)
         if not st:
-            out[ch] = None
+            out[key] = None
             continue
+        lang, ch = ("ja:", key[3:]) if key.startswith("ja:") else ("", key)
         try:
-            out[ch] = contours(draw_glyph(st, _STYLE, ch))
+            adv = _SRC[lang].advance(_SRC[lang].glyph(ch))
+            out[key] = (*contours(draw_glyph(st, _STYLE, ch, adv)), round(face_advance(adv, _STYLE)))
         except Exception as e:  # noqa: BLE001
-            out[ch] = None
-            print("draw failed", ch, repr(e), flush=True)
+            out[key] = None
+            print("draw failed", key, repr(e), flush=True)
     return out
 
 
@@ -155,9 +169,18 @@ def tt_glyph(polys, even_odd: bool = False):
     return tt.glyph()
 
 
+def locl(jp: list[str]) -> str:
+    """A locl lookup that swaps each glyph for its Japanese form in Japanese text, for the
+    scripts a Japanese run resolves to (punctuation is Common and takes its neighbours')."""
+    subs = "\n".join(f"    sub {n[:-3]} by {n};" for n in jp)
+    systems = "".join(f"languagesystem {s} {l};\n" for s in ("DFLT", "hani", "kana") for l in ("dflt", "JAN "))
+    body = "".join(f"  script {s};\n  language JAN;\n  lookup JP;\n" for s in ("DFLT", "hani", "kana"))
+    return f"{systems}lookup JP {{\n{subs}\n}} JP;\nfeature locl {{\n{body}}} locl;\n"
+
+
 def build_font(font_path, label: str, wght: float = 400) -> dict:
     t0 = time.time()
-    chars = [ch for ch in charset()]
+    chars = keys()
     chunks = [chars[i::JOBS * 4] for i in range(JOBS * 4)]
     drawn = {}
     with Pool(JOBS, initializer=_init, initargs=(str(font_path), wght)) as pool:
@@ -174,18 +197,22 @@ def build_font(font_path, label: str, wght: float = 400) -> dict:
                                    np.array([(160, -60), (160, 820), (840, 820), (840, -60)])]),
               "space": TTGlyphPen(None).glyph(), "uni3000": TTGlyphPen(None).glyph()}
     adv = {".notdef": 1000, "space": 250, "uni3000": 1000}
-    failed = []
-    for ch in chars:
-        got = drawn.get(ch)
+    failed, jp = [], []
+    for key in chars:
+        got = drawn.get(key)
         if not got or not got[0]:
-            failed.append(ch)
+            failed.append(key)
             continue
-        polys, even_odd = got
-        name = f"uni{ord(ch):04X}"
+        polys, even_odd, advance = got
+        ch = key[3:] if key.startswith("ja:") else key
+        name = f"uni{ord(ch):04X}" + (".jp" if key.startswith("ja:") else "")
         order.append(name)
-        cmap[ord(ch)] = name
+        if key.startswith("ja:"):
+            jp.append(name)
+        else:
+            cmap[ord(ch)] = name
         glyphs[name] = tt_glyph(polys, even_odd)
-        adv[name] = 1000
+        adv[name] = advance
     fb = FontBuilder(1000, isTTF=True)
     fb.setupGlyphOrder(order)
     fb.setupCharacterMap(cmap)
@@ -215,11 +242,14 @@ def build_font(font_path, label: str, wght: float = 400) -> dict:
                 ulCodePageRange1=(1 << 0) | (1 << 17) | (1 << 18) | (1 << 19) | (1 << 20))
     fb.font["OS/2"].recalcUnicodeRanges(fb.font)
     fb.setupPost(keepGlyphNames=False)
+    jp = [n for n in jp if n[:-3] in glyphs]
+    if jp:  # Japanese text (lang="ja") takes the Japanese forms
+        fb.addOpenTypeFeatures(locl(jp))
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / f"{ps}.ttf"
     fb.save(str(path))
     shutil.copy(NOTO_LICENSE, OUT / "OFL.txt")
-    stats = {"label": label, "glyphs": len(order) - 3, "failed": "".join(failed), "seconds_draw": round(t1 - t0),
+    stats = {"label": label, "glyphs": len(order) - 3, "jp_forms": len(jp), "failed": " ".join(failed), "seconds_draw": round(t1 - t0),
              "seconds_write": round(time.time() - t1), "bytes": path.stat().st_size, "path": str(path)}
     print("timing", stats)
     return stats

@@ -246,7 +246,7 @@ def measure(f: Font) -> dict:
     out.update(j_tail(f, s["stem"]))
     out.update(t_tail(f, s["stem"]))
     out.update(i_dot(f, s["stem"]))
-    out["terminals"] = terminals(f, s["stem"])
+    out["terminals"] = terminals(f, s["stem"], out["o_top"])
     out.update(p)
     return out
 
@@ -337,9 +337,49 @@ TERMINALS = {"c_top": ("c", 1.0, 0.8), "c_bottom": ("c", 1.0, 0.2), "e_bottom": 
              "r_arm": ("r", 1.0, 0.85)}
 
 
-def terminals(f: Font, stem: float) -> dict:
+def _seg_dist(P: np.ndarray, polys) -> np.ndarray:
+    """Distance from each point to the nearest outline edge."""
+    best = np.full(len(P), np.inf)
+    for p in polys:
+        ab = np.roll(p, -1, axis=0) - p
+        L2 = np.maximum((ab ** 2).sum(1), 1e-12)
+        t = np.clip(((P[:, None, :] - p[None]) * ab[None]).sum(2) / L2[None], 0, 1)
+        d = P[:, None, :] - (p[None] + t[..., None] * ab[None])
+        best = np.minimum(best, np.hypot(d[..., 0], d[..., 1]).min(1))
+    return best
+
+
+def _end_circle(polys, target, out_dir, stem: float) -> float:
+    """The diameter of the largest circle inside the letter that reaches the terminal's tip:
+    a ball's size, or the stroke's own width where it ends in a taper or a cut."""
+    pts = np.vstack(polys)
+    near = pts[np.hypot(*(pts - target).T) < 1.6 * stem]
+    if not len(near):
+        return 0.0
+    tip = near[np.argmax(near @ out_dir)]
+    path = skia.Path()
+    for poly in polys:
+        path.moveTo(*poly[0])
+        for q in poly[1:]:
+            path.lineTo(*q)
+        path.close()
+    g = np.mgrid[-stem:stem:3, -stem:stem:3].reshape(2, -1).T + tip
+    g = g[np.hypot(*(g - tip).T) <= 0.8 * stem]
+    g = g[[path.contains(*q) for q in g]]
+    if not len(g):
+        return 0.0
+    r = _seg_dist(g, polys)
+    reach = np.hypot(*(g - tip).T) <= r + 0.12 * stem
+    return float(2 * np.max(np.where(reach, r, 0.0)))
+
+
+BALL = 1.6  # a curved end this many hairlines wide (o's top) and at least 0.7 stems is a ball
+
+
+def terminals(f: Font, stem: float, hairline: float) -> dict:
     """For each curved terminal: the direction it points out of its letter, the angle of
-    its cut (None when it ends in a curve: a ball or a teardrop) and its thickness in stems."""
+    its cut (None when it ends in a curve: a ball or a teardrop), its thickness in stems,
+    and for a curved end, the ball's diameter in stems (None when it tapers instead)."""
     out = {}
     for key, (ch, sx, sy) in TERMINALS.items():
         pen = f.outline(ch)
@@ -369,8 +409,10 @@ def terminals(f: Font, stem: float) -> dict:
             n = (target - c) / max(np.hypot(*(target - c)), 1e-9)
             hits = ray(pen.polys, c, n)
             thick = (hits[-1] - hits[-2]) if len(hits) >= 2 else stem
+            D = _end_circle(pen.polys, target, n, stem)
+            ball = D / stem if D >= BALL * hairline and D >= 0.7 * stem else None
             out[key] = {"out": round(math.degrees(math.atan2(n[1], n[0])), 1), "cut": None,
-                        "thick": round(thick / stem, 3)}
+                        "thick": round(thick / stem, 3), "ball": round(ball, 3) if ball else None}
     return out
 
 

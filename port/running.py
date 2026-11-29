@@ -34,10 +34,12 @@ class Face:
     def covers(self, ch):
         return self.font.glyph(ch) is not None
 
-    def shape(self, text):
+    def shape(self, text, lang=None):
         buf = hb.Buffer()
         buf.add_str(text)
         buf.guess_segment_properties()
+        if lang:  # Japanese text takes the fonts' Japanese forms through locl
+            buf.language = lang
         hb.shape(self.hb, buf, {})
         k = self.font.k
         return [(self.font.tt.getGlyphName(i.codepoint), p.x_advance * k) for i, p in zip(buf.glyph_infos, buf.glyph_positions)]
@@ -48,7 +50,7 @@ class Face:
         return self.paths[name]
 
 
-def items(text, latin: Face, cjk: Face):
+def items(text, latin: Face, cjk: Face, lang=None):
     """(face, glyph, advance, may break before) for each character, shaped in runs."""
     runs, cur, face = [], "", None
     for ch in text:
@@ -60,16 +62,16 @@ def items(text, latin: Face, cjk: Face):
         runs.append((face, cur))
     out = []
     for face, run in runs:
-        glyphs = face.shape(run)
+        glyphs = face.shape(run, lang)
         for ch, (g, adv) in zip(run, glyphs) if len(glyphs) == len(run) else zip(run, glyphs):
             brk = (face is cjk and ch not in NO_LINE_START) or ch == " "
             out.append((face, g, adv, brk, ch))
     return out
 
 
-def paragraph(c, text, latin, cjk, x, y, size, width, lead) -> float:
+def paragraph(c, text, latin, cjk, x, y, size, width, lead, lang=None) -> float:
     """Set a paragraph; returns the y below it. Korean breaks at spaces, CJK anywhere."""
-    seq = items(text, latin, cjk)
+    seq = items(text, latin, cjk, lang)
     lines, line, w, last_break = [], [], 0.0, 0
     for it in seq:
         adv = it[2] * size / 1000
@@ -107,11 +109,11 @@ def main():
         label(c, f"{latin.font.family} to CJK: running text in the built test font (ScriptPort Test {label_})", x, y + 10, 15, MUTED)
         y = paragraph(c, LATIN, latin, cjk, x, y + 10, 32, 1400, 1.4)
         for size, width in ((16, 680), (32, 1400)):
-            for key, name in (("zh", "Chinese"), ("ja", "Japanese"), ("ko", "Korean")):
+            for key, name in (("zh", "Chinese"), ("ja", "Japanese"), ("ko", "Korean")):  # key is the language
                 y += 34
                 c.drawLine(x, y - 18, x + 1420, y - 18, skia.Paint(Color=RULE, StrokeWidth=1))
                 label(c, f"{name}, {size} px", x, y, 12, MUTED)
-                y = paragraph(c, TEXTS[key], latin, cjk, x, y, size, width, 1.75 if size == 16 else 1.55)
+                y = paragraph(c, TEXTS[key], latin, cjk, x, y, size, width, 1.75 if size == 16 else 1.55, key)
         img = surf.makeImageSnapshot().makeSubset(skia.IRect.MakeWH(W, int((y + 40) * DPR)))
         out = ROOT / "proofs" / f"{label_}-running.png"
         img.save(str(out), skia.kPNG)

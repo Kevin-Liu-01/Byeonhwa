@@ -18,8 +18,8 @@ import uharfbuzz as hb  # noqa: E402
 
 from glyphs import Font  # noqa: E402
 from measure import cjk_widths, measure  # noqa: E402
-from render import draw_glyph, style_from  # noqa: E402
-from skeleton import strokes  # noqa: E402
+from render import draw_glyph, face_advance, style_from  # noqa: E402
+from skeleton import HEAVY_WGHT, heavy_widths, strokes  # noqa: E402
 from testset import HANGUL, HANZI, KANA, ROOT, SOURCE, SOURCE_WGHT, TEXT  # noqa: E402
 
 KATAGAMI = ROOT.parent / "Katagami/fonts"
@@ -33,8 +33,9 @@ def medians() -> dict:
     if cache.exists() and cache.stat().st_mtime > max(p.stat().st_mtime for p in (ROOT / "port").glob("*.py")
                                                          if p.name in ("skeleton.py", "testset.py")):
         return pickle.loads(cache.read_bytes())
-    src = Font(SOURCE, SOURCE_WGHT)
-    out = {ch: strokes(src, ch, 60) for ch in TEXT}
+    src, heavy = Font(SOURCE, SOURCE_WGHT), Font(SOURCE, HEAVY_WGHT)
+    stem = cjk_widths(heavy)["v"]
+    out = {ch: heavy_widths(heavy, ch, strokes(src, ch, 60), stem) for ch in TEXT}
     cache.parent.mkdir(exist_ok=True)
     cache.write_bytes(pickle.dumps(out))
     return out
@@ -89,10 +90,21 @@ def latin_line(c, font, text, x, base, size) -> float:
     return end
 
 
-def cjk_row(c, paths, x, base, size, gap=1.1):
+def cjk_row(c, paths, x, base, size, gap=1.1, advances=None):
+    """Glyphs on a grid of `gap` ems, each centred in its cell by its advance."""
     for i, p in enumerate(paths):
+        a = advances[i] if advances else 1000
         if p is not None:
-            put(c, p, x + i * size * gap, base, size)
+            put(c, p, x + i * size * gap + (1000 - a) / 2 * size / 1000, base, size)
+
+
+def cjk_run(c, paths, advances, x, base, size) -> float:
+    """Glyphs set on their advances, as running text sets them; returns the x after them."""
+    for p, a in zip(paths, advances):
+        if p is not None:
+            put(c, p, x, base, size)
+        x += a * size / 1000
+    return x
 
 
 def katagami_cjk(ch: str):
@@ -109,7 +121,9 @@ def params_text(m: dict, s, hooks: dict) -> list[str]:
                        f"reach {d['reach_left']:.2f}/{d['reach_right']:.2f}, depth {d['depth']:.2f}, tip {d['tip']:.2f}"
                        + (f", slope {d['slope_deg']:.0f}°" if d.get('slope_deg') else ""))
     cut = lambda v: "curved" if v is None else f"{v:.0f}°"
-    terms = " · ".join(f"{k.replace('_', ' ')} {cut(t['cut'])}" for k, t in m["terminals"].items())
+    term = lambda t: (f"{t['cut']:.0f}°" if t["cut"] is not None else
+                      f"ball {t['ball']:.2f}" if t.get("ball") else "taper")
+    terms = " · ".join(f"{k.replace('_', ' ')} {term(t)}" for k, t in m["terminals"].items())
     return [
         f"stem {m['stem']:.0f} · bar {m['bar']:.0f} · contrast {m['contrast_straight']:.2f} (o {m['contrast_curve']:.2f})"
         f" · diagonals down-right {m['diag_down_right']:.0f}, down-left {m['diag_down_left']:.0f} · stress {m['stress_deg']:.0f}°",
@@ -160,7 +174,9 @@ def sheet(font_path, out, katagami=False):
     src_m = measure(src400)
     s = style_from(m, src_m, cjk_widths(src400))
     med = medians()
-    ported = {ch: draw_glyph(med[ch], s, ch) for ch in TEXT}
+    src_adv = {ch: src400.advance(src400.glyph(ch)) for ch in TEXT}
+    ported = {ch: draw_glyph(med[ch], s, ch, src_adv[ch]) for ch in TEXT}
+    adv = {ch: face_advance(src_adv[ch], s) for ch in TEXT}
     r1file = ROOT / "build/round1" / (out.stem.replace("-cjk", "") + ".pkl")
     round1 = {ch: round1_path(p) for ch, p in pickle.loads(r1file.read_bytes()).items()} if r1file.exists() else {}
     W, H = 3000, 4200
@@ -187,7 +203,8 @@ def sheet(font_path, out, katagami=False):
         label(c, title, x0, y - 6, 24)
         for row in (HANZI, KANA + HANGUL):
             y += 160
-            cjk_row(c, [glyphs.get(ch) for ch in row], x0, y, size, gap)
+            cjk_row(c, [glyphs.get(ch) for ch in row], x0, y, size, gap,
+                    [adv[ch] for ch in row] if glyphs is ported else None)
     # 永 large: every version side by side
     y += 70
     rule(y - 40)
@@ -207,7 +224,7 @@ def sheet(font_path, out, katagami=False):
     label(c, "mixed line, round 2", x0, y + 36, 24)
     y += 190
     end = latin_line(c, target, LATIN + " ", x0, y, 130)
-    cjk_row(c, [ported.get(ch) for ch in MIXED_CJK], end, y, 130, 1.0)
+    cjk_run(c, [ported.get(ch) for ch in MIXED_CJK], [adv[ch] for ch in MIXED_CJK], end, y, 130)
     y += 70
     rule(y - 20)
     for line in params_text(m, s, hook_census(med)):

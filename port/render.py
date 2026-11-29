@@ -7,7 +7,7 @@ and change each detail by the ratio between the target Latin and the source's La
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import skia
@@ -41,7 +41,7 @@ class Style:
     dot_width: float = 93.0  # a dot inside a letter (点), heavy end, em units: the i's dot
     dot_round_punct: bool = True  # a punctuation dot (、): the period
     dot_width_punct: float = 93.0
-    terminals: tuple = ()  # (out degrees, cut degrees or None, thickness share) per Latin terminal
+    terminals: tuple = ()  # (out degrees, cut degrees or None, thickness share, ball or 0, key) per Latin terminal
     script_square: tuple = (("han", 1.0), ("hangul", 1.0), ("kana", 0.35))  # share of the curve warp
 
     def width(self, angle: float) -> float:
@@ -125,7 +125,8 @@ def style_from(m: dict, src: dict, cjk: dict) -> Style:
     terms = []
     for key, t in m["terminals"].items():
         ref = src["terminals"][key]
-        terms.append((t["out"], t["cut"], min(1.0, max(0.4, t["thick"] / ref["thick"]))))
+        ball = (t.get("ball") or 0.0) * wv  # a Latin ball, in stems, drawn at the CJK vertical's width
+        terms.append((t["out"], t["cut"], min(1.0, max(0.4, t["thick"] / ref["thick"])), ball, key))
     return Style(
         name=m["font"], widths=widths, stem=wv,
         head=m["head"] if m["head"].get("serif") else None,
@@ -445,25 +446,29 @@ def _hook(C, T, a, w, s: Style, kind: str = "竖钩") -> np.ndarray:
     return np.array(throat + [bot, outer, edge])
 
 
-def _is_dot(st: Stroke, pts: np.ndarray) -> bool:
-    """A dot (点): a short straight stroke, touching at most one other, that falls to the
-    right like 永's first stroke, or any slanted stroke too short to be anything else."""
+def _is_dot(st: Stroke, pts: np.ndarray, script: str = "han") -> bool:
+    """A dot (点): a short straight stroke, touching at most one other. It falls to the right
+    like 永's first stroke, or is too short to be anything else, or is 心's left dot: a steep
+    hanzi stroke standing alone that falls left, too short for a 撇 and as wide as a stem in
+    Noto's heavy master. Straight means the chord is at least 0.9 of the length, since
+    thinning can curl a dot's ends."""
     ends = st.ends
     L = np.hypot(*np.diff(pts, axis=0).T).sum()
     if "junction" in ends or ends.count("joined") > 1 or L > 460 or (ends.count("joined") and L > 250):
         return False
-    d = np.diff(pts, axis=0)
-    th = np.unwrap(np.arctan2(d[:, 1], d[:, 0]))
-    if len(th) > 1 and abs(math.degrees(th[-1] - th[0])) > 70:
-        return False
     if L < 60:  # a lone dot (．・：)
         return True
+    if np.hypot(*(pts[-1] - pts[0])) < 0.9 * L:
+        return False
     top, low = (pts[0], pts[-1]) if pts[0][1] > pts[-1][1] else (pts[-1], pts[0])
     v = low - top
     slant = math.degrees(math.atan2(-v[1], abs(v[0])))  # below horizontal, 0 to 90
     if not 10 <= slant <= 80:
         return False
-    return v[0] > 0 or L < 240
+    if v[0] > 0 or L < 240:
+        return True
+    # falls left: 心's left dot, which Noto's heavy master keeps a stem wide (a 撇 thins to half)
+    return script == "han" and slant >= 60 and ends == ["free", "free"] and L < 420 and st.heavy >= 0.6
 
 
 def _dot(pts: np.ndarray, s: Style, punct: bool = False) -> skia.Path:
@@ -480,6 +485,10 @@ def _dot(pts: np.ndarray, s: Style, punct: bool = False) -> skia.Path:
     u = _unit(c[-1] - c[-2])
     if rnd:  # the round end's centre sits half a dot inside the end
         keep = sl <= max(L - D / 2, L * 0.4)
+        if keep.sum() < 2:  # a dot shorter than itself (．) is its round end alone
+            path = skia.Path()
+            path.addCircle(*((c[0] + c[-1]) / 2), D / 2)
+            return path
         c = c[keep]; sl = sl[keep]
     w = np.interp(sl / max(sl[-1], 1e-9), [0, 0.7, 1], [0.45 * D, D, D])
     path = skia.Path()
@@ -491,6 +500,22 @@ def _dot(pts: np.ndarray, s: Style, punct: bool = False) -> skia.Path:
     return skia.Simplify(path) or path
 
 
+def _op(a: skia.Path, b: skia.Path, op) -> skia.Path:
+    """skia's boolean op. It can fail on near-degenerate input, so it is tried again with b
+    moved by a hundredth of a unit, and a is kept as it was if that fails too."""
+    for dx, dy in ((0.0, 0.0), (0.013, 0.007), (-0.011, 0.017)):
+        bb = skia.Path(b)
+        if dx:
+            bb.offset(dx, dy)
+        try:
+            out = skia.Op(a, bb, op)
+        except RuntimeError:
+            continue
+        if out is not None:
+            return out
+    return a
+
+
 def _terminal(s: Style, u) -> tuple:
     """The Latin curved terminal that points the way this stroke end does."""
     ang = math.degrees(math.atan2(u[1], u[0]))
@@ -498,14 +523,17 @@ def _terminal(s: Style, u) -> tuple:
 
 
 def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
-                punct: bool = False) -> tuple[skia.Path, list[str]]:
+                punct: bool = False) -> tuple[skia.Path, list[tuple]]:
     cx, cy = CENTER
     pts = np.array([(cx + (x - cx) * s.sx, cy + (y - cy) * s.sy) for x, y in st.pts])
-    if not st.closed and _is_dot(st, pts):
-        return _dot(pts, s, punct), ["dot"]
+    if st.kind == "dot" or (not st.closed and _is_dot(st, pts, script)):
+        return _dot(pts, s, punct), [(None, "dot")]
     square = s.square * dict(s.script_square).get(script, 1.0)
     hooks = {}
-    if not st.closed:
+    if st.kind == "roof":  # 宀's 横钩: the bar's right end turns down-left into a wedge
+        T = np.array([cx + (st.hook[0] - cx) * s.sx, cy + (st.hook[1] - cy) * s.sy])
+        hooks[1] = (pts[-1], T, _unit(pts[-1] - pts[-2]), "wedge", "横钩")
+    elif not st.closed:
         for k in (0, 1):
             if st.ends[k] == "free":
                 found = _find_hook(pts, k)
@@ -555,9 +583,21 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
         ua, ub = _unit(a[-1] - a[-2]), _unit(b[1] - b[0])
         curves[-1] = np.vstack([a, a[-1] + ua * widths[0][0] / 2]); widths[-1] = np.append(widths[-1], widths[-1][-1])
         curves[0] = np.vstack([b[0] - ub * widths[-1][-1] / 2, b]); widths[0] = np.insert(widths[0], 0, widths[0][0])
-    # free ends
+    # free ends. A Latin terminal finishes a stroke, so only the end a stroke finishes at
+    # takes one: the lower end (the right one when both sit level), or the upper end of a
+    # short straight stroke rising to the right (提), which is written upward
     cuts, extras = [], []
+    finish = None
     if not st.closed:
+        e0, e1 = curves[0][0], curves[-1][-1]
+        chord = e1 - e0 if e1[0] >= e0[0] else e0 - e1  # left to right
+        rise = math.degrees(math.atan2(chord[1], chord[0]))
+        if length < 350 and 15 <= rise <= 60 and sum(_total_turn(c) for c in curves) < 15:
+            finish = 1 if e1[1] > e0[1] else 0
+        elif abs(e0[1] - e1[1]) < 0.2 * length:
+            finish = 1 if e1[0] > e0[0] else 0
+        else:
+            finish = 1 if e1[1] < e0[1] else 0
         for k, which in ((0, 0), (1, -1)):
             if st.ends[k] != "free":
                 continue
@@ -567,16 +607,22 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
             u = _unit(c[0] - c[min(3, len(c) - 1)]) if k == 0 else _unit(c[-1] - c[max(-4, -len(c))])
             if k in hooks:
                 C, T, a, mode, hk = hooks[k]
-                kinds.append(hk)
+                kinds.append((k, hk))
                 if mode == "wedge":
                     extras.append(("poly", _hook(C, T, a, w, s, hk)))
                 continue
+            near = c[: max(3, int(1.5 * s.stem / STEP))] if k == 0 else c[-max(3, int(1.5 * s.stem / STEP)):]
             kind = _end_kind(u, length, False)
-            kinds.append(kind)
+            heading = u
+            if kind in ("h_left", "h_right") and _total_turn(c) > 30:
+                # a curve that flattens into its end (a 撇's tail, a 捺's foot) is classed by
+                # where its whole last segment heads, not by its last few points
+                heading = _unit(c[0] - c[-1]) if k == 0 else _unit(c[-1] - c[0])
+                kind = _end_kind(heading, length, False)
+            kinds.append((k, kind))
             # serifs and beaks go on straight strokes only, as Latin puts them on stems and
             # arms and leaves curves to their terminals; a stroke under three stems long
             # (a tick) gets none either
-            near = c[: max(3, int(1.5 * s.stem / STEP))] if k == 0 else c[-max(3, int(1.5 * s.stem / STEP)):]
             plain = _total_turn(near) > 12 or length < 3 * s.stem
             angle = None  # cut line, degrees from horizontal; None keeps the square end
             serif = None
@@ -603,11 +649,12 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
                     serif = _to_world(_serif(w, s.stem, 0.0, s.beak, s.foot["depth"], s.foot["tip"]), P, uu, acr)
             elif kind == "diag_top":
                 angle = 0.0
-            if kind in ("tail", "rise") or (plain and kind not in ("v_top", "v_bottom", "h_left", "h_right")
-                                             and _total_turn(near) > 12):
+            if k == finish and (kind in ("tail", "rise") or (plain and kind not in ("v_top", "v_bottom", "h_left", "h_right")
+                                                             and _total_turn(near) > 12)):
                 # a curved end takes the Latin terminal pointing its way: thinned to that
                 # terminal's share of the source's, and cut at its angle or rounded off
-                out_deg, cut, share = _terminal(s, u)
+                out_deg, cut, share, ball, key = _terminal(s, heading)
+                kinds.append((k, "term:" + key[0]))
                 ci = 0 if k == 0 else len(curves) - 1
                 cc = curves[ci] if k == 0 else curves[ci][::-1]
                 sl = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(cc, axis=0).T))])
@@ -615,9 +662,10 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
                 widths[ci] = widths[ci] * (ramp if k == 0 else ramp[::-1])
                 w = w * share
                 serif = None
-                if cut is None:
+                if cut is None:  # a round end, or a ball whose far edge sits where the end's would
                     angle = None
-                    extras.append(("circle", P, w / 2))
+                    r = max(w / 2, ball / 2)
+                    extras.append(("circle", P + u * (w / 2 - r), r))
                 else:
                     angle = cut
             elif kind == "leg":
@@ -648,14 +696,14 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
     for cut in cuts:
         cp = skia.Path()
         _poly(cp, cut)
-        path = skia.Op(path, cp, skia.PathOp.kDifference_PathOp) or path
+        path = _op(path, cp, skia.PathOp.kDifference_PathOp)
     for e in extras:
         ep = skia.Path()
         if e[0] == "circle":
             ep.addCircle(e[1][0], e[1][1], e[2])
         else:
             _poly(ep, e[1])
-        path = skia.Op(path, ep, skia.PathOp.kUnion_PathOp) or path
+        path = _op(path, ep, skia.PathOp.kUnion_PathOp)
     return path, kinds
 
 
@@ -673,15 +721,66 @@ def is_punct(ch: str) -> bool:
     return 0x3000 <= cp <= 0x303F or 0xFF00 <= cp <= 0xFF65
 
 
-def draw_glyph(strokes: list[Stroke], s: Style, ch: str = "永") -> skia.Path:
+def _roofs(strokes: list[Stroke]) -> list[Stroke]:
+    """Split 冖 and 宀's roof the way serif CJK draws it. Noto's sans roof is one stroke: a
+    short leg up, the bar, a short leg down. A serif roof is a dot on the left and a bar
+    whose right end turns down-left into a hook (横钩), as long as the leg it replaces."""
+    out = []
+    for st in strokes:
+        p = rdp(st.pts, 8.0) if not st.closed and st.ends == ["free", "free"] else None
+        if p is None or len(p) != 4:
+            out.append(st)
+            continue
+        if p[0][0] > p[-1][0]:
+            p = p[::-1]  # left leg first
+        leg1, bar, leg2 = p[1] - p[0], p[2] - p[1], p[3] - p[2]
+        legs = (abs(leg1[1]), abs(leg2[1]))
+        if not (leg1[1] > 0 > leg2[1] and bar[0] > 2 * max(legs) and 60 <= min(legs) and max(legs) <= 300
+                and abs(bar[1]) < 0.1 * bar[0] and abs(leg1[0]) < 0.3 * legs[0] and abs(leg2[0]) < 0.3 * legs[1]):
+            out.append(st)
+            continue
+        out.append(Stroke(np.array([p[1], p[0]]), False, ["joined", "free"], kind="dot"))
+        tip = p[3] - np.array([0.35 * legs[1], 0.0])
+        out.append(Stroke(np.array([p[1], p[2]]), False, ["free", "free"], kind="roof", hook=tuple(tip)))
+    return out
+
+
+def face_advance(advance: float, s: Style) -> float:
+    """A glyph's advance in the port. Full-width glyphs keep the em. Narrower ones (Noto sets
+    Hangul at 920) keep their pairing of ink to advance through the face's width."""
+    return 1000.0 if abs(advance - 1000) < 1 else advance * s.sx
+
+
+def glyph_parts(strokes: list[Stroke], s: Style, ch: str = "永") -> list[tuple[skia.Path, list[str], Stroke]]:
+    """Each stroke of the glyph drawn on its own, in the em: its path, what its ends became
+    as (end index, kind) pairs, and the stroke it was drawn from. A kind is an end kind, a
+    hook class, "dot" (index None) or "term:" and the Latin letter a curved end takes."""
+    if s.foot and script_of(ch) == "han":
+        strokes = _roofs(strokes)
     ys = np.vstack([st.pts for st in strokes])[:, 1]
     mid = CENTER[1] + ((ys.min() + ys.max()) / 2 - CENTER[1]) * s.sy
-    ops = skia.OpBuilder()
     script, punct = script_of(ch), is_punct(ch)
-    for st in strokes:
-        p, _ = draw_stroke(st, s, mid, script, punct)
+    return [(*draw_stroke(st, s, mid, script, punct), st) for st in strokes]
+
+
+def draw_glyph(strokes: list[Stroke], s: Style, ch: str = "永", advance: float = 1000.0) -> skia.Path:
+    """The ported glyph, placed in face_advance(advance, s); `advance` is the source's."""
+    if abs(advance - 1000) >= 1:  # centre in the em, draw, then move into the narrower advance
+        dx = (1000 - advance) / 2
+        strokes = [replace(st, pts=st.pts + (dx, 0)) for st in strokes]
+        out = draw_glyph(strokes, s, ch)
+        out.offset((face_advance(advance, s) - 1000) / 2, 0)
+        return out
+    parts = [p for p, _, _ in glyph_parts(strokes, s, ch)]
+    ops = skia.OpBuilder()
+    for p in parts:
         ops.add(skia.Simplify(p) or p, skia.PathOp.kUnion_PathOp)
-    out = ops.resolve()
+    try:
+        out = ops.resolve()
+    except RuntimeError:  # near-degenerate overlaps: union one stroke at a time instead
+        out = skia.Path()
+        for p in parts:
+            out = _op(out, p, skia.PathOp.kUnion_PathOp)
     if s.corner > 0.5:  # round every sharp vertex, as Katagami Round's corner_radius does
         rounded = skia.Path()
         skia.CornerPathEffect.Make(s.corner).filterPath(rounded, out, skia.StrokeRec(skia.StrokeRec.kFill_InitStyle),

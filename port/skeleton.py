@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import skia
 
-from glyphs import Font, area
+from glyphs import Font, area, ray
 
 SCALE = 1.0  # raster pixels per em unit
 PAD = 4
@@ -25,6 +25,9 @@ class Stroke:
     pts: np.ndarray  # N x 2, em units, y up
     closed: bool = False
     ends: list[str] = field(default_factory=lambda: ["free", "free"])  # free | joined | junction
+    heavy: float = 0.0  # source width at mid-length in the heavy master, in heavy stems (heavy_widths)
+    kind: str = ""  # set when drawing splits a stroke: "dot", or "roof" (a bar ending in a 横钩 at hook)
+    hook: tuple | None = None  # for "roof": the hook's tip in source units, at the stroke's last point
 
 
 def _pieces(polys):
@@ -355,3 +358,30 @@ def join_split(strokes: list[Stroke], gap: float = 35.0) -> list[Stroke]:
                 break
     return strokes
 
+
+
+HEAVY_WGHT = 600  # Noto's dots stay a stem wide at this weight; its short 撇 thin to half
+
+
+def heavy_widths(heavy: Font, ch: str, out: list[Stroke], stem: float) -> list[Stroke]:
+    """Mark each open stroke with the heavy master's ink width across its median at mid-length,
+    over the heavy master's vertical stem. Light masters draw dots and 撇 alike as lines;
+    the heavy master tells them apart."""
+    polys = heavy.polys(ch, 16)
+    for st in out:
+        p = st.pts
+        if st.closed or len(p) < 2:
+            continue
+        d = np.diff(p, axis=0)
+        seg = np.hypot(*d.T)
+        if seg.sum() < 1e-6:
+            continue
+        cum = np.r_[0, np.cumsum(seg)]
+        i = int(np.clip(np.searchsorted(cum, cum[-1] / 2) - 1, 0, len(d) - 1))
+        while seg[i] < 1e-6 and i > 0:
+            i -= 1
+        q = p[i] + d[i] * (cum[-1] / 2 - cum[i]) / max(seg[i], 1e-6)
+        n = np.array([-d[i][1], d[i][0]]) / max(seg[i], 1e-6)
+        a, b = ray(polys, q, n), ray(polys, q, -n)
+        st.heavy = ((a[0] if a else 0.0) + (b[0] if b else 0.0)) / stem
+    return out

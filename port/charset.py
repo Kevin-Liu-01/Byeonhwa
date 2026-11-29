@@ -57,6 +57,21 @@ def charset() -> list[str]:
     return out
 
 
+def jp_forms(chars: list[str]) -> list[str]:
+    """The characters Noto draws differently in its Japanese font (画, 海, 直, the centred
+    ！ and ？): the test fonts carry these as a second glyph that Japanese text selects."""
+    from glyphs import Font
+    from testset import SOURCE, SOURCE_JP
+
+    sc, jp = Font(SOURCE, 400), Font(SOURCE_JP, 400)
+
+    def shape(f, ch):
+        return sorted((len(q), round(float(q[:, 0].sum())), round(float(q[:, 1].sum()))) for q in f.polys(ch, 8))
+
+    return [ch for ch in chars if 0xAC00 > ord(ch) or ord(ch) > 0xD7A3
+            if sc.glyph(ch) and jp.glyph(ch) and shape(sc, ch) != shape(jp, ch)]
+
+
 if __name__ == "__main__":
     cs = charset()
     print(len(cs), "characters:", len(kana()), "kana,", len(hangul()), "Hangul,", len(hanzi()), "hanzi")

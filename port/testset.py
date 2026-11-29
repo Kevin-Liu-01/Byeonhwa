@@ -7,4 +7,5 @@ KANA = "あいのするかアカナン"
 HANGUL = "한글가나다랑서울의를"
 TEXT = HANZI + KANA + HANGUL
 SOURCE = ROOT / "vendor/noto-cjk-sc-vf/NotoSansCJKsc-VF.otf"  # SIL OFL 1.1, Adobe and Google
+SOURCE_JP = ROOT / "vendor/noto-cjk-jp-vf/NotoSansCJKjp-VF.otf"  # its Japanese forms, same license
 SOURCE_WGHT = 250  # light: thin strokes give clean skeletons; the medians barely move with weight
