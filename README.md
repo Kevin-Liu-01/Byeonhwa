@@ -37,11 +37,19 @@ The site is at [utsushi.kevinliu.studio](https://utsushi.kevinliu.studio).
    | 捺 end | cut level, with a foot serif |
    | falling hook (竖钩, 横折钩, 弯钩) | a wedge from the stem's outer corner to a tip cut and thickened like j's tail |
    | rising hook (斜钩, 卧钩, 竖弯钩) | the same from t's tail. A U-turn (斜钩) thins along its own curve. |
-   | dot inside a letter (点) | a teardrop whose heavy lower end takes the i dot's shape and size |
+   | dot inside a letter (点) | a straight teardrop whose heavy lower end takes the i dot's shape and size. It tapers as much as the Latin's stroke contrast, so Katagami Sans's dots are nearly even and Garamond's taper. A dot is at most 2.4 dot widths long, centred on its stroke. |
    | punctuation dot (、) | the same from the period |
    | 冖 and 宀's roof, for a serif input | a dot on the left, and a bar whose right end turns down into a 横钩 like j's tail |
 
    - Straight strokes take the stem, bar and diagonal widths by direction. Curved strokes take o's contrast about its stress.
+   - Where strokes meet, they meet cleanly.
+     - A median bends over its last stretch, into a junction or toward one corner of the source's slanted cut. Each joined end, and each free end a stroke starts at, is put back on the line the stroke runs along before it. A finish keeps its tail, such as a 捺's flat foot.
+     - A turn sharper than 100 degrees inside one stroke (横撇) gets a miter, so the outer edges meet in a point.
+     - A stroke that leaves another alongside it, within 40 degrees, starts narrow enough to stay inside it and widens over a stroke and a half.
+     - A joined end that stops short of the stroke it meets is run on along its line until it overlaps it.
+     - Two joined ends that meet (子's 撇 and vertical) make a corner and get the same miter.
+     - A ring (ㅇ, ゜) closes without a seam, and strokes are united one boolean operation at a time, so overlaps never cancel out.
+     - A segment whose median strays less than 4.5 units from its chord is drawn straight.
    - A Latin terminal finishes a stroke, so only the end a stroke is written toward takes one. That is the lower end, or the right end when both sit level, or the upper end of a short straight stroke rising to the right (提).
    - Curves are re-integrated with their tangents pushed toward or away from the axes, until a circle would reach the target o's superellipse exponent. Hanzi and Hangul take all of that. Kana take 0.35 of it, so their brush curves stay curves.
    - The face is Noto's own. It is scaled by three parts the target's cap-height ratio to Noto's Latin and one part its x-height ratio, and narrowed or widened by o's side bearings. Noto sets Hangul on a 920-unit advance, and the port keeps that advance through the face's width.
@@ -171,9 +179,10 @@ Few-shot ML generators (FontDiffuser and the cross-lingual font papers) were che
   - A hook turns 78° or more, off a straight stem, abruptly. The classes are named from stem and arm direction, and only falling against rising changes the drawing (j's tail against t's).
   - Which end a stroke finishes at is read from its shape, not from stroke order.
 - **The serif roof** is split into a dot and a 横钩 only when the roof is one contour with two short legs.
-- **Corner rounding** softens the stroke bodies only, and serifs, beaks and hook tips stay sharp. Where a hook leaves a rounded stem, a sliver of the stem can show under the wedge.
+- **Corner rounding** softens the stroke bodies only, and serifs, beaks and hook tips stay sharp.
 - **Kana squareness** takes 0.35 of the Latin's curve warp. 0.35 is chosen by eye, not measured.
 - **Japanese forms** cover the 422 characters of the set whose Japanese form differs. Kanji outside the 1,000 hanzi are not in the fonts.
+- **Corners with a free end.** Where a joined end meets the free start of another stroke (了's top right), the corner keeps a small nub, since the free end's own cut does not follow a miter.
 - **Seams the joins miss.** Two contours are joined only when their ends meet end to end. A stroke the source splits at a T stays split.
 
 ## License
