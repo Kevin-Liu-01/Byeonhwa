@@ -649,6 +649,7 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
                     acr = np.array([0.0, -1.0 if down else 1.0])
                     uu = np.array([1.0, 0.0])
                     serif = _to_world(_serif(w, s.stem, 0.0, s.beak, s.foot["depth"], s.foot["tip"]), P, uu, acr)
+                    kinds.append((k, "beak"))
             elif kind == "diag_top":
                 angle = 0.0
             if k == finish and (kind in ("tail", "rise") or (plain and kind not in ("v_top", "v_bottom", "h_left", "h_right")

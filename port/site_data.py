@@ -143,9 +143,9 @@ def end_letter(kind: str, s, punct: bool) -> str | None:
         return "j"
     if kind in ("v_top", "v_bottom"):
         return "l"
-    if kind == "h_right":
-        return "E" if s.beak else "H"
-    if kind == "h_left":
+    if kind == "beak":
+        return "E"
+    if kind in ("h_left", "h_right"):
         return "H"
     if kind == "leg":
         return "l" if s.foot else "v"
@@ -162,10 +162,10 @@ def borrowed(parts, s) -> list[tuple[np.ndarray, list[str], list[tuple[np.ndarra
         pts = scaled(st.pts, s)
         dot = any(kind == "dot" for _, kind in kinds)
         letters = set() if dot else width_letters(pts)
-        by_end = {}  # one label per end: a curved end's terminal letter wins over its end kind's
+        by_end = {}  # one label per end: a terminal or a beak drawn there wins over the end kind
         for k, kind in kinds:
             letter = end_letter(kind, s, False)
-            if letter and (k not in by_end or kind.startswith("term:")):
+            if letter and (k not in by_end or kind.startswith("term:") or kind == "beak"):
                 by_end[k] = letter
         labels = []
         for k, letter in by_end.items():
