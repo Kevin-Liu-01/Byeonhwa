@@ -208,7 +208,7 @@ def source_stages(med) -> dict:
 
 
 def cut_font(src_path, out, text: str, wght=None, features="*"):
-    font = TTFont(str(src_path))
+    font = TTFont(str(src_path), recalcTimestamp=False)  # the same font cuts to the same bytes
     if wght is not None and "fvar" in font:
         font = instancer.instantiateVariableFont(font, {"wght": wght})
     opts = subset.Options()
