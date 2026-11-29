@@ -1,6 +1,8 @@
-# Script-Port (working name)
+# Utsushi
 
-Script-Port reads a Latin typeface and draws Chinese, Japanese and Korean characters with its stems, serifs, terminals and curves. It writes an installable test font of about 4,000 CJK glyphs for each Latin input, a contact sheet of the measurements, and a one-page site.
+Utsushi reads a Latin typeface and draws Chinese, Japanese and Korean characters with its stems, serifs, terminals and curves. It writes an installable test font of about 4,000 CJK glyphs for each Latin input, and a contact sheet of the measurements. The name is 写し, the Japanese craft practice of making a new piece in the manner of a master's work.
+
+The site is at [utsushi.kevinliu.studio](https://utsushi.kevinliu.studio).
 
 ![A mixed line in Katagami Sans, Katagami Serif, Arvo and EB Garamond, each followed by the CJK the tool drew from it](docs/inputs.png)
 
@@ -30,11 +32,11 @@ Script-Port reads a Latin typeface and draws Chinese, Japanese and Korean charac
    | --- | --- |
    | free top of a vertical | l's head serif |
    | free bottom of a vertical | l's foot serif |
-   | free right end of a horizontal | E's beak; it points down in the upper half and up in the lower half, as on E's top and bottom arms |
-   | the end a curved stroke finishes at (撇 tails, kana ends) | the Latin terminal among c, e, s, a and r that points the way the stroke's last segment heads: its cut angle, its ball, or a round end; thinned to that terminal's thickness |
+   | free right end of a horizontal | E's beak. It points down in the upper half and up in the lower half, as on E's top and bottom arms. |
+   | the end a curved stroke finishes at (撇 tails, kana ends) | the Latin terminal among c, e, s, a and r that points the way the stroke's last segment heads. The end takes its cut angle, its ball or a round end, at that terminal's thickness. |
    | 捺 end | cut level, with a foot serif |
    | falling hook (竖钩, 横折钩, 弯钩) | a wedge from the stem's outer corner to a tip cut and thickened like j's tail |
-   | rising hook (斜钩, 卧钩, 竖弯钩) | the same from t's tail; a U-turn (斜钩) thins along its own curve |
+   | rising hook (斜钩, 卧钩, 竖弯钩) | the same from t's tail. A U-turn (斜钩) thins along its own curve. |
    | dot inside a letter (点) | a teardrop whose heavy lower end takes the i dot's shape and size |
    | punctuation dot (、) | the same from the period |
    | 冖 and 宀's roof, for a serif input | a dot on the left, and a bar whose right end turns down into a 横钩 like j's tail |
@@ -59,43 +61,55 @@ Noto draws 422 of the set's characters differently in its Japanese font. The JP 
 
 ## Run
 
+Utsushi needs Python 3.12 or later and the packages in `requirements.txt`.
+
 ```bash
-~/repos/Katagami/.venv/bin/python -I -B port/sheet.py ~/repos/Katagami/fonts/serif/KatagamiSerif\[wght\].ttf --katagami
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+```
+
+It reads its sources from `vendor/`, which git ignores. Put each download in its own folder there:
+
+- `noto-cjk-sc-vf/`: `NotoSansCJKsc-VF.otf` from [notofonts/noto-cjk](https://github.com/notofonts/noto-cjk) (`Sans/Variable/OTF`), with its LICENSE (OFL 1.1, Reserved Font Name "Source").
+- `noto-cjk-jp-vf/`: `NotoSansCJKjp-VF.otf` from the same folder, under the same license.
+- `arvo/`: `Arvo-Regular.ttf` from [google/fonts](https://github.com/google/fonts) (`ofl/arvo`), with its OFL.txt (Reserved Font Name "Arvo").
+- `eb-garamond/`: `EBGaramond[wght].ttf` from google/fonts (`ofl/ebgaramond`), with its OFL.txt.
+- `hanzi-freq/`: `junda-modern.html`, Jun Da's Modern Chinese character frequency list (lingua.mtsu.edu). Only its ranking is used, to choose the 1,000 hanzi.
+
+Katagami Sans and Serif come from a checkout of [Katagami](https://github.com/Kevin-Liu-01/Katagami). Set `KATAGAMI_FONTS` to its `fonts` folder. Without it, `~/repos/Katagami/fonts` is used.
+
+Trace the medians once, then build a font for each input:
+
+```bash
+.venv/bin/python -I -B port/build_font.py medians
 ```
 
 ```bash
-~/repos/Katagami/.venv/bin/python -I -B port/build_font.py medians
+.venv/bin/python -I -B port/build_font.py vendor/arvo/Arvo-Regular.ttf Slab
+```
+
+Draw a contact sheet, the test page, the running-text proofs and the README's pictures:
+
+```bash
+.venv/bin/python -I -B port/sheet.py "$KATAGAMI_FONTS/serif/KatagamiSerif[wght].ttf" --katagami
 ```
 
 ```bash
-~/repos/Katagami/.venv/bin/python -I -B port/build_font.py vendor/arvo/Arvo-Regular.ttf Slab
+.venv/bin/python -I -B port/page.py
 ```
 
 ```bash
-~/repos/Katagami/.venv/bin/python -I -B port/page.py
+.venv/bin/python -I -B port/running.py
 ```
 
 ```bash
-~/repos/Katagami/.venv/bin/python -I -B port/running.py
-```
-
-```bash
-~/repos/Katagami/.venv/bin/python -I -B port/readme_images.py
+.venv/bin/python -I -B port/readme_images.py
 ```
 
 - `port/round1.py` renders round 1 (commit f6c4bcb) for the sheets.
 - `port/face_compare.py` sets each input's mixed line under the old and new face rules.
 - `port/zoom.py` and `port/debug_medians.py` draw a few glyphs large and the medians over the source.
 
-The commands borrow Katagami's interpreter, which has fontTools, skia-python, pathops, uharfbuzz, brotli and numpy. The repository has no environment of its own yet. Git ignores the output folders: sheets go to `proofs/`, and fonts, the test page and cached medians go to `build/`. The README's pictures in `docs/` are committed.
-
-`vendor/` holds the downloads, each in its own folder:
-
-- `noto-cjk-sc-vf/`: `NotoSansCJKsc-VF.otf` from github.com/notofonts/noto-cjk, with its LICENSE (OFL 1.1, Reserved Font Name "Source").
-- `noto-cjk-jp-vf/`: `NotoSansCJKjp-VF.otf` from the same repository, under the same license.
-- `arvo/`: `Arvo-Regular.ttf` from github.com/google/fonts, with its OFL.txt (Reserved Font Name "Arvo").
-- `eb-garamond/`: `EBGaramond[wght].ttf` from github.com/google/fonts, with its OFL.txt.
-- `hanzi-freq/`: Jun Da's Modern Chinese character frequency list (lingua.mtsu.edu). Only its ranking is used, to choose the 1,000 hanzi.
+Git ignores the output folders. Sheets go to `proofs/`, and fonts, the test page and cached medians go to `build/`. The README's pictures in `docs/` are committed.
 
 ## Test fonts
 
@@ -110,12 +124,12 @@ The commands borrow Katagami's interpreter, which has fontTools, skia-python, pa
 
 The set was sized by build time. Medians for the whole set take about 4 minutes once, on 6 processes. Each font then takes about a minute to draw and a few seconds to write.
 
-| Input | Font (working name) |
+| Input | Test font |
 | --- | --- |
-| Katagami Sans | ScriptPort Test KSans |
-| Katagami Serif | ScriptPort Test KSerif |
-| Arvo | ScriptPort Test Slab |
-| EB Garamond | ScriptPort Test Oldstyle |
+| Katagami Sans | Utsushi Test KSans |
+| Katagami Serif | Utsushi Test KSerif |
+| Arvo | Utsushi Test Slab |
+| EB Garamond | Utsushi Test Oldstyle |
 
 - The fonts are OFL, carrying Noto's copyright and Reserved Font Name ("Source") in the name table and in `OFL.txt` beside them.
 - The names avoid every Reserved Font Name ("Source", "Arvo").
@@ -123,10 +137,10 @@ The set was sized by build time. Medians for the whole set take about 4 minutes 
 
 ## Site
 
-`site/` is a one-page Next.js site in the setup of the Katagami website. `port/site_data.py` writes everything it draws: Noto's outlines of 永, its medians, and for each input the ported 永 with each stroke's path and the Latin letters it borrows from. It also cuts the test fonts and the Latin inputs to the characters the page sets, as WOFF2.
+`site/` is the one-page Next.js site at utsushi.kevinliu.studio. `port/site_data.py` writes everything it draws: Noto's outlines of 永, its medians, and for each input the ported 永 with each stroke's path and the Latin letters it borrows from. It also cuts the test fonts and the Latin inputs to the characters the page sets, as WOFF2, with each font's license beside it.
 
 ```bash
-~/repos/Katagami/.venv/bin/python -I -B port/site_data.py
+.venv/bin/python -I -B port/site_data.py
 ```
 
 ```bash
@@ -153,13 +167,18 @@ Few-shot ML generators (FontDiffuser and the cross-lingual font papers) were che
 - **Light Garamond.** The face now grows to 0.88 × 0.85 for EB Garamond. Its CJK still reads light, because its horizontals are 35 units, taken from its 38-unit bar.
 - **Dots, hooks and starts are found by rule.**
   - A dot is short and straight. It falls to the right, or is too short to be anything else, or is a steep stroke falling left that Noto's heavy master keeps a stem wide (心's left dot, 忄).
-  - The rising tick of 氵 passes that last test and is drawn as a teardrop.
+  - The rising tick of 氵 passes that last test and is drawn as a teardrop, heavy at its start.
   - A hook turns 78° or more, off a straight stem, abruptly. The classes are named from stem and arm direction, and only falling against rising changes the drawing (j's tail against t's).
   - Which end a stroke finishes at is read from its shape, not from stroke order.
 - **The serif roof** is split into a dot and a 横钩 only when the roof is one contour with two short legs.
-- **Corner rounding** applies to every vertex, hook tips and serif points included. On Garamond (radius 17 units) that softens points the Latin keeps sharp.
+- **Corner rounding** softens the stroke bodies only, and serifs, beaks and hook tips stay sharp. Where a hook leaves a rounded stem, a sliver of the stem can show under the wedge.
 - **Kana squareness** takes 0.35 of the Latin's curve warp. 0.35 is chosen by eye, not measured.
 - **Japanese forms** cover the 422 characters of the set whose Japanese form differs. Kanji outside the 1,000 hanzi are not in the fonts.
 - **Seams the joins miss.** Two contours are joined only when their ends meet end to end. A stroke the source splits at a T stays split.
+
+## License
+
+- The code is licensed under the MIT License, in `LICENSE`.
+- Every font Utsushi outputs is licensed under the SIL Open Font License 1.1, because its strokes come from Noto Sans CJK. Each test font carries Noto's copyright and its Reserved Font Name "Source" in its name table and in the `OFL.txt` written beside it, and no output font may use the name "Source". `site/public/fonts/` holds the license of every font the site serves.
 
 Contact sheet colours follow Katagami `tools/proof.py`. No Katagami code is copied.
