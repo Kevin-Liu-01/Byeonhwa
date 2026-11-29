@@ -45,27 +45,52 @@ p { margin: 0; max-width: 62ch; }
 .latin { font-family: var(--latin), var(--sans); }
 button { font: inherit; color: inherit; cursor: pointer; }
 
-/* the top row */
-.bar { display: flex; justify-content: flex-end; padding: 20px var(--gutter) 0; }
+/* the top row holds still over everything */
+.bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 3; display: flex; justify-content: space-between;
+  align-items: baseline; padding: 18px var(--gutter); pointer-events: none;
+}
+.bar > * { pointer-events: auto; }
+.bar .name { font-size: var(--step-1); line-height: 1.2; }
 .bar a { text-decoration: none; font-weight: 500; }
 
-/* the hero: 永 as large as the screen allows, the measured letters beside it */
-.hero {
-  display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: center;
-  gap: var(--gutter); min-height: calc(100dvh - 48px); padding: 24px var(--gutter) 48px;
+/* the story: a stage pinned for the length of the scroll, strokes drawn on one canvas */
+.story { position: relative; height: calc(var(--screens) * 100svh); }
+.stage { position: sticky; top: 0; height: 100svh; overflow: hidden; contain: strict; }
+.stage .ink, .stage .first { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.stage .first path { fill: var(--ink); fill-rule: evenodd; }
+.stage[data-live] .first { visibility: hidden; }
+.stage .first.narrow { display: none; }
+@media (max-aspect-ratio: 1/1) {
+  .stage .first.wide { display: none; }
+  .stage .first.narrow { display: block; }
 }
-.hero-glyph { order: 2; display: grid; place-items: center; }
-.hero-glyph .by-input { width: 100%; display: grid; place-items: center; }
-.hero-glyph .glyph { width: min(100%, 80dvh); height: auto; display: block; }
-.hero-text { display: grid; gap: 28px; align-content: center; }
-.hero h1 { font-size: var(--step-3); line-height: 1; }
-.hero-text > p:not(.numbers) { font-size: var(--step-1); max-width: 34ch; }
-.letters { display: flex; flex-wrap: wrap; gap: 2px; margin-left: -8px; }
-.letter {
-  border: 0; background: none; font-family: var(--latin), var(--sans); font-size: clamp(2.5rem, 5vw, 4.5rem);
-  line-height: 1; min-width: 1.1em; padding: 6px 8px 12px; transition: color 120ms, background-color 120ms;
+.captions { position: absolute; left: var(--gutter); right: var(--gutter); bottom: max(28px, env(safe-area-inset-bottom)); height: 4.6em; }
+.caption {
+  position: absolute; left: 0; bottom: 0; margin: 0; max-width: 34ch; font-size: var(--step-1); line-height: 1.35;
+  color: var(--ink); will-change: opacity, transform;
 }
-.letter:hover, .letter:focus-visible { color: var(--cut); }
+
+/* reduced motion: the pinned story gives way to one designed still per stage */
+.stills { list-style: none; margin: 0; padding: 72px var(--gutter) 0; display: grid; gap: 56px; }
+.stills li { display: grid; gap: 16px; }
+.still-svg { width: 100%; height: auto; display: block; background: var(--panel); }
+.still-svg path { fill: var(--ink); fill-rule: evenodd; }
+.still-svg.narrow { display: none; }
+.still-label { font: 500 26px var(--sans); fill: var(--ink-2); text-anchor: middle; dominant-baseline: middle; }
+.still-letter { font-size: 64px; font-family: var(--latin), var(--sans); fill: var(--cut); text-anchor: middle; dominant-baseline: middle; }
+.stills p { font-size: var(--step-1); max-width: 40ch; }
+@media (max-aspect-ratio: 1/1) {
+  .still-svg.wide { display: none; }
+  .still-svg.narrow { display: block; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .story { display: none; }
+}
+
+/* the finale: hello in every script, each row marked ported or source */
+.finale { padding: 120px var(--gutter) 0; display: grid; gap: 28px; }
+.finale h2 { font-size: var(--step-3); }
 .inputs { display: flex; flex-wrap: wrap; gap: 4px; }
 .input {
   border: 0; background: var(--panel); padding: 10px 16px; font-size: var(--step-1); line-height: 1.2;
@@ -73,50 +98,32 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .input:hover { color: var(--cut); }
 .input[aria-checked="true"] { background: var(--ink); color: var(--sheet); }
-.numbers { color: var(--ink-2); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
-
-/* glyphs: ink, with every stroke drawn again on top in clear, lit by its letter */
-.glyph .ink { fill: var(--ink); }
-.glyph .lit { fill: transparent; transition: fill 120ms; }
-
-/* how it works: four stills of 永, each on a solid block */
-.how, .four, .text { padding: 96px var(--gutter) 0; display: grid; gap: 32px; }
-.stages { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
-.stages li { display: grid; gap: 16px; align-content: start; }
-.stages li > p { padding-right: 16px; color: var(--ink-2); }
-.stages svg, .four-grid svg { display: block; width: 100%; height: auto; background: var(--panel); }
-.contour { fill: var(--ink); fill-opacity: 0.14; stroke: var(--ink-2); stroke-width: 5; }
-.median { fill: none; stroke: var(--ink); stroke-width: 12; stroke-linecap: round; stroke-linejoin: round; }
-.median.lit-line { stroke: var(--ink-2); transition: stroke 120ms; }
-.end.free { fill: var(--panel); stroke: var(--ink); stroke-width: 8; }
-.end.joined { fill: var(--ink); }
-.end-letter {
-  font-family: var(--latin), var(--sans); font-size: 120px; fill: var(--ink); text-anchor: middle;
-  dominant-baseline: central; transition: fill 120ms;
-}
-
-/* four inputs side by side, each in its own faces */
-.four-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
-.four-grid figure { margin: 0; display: grid; gap: 14px; align-content: start; }
-.four-grid figcaption { display: grid; gap: 6px; padding-right: 12px; }
-.four-latin { font-family: var(--f), var(--sans); font-size: var(--step-2); line-height: 1.1; }
-.four-cjk { font-family: var(--p); font-size: var(--step-1); line-height: 1.5; color: var(--ink-2); word-break: break-all; }
+.numbers { color: var(--ink-2); font-size: 0.875rem; font-variant-numeric: tabular-nums; min-height: 1.5em; }
+.rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.row { display: grid; grid-template-rows: auto auto 1fr; gap: 4px; padding: 18px 20px 12px; background: var(--panel); }
+.row-name { font-weight: 600; }
+.row-note { color: var(--ink-2); font-size: 0.875rem; }
+.row.ported .row-note::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; background: var(--cut); vertical-align: 1px; }
+.row-word { display: block; width: 100%; height: clamp(72px, 12vw, 150px); }
+.row-word path { fill: var(--ink); fill-rule: evenodd; }
+.row.source .row-word path { fill: var(--ink-2); }
 
 /* running text in the chosen input's faces */
 .paragraphs { display: grid; gap: 40px; font-family: var(--latin), var(--port), var(--sans); }
 .paragraphs p { font-size: var(--step-2); line-height: 1.7; max-width: 36em; }
 .paragraphs .big { font-size: var(--step-3); line-height: 1.15; max-width: 20em; }
-.how > p, .four > p, .text > p { color: var(--ink-2); font-size: var(--step-1); max-width: 48ch; }
+.text > p { color: var(--ink-2); font-size: var(--step-1); max-width: 48ch; }
 
 .foot { padding: 128px var(--gutter) 48px; color: var(--ink-2); }
 
-@media (max-width: 900px) {
-  .hero { grid-template-columns: minmax(0, 1fr); min-height: 0; padding-top: 8px; gap: 20px; }
-  .hero-glyph { order: 0; }
-  .hero-glyph .glyph { width: min(100%, 62dvh); }
-  .stages, .four-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 28px; }
-  .how, .four, .text { padding-top: 72px; }
+@media (max-width: 700px) {
+  .rows { grid-template-columns: minmax(0, 1fr); }
+  .finale, .text { padding-top: 88px; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* the test fonts, set in the chosen input */
+.text { padding: 120px var(--gutter) 0; display: grid; gap: 32px; }
+.text > p { color: var(--ink-2); font-size: var(--step-1); max-width: 48ch; }
