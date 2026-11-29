@@ -35,6 +35,9 @@ class Style:
     sx: float
     sy: float
     curve: tuple[float, float, float] = (0.0, 0.0, 0.0)  # o: width at the top, at the side, stress
+    hook_tip: float = 0.26  # a hook's tip, as a share of the stroke it leaves (j's tail)
+    hook_cut: float | None = None  # the tip's cut, degrees from horizontal (j's tail); None: square
+    dot_width: float = 93.0  # a dot's heavy end, em units (the period)
 
     def width(self, angle: float) -> float:
         """Straight strokes: the measured stem, bar and diagonals, by line angle."""
@@ -123,7 +126,10 @@ def style_from(m: dict, src: dict, cjk: dict) -> Style:
         corner=m["corner_radius"] * m["stem"],
         square=warp_for(n_t) - warp_for(n_s),
         dot_round=m["dot"] == "round", sx=sx, sy=sy,
-        curve=(cjk["h"] * m["o_top"] / src["o_top"], cjk["v"] * m["o_side"] / src["o_side"], m["stress_deg"]))
+        curve=(cjk["h"] * m["o_top"] / src["o_top"], cjk["v"] * m["o_side"] / src["o_side"], m["stress_deg"]),
+        hook_tip=cjk["hook_tip"] * m["j_tail_thick"] / src["j_tail_thick"],
+        hook_cut=m.get("j_tail_angle"),
+        dot_width=cjk["dot_width"] * (m["dot_size"] * m["stem"]) / (src["dot_size"] * src["stem"]))
 
 
 # ---- geometry ----------------------------------------------------------------------------
@@ -294,8 +300,6 @@ def _cutter(P, u, angle_deg, R):
 
 def _end_kind(u, length, hook) -> str:
     ang = math.degrees(math.atan2(u[1], u[0]))
-    if hook:
-        return "hook"
     if abs(u[1]) < math.sin(math.radians(25)):
         return "h_right" if u[0] > 0 else "h_left"
     if abs(u[0]) < math.sin(math.radians(25)):
@@ -305,9 +309,144 @@ def _end_kind(u, length, hook) -> str:
     return "tail" if u[0] < 0 else "leg"
 
 
+def _at(q: np.ndarray, sl: np.ndarray, x: float) -> np.ndarray:
+    """The point a length x along a polyline whose running lengths are sl."""
+    return np.array([np.interp(x, sl, q[:, 0]), np.interp(x, sl, q[:, 1])])
+
+
+def _find_hook(pts: np.ndarray, k: int):
+    """A hook at end k: the stroke runs straight, then turns 60 degrees or more within its
+    last stretch into a short arm. The skeleton rounds the turn off, so the corner is put
+    back where the stem's line meets the arm's. Returns (the stem with the arm cut off,
+    corner C, tip T, stem direction a toward C, and "wedge" or "taper") or None."""
+    q = pts if k == 0 else pts[::-1]  # q[0] is the end
+    sl = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(q, axis=0).T))])
+    L = sl[-1]
+    if L < 450:
+        return None
+    T = q[0]
+    b = _unit(T - _at(q, sl, 40.0))
+    far0, far1 = min(320.0, 0.45 * L), min(480.0, 0.7 * L)
+    a = _unit(_at(q, sl, far0) - _at(q, sl, far1))  # the stem, pointing toward the end
+    total = _turn(a, b)
+    # a hook turns back hard (竖钩, 横折钩, 斜钩, 卧钩): its stem runs down or sideways
+    # into the turn and its arm points left or up; a 捺's foot or a kana sweep turns less
+    if abs(total) < 78 or a[1] > 0.3 or not (b[0] < -0.3 or b[1] > 0.3):
+        return None
+    # where the bend ends: walking in from the tip, the direction is back within a fifth
+    # of the turn of the stem's
+    xs = np.arange(40.0, far0, 8.0)
+    dirs = [_unit(_at(q, sl, x - 8) - _at(q, sl, x + 8)) for x in xs]
+    back = next((x for x, d in zip(xs, dirs) if abs(_turn(a, d)) < 0.2 * abs(total)), None)
+    if back is None:
+        return None
+    # the corner sits on the stem's line, as deep as the median goes along it
+    p0 = _at(q, sl, back + 30.0)
+    i = int(np.searchsorted(sl, back + 30.0))
+    depth = max(float(np.dot(x - p0, a)) for x in q[:i + 1])
+    C = p0 + a * depth
+    arm = math.dist(C, T)
+    if arm > 300 or arm > 0.9 * (L - back):
+        return None
+    bow = abs(_turn(_unit(_at(q, sl, back + 30) - _at(q, sl, back + 130)),
+                    _unit(_at(q, sl, back + 230) - _at(q, sl, back + 330))))
+    if abs(total) >= 140:  # a U-turn (斜钩) may leave a bowed stem; it tapers along its curve
+        return (pts, C, T, a, "taper") if bow <= 50 else None
+    # a turn under 140 degrees is a hook only when it is abrupt, off a straight stem: the
+    # stem resumes within a fifth of the arm's length past the arm (1.04 to 1.13 on the
+    # test set's hooks), where a kana's sweep turns over a long stretch (1.31 to 1.71)
+    if bow > 22 or back > 1.2 * arm:
+        return None
+    return stem_cut(q, C, i, k), C, T, a, "wedge"
+
+
+def stem_cut(q, C, i, k):
+    """The median with its hook replaced by the corner, back in its own order."""
+    stem = np.vstack([C, q[i:]])
+    return stem[::-1] if k == 1 else stem
+
+
+def _hook(C, T, a, w, s: Style) -> np.ndarray:
+    """A hook as a wedge: from the stem's outer corner (half a stroke past C) its underside
+    runs to the tip; its top leaves the stem's inner edge a stroke above C and curves into
+    the tip. The tip is cut like the Latin j's tail and as thick as it, scaled."""
+    b = _unit(T - C)
+    n = _unit(b - np.dot(b, a) * a)  # across the stem, toward the hook
+    L = math.dist(C, T)
+    h = 0.9 * w + 0.2 * L
+    inner = C + n * (w / 2) - a * h
+    outer = C + a * (w / 2) - n * (w / 2)
+    edge = C - n * (w / 2)
+    tip = max(1.0, s.hook_tip * w)
+    cut = np.array([-b[1], b[0]])
+    if s.hook_cut is not None:
+        c = np.array([math.cos(math.radians(s.hook_cut)), math.sin(math.radians(s.hook_cut))])
+        if abs(c[0] * b[1] - c[1] * b[0]) > math.sin(math.radians(35)):
+            cut = c / abs(c[0] * b[1] - c[1] * b[0])
+    t1, t2 = T + cut * tip / 2, T - cut * tip / 2
+    top, bot = (t1, t2) if np.dot(t1 - T, -a) > np.dot(t2 - T, -a) else (t2, t1)
+    ctl = (inner + top) / 2 + 0.25 * (C + n * (w / 2) - (inner + top) / 2)  # a shallow throat
+    throat = [(1 - u) ** 2 * inner + 2 * (1 - u) * u * ctl + u * u * top for u in np.linspace(0, 1, 12)]
+    return np.array(throat + [bot, outer, edge])
+
+
+def _is_dot(st: Stroke, pts: np.ndarray) -> bool:
+    """A dot (点): a short straight stroke, touching at most one other, that falls to the
+    right like 永's first stroke, or any slanted stroke too short to be anything else."""
+    ends = st.ends
+    L = np.hypot(*np.diff(pts, axis=0).T).sum()
+    if "junction" in ends or ends.count("joined") > 1 or L > 460 or (ends.count("joined") and L > 250):
+        return False
+    d = np.diff(pts, axis=0)
+    th = np.unwrap(np.arctan2(d[:, 1], d[:, 0]))
+    if len(th) > 1 and abs(math.degrees(th[-1] - th[0])) > 70:
+        return False
+    top, low = (pts[0], pts[-1]) if pts[0][1] > pts[-1][1] else (pts[-1], pts[0])
+    v = low - top
+    slant = math.degrees(math.atan2(-v[1], abs(v[0])))  # below horizontal, 0 to 90
+    if not 10 <= slant <= 80:
+        return False
+    return v[0] > 0 or L < 240
+
+
+def _dot(pts: np.ndarray, s: Style) -> skia.Path:
+    """A dot as a teardrop: thin where the brush lands, its lower end as heavy as the Latin
+    period and shaped like it, round or square."""
+    if pts[0][1] < pts[-1][1]:
+        pts = pts[::-1]  # top first: the heavy end is the lower one
+    c = _catmull(pts)
+    if len(c) < 3:
+        c = np.linspace(pts[0], pts[-1], 8)
+    D = s.dot_width
+    sl = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(c, axis=0).T))])
+    L = sl[-1]
+    u = _unit(c[-1] - c[-2])
+    if s.dot_round:  # the round end's centre sits half a dot inside the end
+        keep = sl <= max(L - D / 2, L * 0.4)
+        c = c[keep]; sl = sl[keep]
+    w = np.interp(sl / max(sl[-1], 1e-9), [0, 0.7, 1], [0.45 * D, D, D])
+    path = skia.Path()
+    path.setFillType(skia.PathFillType.kWinding)
+    _ribbon(path, c, w)
+    if s.dot_round:
+        path.addCircle(*c[-1], D / 2)
+        path.addCircle(*c[0], 0.45 * D / 2)
+    return skia.Simplify(path) or path
+
+
 def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float) -> tuple[skia.Path, list[str]]:
     cx, cy = CENTER
     pts = np.array([(cx + (x - cx) * s.sx, cy + (y - cy) * s.sy) for x, y in st.pts])
+    if not st.closed and _is_dot(st, pts):
+        return _dot(pts, s), ["dot"]
+    hooks = {}
+    if not st.closed:
+        for k in (0, 1):
+            if st.ends[k] == "free":
+                found = _find_hook(pts, k)
+                if found:
+                    pts = found[0]
+                    hooks[k] = found[1:]
     pts = _snap(pts, st.closed, short=0.75 * s.stem)
     segs, turns, loop = _split(pts, st.closed, close=0.45 * s.stem)
     curves, bends = [], []
@@ -327,15 +466,15 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float) -> tuple[skia.Path, li
     kinds = []
     path = skia.Path()
     path.setFillType(skia.PathFillType.kWinding)
-    dot = (not st.closed) and length < 170 and st.ends == ["free", "free"]
-    if dot:
-        widths = [w * 1.1 for w in widths]
-    # hooks: a short last segment after a sharp turn tapers
-    if len(curves) > 1 and st.ends[1] == "free":
-        last = curves[-1]
-        seglen = np.hypot(*np.diff(last, axis=0).T).sum()
-        if seglen < 150 and turns[-2] is not None and abs(turns[-2]) > 95:
-            widths[-1] = widths[-1] * np.linspace(1.0, 0.45, len(last))
+    # a U-turn hook thins along its own curve to the Latin j's tip
+    for k, (C, T, a, mode) in hooks.items():
+        if mode != "taper":
+            continue
+        i = 0 if k == 0 else len(curves) - 1
+        c = curves[i] if k == 0 else curves[i][::-1]
+        sl = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(c, axis=0).T))])
+        ramp = np.interp(sl, [0, math.dist(C, T)], [s.hook_tip, 1.0])
+        widths[i] = widths[i] * (ramp if k == 0 else ramp[::-1])
     # corners: each segment runs half the other's width past the corner, squaring it
     for i in range(len(curves) - 1):
         a, b = curves[i], curves[i + 1]
@@ -361,9 +500,13 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float) -> tuple[skia.Path, li
             w = (widths[0][0] if k == 0 else widths[-1][-1])
             P = c[0] if k == 0 else c[-1]
             u = _unit(c[0] - c[min(3, len(c) - 1)]) if k == 0 else _unit(c[-1] - c[max(-4, -len(c))])
-            hook = k == 1 and len(curves) > 1 and turns[-2] is not None and abs(turns[-2]) > 95 \
-                and np.hypot(*np.diff(curves[-1], axis=0).T).sum() < 150
-            kind = "dot" if dot else _end_kind(u, length, hook)
+            if k in hooks:
+                C, T, a, mode = hooks[k]
+                kinds.append("hook")
+                if mode == "wedge":
+                    extras.append(("poly", _hook(C, T, a, w, s)))
+                continue
+            kind = _end_kind(u, length, False)
             kinds.append(kind)
             # serifs and beaks go on straight strokes only, as Latin puts them on stems and
             # arms and leaves curves to their terminals; a stroke under three stems long
@@ -375,10 +518,7 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float) -> tuple[skia.Path, li
             across = np.array([u[1], -u[0]])
             if across[0] < -1e-6 or (abs(across[0]) <= 1e-6 and across[1] > 0):
                 across = -across
-            if kind == "dot":
-                if s.dot_round:
-                    extras.append(("circle", P, w / 2))
-            elif kind in ("v_top", "v_bottom"):
+            if kind in ("v_top", "v_bottom"):
                 angle = 0.0
                 spec = s.head if kind == "v_top" else s.foot
                 if spec and not plain:

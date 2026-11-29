@@ -105,6 +105,8 @@ def params_text(m: dict, s) -> list[str]:
         f"corner radius {m['corner_radius']:.2f} stems · o superellipse {m['superellipse_upper']:.2f}/{m['superellipse_lower']:.2f}"
         f" so curve warp {s.square:+.2f} · dot {m['dot']} · face {s.sx:.3f} × {s.sy:.3f}"
         f" · x-height/cap {m['xheight_ratio']:.2f} · o w/h {m['o_width_ratio']:.2f}",
+        f"hooks: j tail {m['j_tail_thick']:.2f} stems, cut {m.get('j_tail_angle', 0):.0f}° so tip {s.hook_tip:.2f} of the stroke"
+        f" · dots: period {m['dot_size']:.2f} stems, {m['dot']}, so a teardrop {s.dot_width:.0f} units at its heavy end",
     ]
 
 

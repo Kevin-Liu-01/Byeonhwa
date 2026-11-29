@@ -290,3 +290,4 @@ def strokes(font: Font, ch: str, stroke_w: float) -> list[Stroke]:
                 ends.append("joined" if inside else "free")
             out.append(Stroke(pts, False, ends))
     return out
+

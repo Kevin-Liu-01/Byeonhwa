@@ -241,6 +241,7 @@ def measure(f: Font) -> dict:
     out.update(beak(f, s["stem_cap"]))
     out.update(corners(f, s["stem"]))
     out.update(dot(f, s["stem"]))
+    out.update(j_tail(f, s["stem"]))
     out.update(p)
     return out
 
@@ -264,8 +265,39 @@ def cjk_widths(f: Font) -> dict:
     ya, yb = 120, 260
     ra, rb = runs(ren, ya), runs(ren, yb)
     out = {"v": round(v, 1), "h": round(h, 1)}
+    # 亅 is a vertical hook alone: the thickness just inside its tip, in stems
+    hook = f.polys("亅")
+    hx0 = bbox(hook)[0]
+    out["hook_tip"] = round(min(_width(r) for r in runs(hook, hx0 + 0.12 * v, "x")) / v, 3)
+    # 丶 is a dot alone: its widest cut across its own axis, in em units
+    dotp = f.polys("丶", 32)
+    P = np.vstack(dotp)
+    c = P.mean(0)
+    axis = np.linalg.svd(P - c)[2]
+    q = [(p - c) @ axis.T for p in dotp]
+    out["dot_width"] = round(max(max((_width(r) for r in runs(q, t, "x")), default=0)
+                                 for t in np.linspace(-300, 300, 241)), 1)
     for i, key in ((0, "dl"), (1, "dr")):
         ca, cb = sum(ra[i]) / 2, sum(rb[i]) / 2
         ang = math.atan2(yb - ya, cb - ca)
         out[key] = round((_width(ra[i]) + _width(rb[i])) / 2 * abs(math.sin(ang)), 1)
+    return out
+
+
+def j_tail(f: Font, stem: float) -> dict:
+    """j: its tail is the Latin stroke a CJK vertical hook (竖钩) answers to. The thickness
+    just inside the tail's end (stems) and, when the end is a straight cut, its angle."""
+    pen = f.outline("j")
+    polys = pen.polys
+    x0, y0, x1, y1 = bbox(polys)
+    tr = runs(polys, x0 + 0.12 * stem, "x")
+    thick = min((_width(r) for r in tr), default=float("nan"))
+    faces = [(min(a[0], b[0]), a, b) for a, b in pen.lines
+             if max(a[1], b[1]) < 0.3 * (y1 + abs(y0)) + y0 and math.dist(a, b) > 0.3 * stem
+             and min(a[0], b[0]) < x0 + 0.5 * stem]
+    out = {"j_tail_thick": round(thick / stem, 3)}
+    if faces:
+        _, a, b = min(faces)
+        ang = (math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) + 90) % 180 - 90
+        out["j_tail_angle"] = round(ang, 1)
     return out

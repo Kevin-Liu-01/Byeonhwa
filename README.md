@@ -15,6 +15,7 @@ Script-Port reads a Latin font's design details and draws CJK glyphs that carry 
    - from E: the arm's beak;
    - from H, E and l: the corner radius;
    - from the period: the dot shape;
+   - from j: the tail's thickness and cut, for hooks;
    - from x, H, n and o: the proportions.
 3. **Map and draw.** `port/render.py` keeps how the CJK source pairs with its own Latin. It changes each detail by the ratio between the target Latin and the source's Latin. For example, a CJK vertical is drawn at the source's CJK vertical × target stem ÷ source stem. Each end maps to a Latin end:
 
@@ -25,7 +26,8 @@ Script-Port reads a Latin font's design details and draws CJK glyphs that carry 
    | free right end of a horizontal | E's beak; it points down in the upper half and up in the lower half, as on E's top and bottom arms |
    | 撇 tail | cut at c's terminal angle |
    | 捺 end | cut level, with a foot serif |
-   | dot | the period's shape |
+   | dot (点) | a teardrop whose heavy lower end takes the period's shape and size |
+   | hook (钩) | a wedge from the stem's outer corner to a tip cut and thickened like j's tail; a U-turn hook (斜钩) thins along its own curve instead |
 
    Curved strokes take o's contrast and stress. Straight strokes take the stem, bar and diagonal widths by direction. Curves are re-integrated with their tangents pushed toward or away from the axes until a circle would reach the target o's superellipse exponent. Serifs go on straight strokes only.
 4. **Sheet.** `port/sheet.py` sets each sheet in this order:
@@ -74,9 +76,10 @@ Few-shot ML generators (FontDiffuser and the cross-lingual font papers) were che
 
 ## Known failures (first sheet)
 
-- Hooks are drawn as squared feet with a slight taper, not as pointed hooks.
 - Strokes the source splits into two contours (横折钩 in 永) keep a seam at the join.
-- 永's top dot is long enough to count as a stroke, so it gets a beak in Serif and Arvo.
+- Dots and hooks are found by rule, not read from the source:
+  - A dot is a short straight free stroke falling to the right, or a very short slanted one. 心's left dot and 文's near-vertical dot are not caught.
+  - A hook turns 78° or more off a straight stem, abruptly. The test set gives hooks at 1.04 to 1.13 on that measure and kana sweeps at 1.31 to 1.71; the cutoff is 1.2. The roof sides of 宀 are not treated as hooks.
 - Curved terminals carry only c's cut angle. Katagami Serif's beaked curve terminals and ball terminals are not carried.
 - The squareness warp bends every curved segment, 撇 included. Katagami Sans's kana come out boxy.
 - Face proportions (cap height, o width) are a first guess. Arvo's wider face crowds its neighbours.
