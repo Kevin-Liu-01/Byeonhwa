@@ -41,7 +41,8 @@ def medians() -> dict:
 
 
 def label(c, text, x, y, size=26, color=MUTED, bold=False):
-    tf = skia.Typeface("Helvetica Neue", skia.FontStyle.Bold() if bold else skia.FontStyle.Normal())
+    family = "PingFang SC" if any(ord(ch) > 0x2FFF for ch in text) else "Helvetica Neue"  # labels may name CJK strokes
+    tf = skia.Typeface(family, skia.FontStyle.Bold() if bold else skia.FontStyle.Normal())
     c.drawString(text, x, y, skia.Font(tf, size), skia.Paint(Color=color, AntiAlias=True))
 
 
@@ -90,24 +91,54 @@ def katagami_cjk(ch: str):
     return None
 
 
-def params_text(m: dict, s) -> list[str]:
+def params_text(m: dict, s, hooks: dict) -> list[str]:
     w = dict(s.widths)
     serif = lambda d: ("none" if not d else
                        f"reach {d['reach_left']:.2f}/{d['reach_right']:.2f}, depth {d['depth']:.2f}, tip {d['tip']:.2f}"
                        + (f", slope {d['slope_deg']:.0f}°" if d.get('slope_deg') else ""))
+    cut = lambda v: "curved" if v is None else f"{v:.0f}°"
+    terms = " · ".join(f"{k.replace('_', ' ')} {cut(t['cut'])}" for k, t in m["terminals"].items())
     return [
         f"stem {m['stem']:.0f} · bar {m['bar']:.0f} · contrast {m['contrast_straight']:.2f} (o {m['contrast_curve']:.2f})"
         f" · diagonals down-right {m['diag_down_right']:.0f}, down-left {m['diag_down_left']:.0f} · stress {m['stress_deg']:.0f}°",
         f"CJK widths: vertical {w[90.0]:.0f} · horizontal {w[0.0]:.0f} · down-right {s.width(m['diag_down_right_angle']):.0f}"
         f" · down-left {s.width(m['diag_down_left_angle']):.0f} · curves {s.curve[0]:.0f} to {s.curve[1]:.0f}  (em units)",
-        f"terminal: c cut at {m.get('terminal_angle', 0):.0f}° · head serif: {serif(s.head)} · foot serif: {serif(s.foot)}"
-        f" · beak {m.get('beak', 0):.2f} stems",
+        f"head serif: {serif(s.head)} · foot serif: {serif(s.foot)} · beak {m.get('beak', 0):.2f} stems",
+        f"curved terminals (each CJK end takes the one pointing its way): {terms}",
         f"corner radius {m['corner_radius']:.2f} stems · o superellipse {m['superellipse_upper']:.2f}/{m['superellipse_lower']:.2f}"
-        f" so curve warp {s.square:+.2f} · dot {m['dot']} · face {s.sx:.3f} × {s.sy:.3f}"
-        f" · x-height/cap {m['xheight_ratio']:.2f} · o w/h {m['o_width_ratio']:.2f}",
-        f"hooks: j tail {m['j_tail_thick']:.2f} stems, cut {m.get('j_tail_angle', 0):.0f}° so tip {s.hook_tip:.2f} of the stroke"
-        f" · dots: period {m['dot_size']:.2f} stems, {m['dot']}, so a teardrop {s.dot_width:.0f} units at its heavy end",
+        f" so curve warp {s.square:+.2f} (kana {dict(s.script_square)['kana']:.2f} of it) · face {s.sx:.3f} × {s.sy:.3f}"
+        f" from cap {m['cap']:.0f}, x-height {m['xheight']:.0f}, o side bearings {m['o_sidebearings']:.2f}",
+        f"hooks: falling (j tail {m['j_tail_thick']:.2f} stems, cut {cut(m.get('j_tail_angle'))}) tip {s.hook_tip:.2f};"
+        f" rising (t tail {m['t_tail_thick']:.2f}, cut {cut(m.get('t_tail_angle'))}) tip {s.rise_tip:.2f} of the stroke · found: "
+        + ", ".join(f"{k} {v}" for k, v in hooks.items()),
+        f"dots: i dot {m.get('i_dot', '?')} {m.get('i_dot_size', 0):.2f} stems so 点 {s.dot_width:.0f} units;"
+        f" period {m['dot']} {m['dot_size']:.2f} stems so 、 {s.dot_width_punct:.0f} units",
     ]
+
+
+def round1_path(polys) -> skia.Path:
+    p = skia.Path()
+    p.setFillType(skia.PathFillType.kEvenOdd)
+    for poly in polys:
+        if len(poly) > 2:
+            p.moveTo(*poly[0])
+            for q in poly[1:]:
+                p.lineTo(*q)
+            p.close()
+    return p
+
+
+def hook_census(med) -> dict:
+    from render import _find_hook
+    out = {}
+    for sts in med.values():
+        for st in sts:
+            for k in (0, 1):
+                if not st.closed and st.ends[k] == "free":
+                    h = _find_hook(st.pts, k)
+                    if h:
+                        out[h[5]] = out.get(h[5], 0) + 1
+    return out
 
 
 def sheet(font_path, out, katagami=False):
@@ -117,59 +148,65 @@ def sheet(font_path, out, katagami=False):
     src_m = measure(src400)
     s = style_from(m, src_m, cjk_widths(src400))
     med = medians()
-    ported = {ch: draw_glyph(med[ch], s) for ch in TEXT}
-    W = 3000
+    ported = {ch: draw_glyph(med[ch], s, ch) for ch in TEXT}
+    r1file = ROOT / "build/round1" / (out.stem.replace("-cjk", "") + ".pkl")
+    round1 = {ch: round1_path(p) for ch, p in pickle.loads(r1file.read_bytes()).items()} if r1file.exists() else {}
+    W, H = 3000, 4200
     size, gap = 116, 1.1
-    rows_h = [70, 300, 170, 170] + ([80, 170, 170] if katagami else []) + [200] + ([200] if katagami else []) + [90, 230]
-    H = sum(rows_h) + 800
     surf = skia.Surface(W, H)
     c = surf.getCanvas()
     c.clear(PAPER)
+    rule = lambda yy: c.drawLine(x0, yy, W - x0, yy, skia.Paint(Color=RULE, StrokeWidth=2))
     x0, y = 80, 70
-    label(c, f"{m['font']} to CJK", x0, y, 40, INK, True)
+    label(c, f"{m['font']} to CJK, round 2", x0, y, 40, INK, True)
     label(c, f"Latin at {('wght ' + format(target.wght, 'g')) if target.wght else 'Regular'}; CJK drawn from Noto Sans CJK SC stroke medians in its measured style",
-          x0 + 900, y, 26)
+          x0 + 1000, y, 26)
     y += 290
     latin_line(c, target, LATIN, x0, y - 20, 250)
-    y += 60
-    label(c, "ported", x0, y - 12, 24)
-    for row in (HANZI, KANA + HANGUL):
-        y += 160
-        cjk_row(c, [ported[ch] for ch in row], x0, y, size, gap)
+    blocks = [("round 2", ported)]
+    if round1:
+        blocks.append(("round 1 (commit f6c4bcb)", round1))
     if katagami:
-        y += 80
-        c.drawLine(x0, y - 50, W - x0, y - 50, skia.Paint(Color=RULE, StrokeWidth=2))
-        label(c, "Katagami CJK 1.8 today (IBM Plex Sans JP / KR and Frex Sans GB outlines)", x0, y - 12, 24)
+        blocks.append(("Katagami CJK 1.8 today (IBM Plex Sans JP / KR and Frex Sans GB outlines)",
+                       {ch: katagami_cjk(ch) for ch in TEXT}))
+    for title, glyphs in blocks:
+        y += 60
+        rule(y - 40)
+        label(c, title, x0, y - 6, 24)
         for row in (HANZI, KANA + HANGUL):
             y += 160
-            cjk_row(c, [katagami_cjk(ch) for ch in row], x0, y, size, gap)
-    y += 60
-    c.drawLine(x0, y - 20, W - x0, y - 20, skia.Paint(Color=RULE, StrokeWidth=2))
-    label(c, "mixed line, ported", x0, y + 16, 24)
-    y += 170
+            cjk_row(c, [glyphs.get(ch) for ch in row], x0, y, size, gap)
+    # 永 large: every version side by side
+    y += 70
+    rule(y - 40)
+    big = 400
+    y += big * 0.95
+    versions = [("round 1", round1.get("永")), ("round 2", ported["永"])]
+    if katagami:
+        versions.append(("Katagami CJK today", katagami_cjk("永")))
+    versions.append(("Noto Sans CJK SC (the source)", src400.skpath(src400.glyph("永"))))
+    for i, (name, p) in enumerate(versions):
+        xx = x0 + i * (big * 1.12)
+        if p is not None:
+            put(c, p, xx, y, big)
+        label(c, name, xx, y + big * 0.12 + 40, 24)
+    y += big * 0.12 + 80
+    rule(y)
+    label(c, "mixed line, round 2", x0, y + 36, 24)
+    y += 190
     end = latin_line(c, target, LATIN + " ", x0, y, 130)
     cjk_row(c, [ported.get(ch) for ch in MIXED_CJK], end, y, 130, 1.0)
-    if katagami:
-        y += 30
-        label(c, "mixed line, Katagami CJK 1.8 today", x0, y + 16, 24)
-        y += 170
-        end = latin_line(c, target, LATIN + " ", x0, y, 130)
-        cjk_row(c, [katagami_cjk(ch) if ch.strip() else None for ch in MIXED_CJK], end, y, 130, 1.0)
     y += 70
-    c.drawLine(x0, y - 20, W - x0, y - 20, skia.Paint(Color=RULE, StrokeWidth=2))
-    for line in params_text(m, s):
+    rule(y - 20)
+    for line in params_text(m, s, hook_census(med)):
         y += 40
         label(c, line, x0, y, 25, INK)
-    y += 60
-    label(c, "source medians (Noto Sans CJK SC, wght 400, for reference)", x0, y, 22)
-    y += 90
-    cjk_row(c, [src400.skpath(src400.glyph(ch)) for ch in TEXT], x0, y, 64, 1.08)
     img = surf.makeImageSnapshot().makeSubset(skia.IRect.MakeWH(W, min(H, int(y + 60))))
     img.save(str(out), skia.kPNG)
     (ROOT / "proofs" / (out.stem + ".json")).write_text(json.dumps(
         {"measured": m, "source_latin": src_m,
          "style": {k: v for k, v in s.__dict__.items() if k != "widths"} | {"widths": s.widths}},
-        default=float, ensure_ascii=False, indent=1))
+        default=lambda v: float(v) if hasattr(v, "__float__") else str(v), ensure_ascii=False, indent=1))
     return m, s
 
 

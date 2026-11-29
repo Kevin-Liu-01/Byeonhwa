@@ -17,6 +17,6 @@ surf = skia.Surface(int(size * 1.05 * len(chars)) + 40, size + 60); c = surf.get
 for i, ch in enumerate(chars):
     c.save(); c.translate(20 + i * size * 1.05, 20 + size * 0.88); c.scale(size / 1000, -size / 1000)
     c.drawRect(skia.Rect(0, -120, 1000, 880), skia.Paint(Color=0xffe8e6df, Style=skia.Paint.kStroke_Style, StrokeWidth=3))
-    c.drawPath(draw_glyph(med[ch], s), skia.Paint(Color=INK, AntiAlias=True))
+    c.drawPath(draw_glyph(med[ch], s, ch), skia.Paint(Color=INK, AntiAlias=True))
     c.restore()
 surf.makeImageSnapshot().save(out, skia.kPNG)

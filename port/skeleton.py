@@ -243,6 +243,7 @@ def strokes(font: Font, ch: str, stroke_w: float) -> list[Stroke]:
     skpaths = [_skpath(p) for p in pieces]
     out = []
     for i, piece in enumerate(pieces):
+        before = len(out)
         img, to_em = _raster(piece)
         sk = thin(img)
         nodes, edges = _graph(sk)
@@ -289,5 +290,68 @@ def strokes(font: Font, ch: str, stroke_w: float) -> list[Stroke]:
                 inside = any(others.contains(*q) for q in probe)
                 ends.append("joined" if inside else "free")
             out.append(Stroke(pts, False, ends))
-    return out
+        if len(out) == before:  # a round dot thins to almost nothing: give it a tiny median
+            c = np.vstack(piece).mean(0)
+            out.append(Stroke(np.array([c - (4.0, 0.0), c + (4.0, 0.0)]), False, ["free", "free"]))
+    return join_split(out)
+
+
+def _deg(v) -> float:
+    return math.degrees(math.atan2(v[1], v[0]))
+
+
+def _near(a: float, b: float, tol: float) -> bool:
+    return abs((a - b + 180) % 360 - 180) <= tol
+
+
+def join_split(strokes: list[Stroke], gap: float = 35.0) -> list[Stroke]:
+    """Join contours the source split out of one stroke (永's 横折钩 is a bar and a hooked
+    stem): two joined ends within `gap` of each other, one on the other's centre line, that
+    turn the way a stroke turns (right into down or down-left, down into right) or run on
+    straight."""
+    strokes = list(strokes)
+    changed = True
+    while changed:
+        changed = False
+        for i, A in enumerate(strokes):
+            for j, B in enumerate(strokes):
+                if i == j or A.closed or B.closed:
+                    continue
+                for ka in (0, 1):
+                    for kb in (0, 1):
+                        if A.ends[ka] != "joined" or B.ends[kb] != "joined":
+                            continue
+                        a = A.pts if ka == 1 else A.pts[::-1]  # a runs into the meeting
+                        b = B.pts if kb == 0 else B.pts[::-1]  # b runs out of it
+                        if math.dist(a[-1], b[0]) > gap:
+                            continue
+                        din, dout = a[-1] - a[-2], b[1] - b[0]
+                        na = np.array([-din[1], din[0]]) / np.hypot(*din)
+                        nb = np.array([-dout[1], dout[0]]) / np.hypot(*dout)
+                        past = sorted([abs(np.dot(b[0] - a[-1], na)), abs(np.dot(a[-1] - b[0], nb))])
+                        i_ang, o_ang = _deg(din), _deg(dout)
+                        straight = _near(i_ang, o_ang, 30)
+                        turns = (_near(i_ang, 0, 30) and (_near(o_ang, -90, 35) or -165 <= o_ang <= -90)) or \
+                                (_near(i_ang, -90, 30) and _near(o_ang, 0, 30))
+                        if not (straight or (turns and past[0] <= 10 and past[1] <= 30)):
+                            continue
+                        if straight:
+                            corner = (a[-1] + b[0]) / 2
+                        else:  # where the two lines meet
+                            u, v = din / np.hypot(*din), dout / np.hypot(*dout)
+                            den = u[0] * v[1] - u[1] * v[0]
+                            t = ((b[0][0] - a[-1][0]) * v[1] - (b[0][1] - a[-1][1]) * v[0]) / den
+                            corner = a[-1] + u * t
+                        pts = np.vstack([a[:-1], corner, b[1:]])
+                        ends = [A.ends[1 - ka], B.ends[1 - kb]]
+                        strokes = [st for k, st in enumerate(strokes) if k not in (i, j)] + [Stroke(pts, False, ends)]
+                        changed = True
+                        break
+                    if changed:
+                        break
+                if changed:
+                    break
+            if changed:
+                break
+    return strokes
 

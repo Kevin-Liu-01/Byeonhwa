@@ -16,6 +16,7 @@ import math
 import sys
 
 import numpy as np
+import skia
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])  # -I drops the script folder; it holds only our code
 from glyphs import Font, area, bbox, ray, runs  # noqa: E402
@@ -198,7 +199,8 @@ def corners(f: Font, stem: float) -> dict:
         pt = np.array([b[2] if corner[0] else b[0], b[3] if corner[1] else b[1]])
         d = min(np.min(np.hypot(*(p - pt).T)) for p in ps)
         rs.append(d / (math.sqrt(2) - 1) / stem)
-    return {"corner_radius": round(float(np.median(rs)), 3), "corners_each": [round(r, 3) for r in rs]}
+    # the smallest: a sloped head or a serif's tip can only make a corner look softer
+    return {"corner_radius": round(float(min(rs)), 3), "corners_each": [round(r, 3) for r in rs]}
 
 
 def dot(f: Font, stem: float) -> dict:
@@ -242,17 +244,11 @@ def measure(f: Font) -> dict:
     out.update(corners(f, s["stem"]))
     out.update(dot(f, s["stem"]))
     out.update(j_tail(f, s["stem"]))
+    out.update(t_tail(f, s["stem"]))
+    out.update(i_dot(f, s["stem"]))
+    out["terminals"] = terminals(f, s["stem"])
     out.update(p)
     return out
-
-
-if __name__ == "__main__":
-    args = sys.argv[1:]
-    wght = 400
-    if "--wght" in args:
-        i = args.index("--wght"); wght = float(args[i + 1]); del args[i:i + 2]
-    for path in args:
-        print(json.dumps(measure(Font(path, wght)), ensure_ascii=False, indent=1))
 
 
 def cjk_widths(f: Font) -> dict:
@@ -301,3 +297,87 @@ def j_tail(f: Font, stem: float) -> dict:
         ang = (math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) + 90) % 180 - 90
         out["j_tail_angle"] = round(ang, 1)
     return out
+
+
+def t_tail(f: Font, stem: float) -> dict:
+    """t: its foot turns right and up; the Latin stroke a rising CJK hook (斜钩, 卧钩)
+    answers to. Thickness just inside the tail's end (stems) and its cut angle."""
+    pen = f.outline("t")
+    polys = pen.polys
+    x0, y0, x1, y1 = bbox(polys)
+    tr = runs(polys, x1 - 0.12 * stem, "x")
+    low = min(tr, key=lambda r: r[0]) if tr else (0, 0)
+    faces = [(max(a[0], b[0]), a, b) for a, b in pen.lines
+             if max(a[0], b[0]) > x1 - 0.5 * stem and min(a[1], b[1]) < 0.35 * (y1 - y0) + y0
+             and math.dist(a, b) > 0.3 * stem]
+    out = {"t_tail_thick": round(_width(low) / stem, 3)}
+    if faces:
+        _, a, b = max(faces)
+        out["t_tail_angle"] = round((math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) + 90) % 180 - 90, 1)
+    return out
+
+
+def i_dot(f: Font, stem: float) -> dict:
+    """i: its dot, the other Latin dot beside the period."""
+    pen = f.outline("i", 48)
+    xh = bbox(f.polys("x"))[3]
+    dots = [p for p in pen.polys if p[:, 1].min() > 1.02 * xh]  # above the x-height: not a head serif
+    if not dots:
+        return {}
+    x0, y0, x1, y1 = bbox(dots)
+    fill = abs(sum(area(p) for p in dots)) / ((x1 - x0) * (y1 - y0))
+    return {"i_dot_size": round((x1 - x0) / stem, 3), "i_dot_fill": round(fill, 3),
+            "i_dot": "square" if fill > 0.9 else "round"}
+
+
+# the curved terminals a CJK stroke end can borrow, each found near a corner of its letter's
+# box: (letter, x share, y share)
+TERMINALS = {"c_top": ("c", 1.0, 0.8), "c_bottom": ("c", 1.0, 0.2), "e_bottom": ("e", 1.0, 0.2),
+             "s_top": ("s", 1.0, 0.8), "s_bottom": ("s", 0.0, 0.2), "a_top": ("a", 0.0, 0.85),
+             "r_arm": ("r", 1.0, 0.85)}
+
+
+def terminals(f: Font, stem: float) -> dict:
+    """For each curved terminal: the direction it points out of its letter, the angle of
+    its cut (None when it ends in a curve: a ball or a teardrop) and its thickness in stems."""
+    out = {}
+    for key, (ch, sx, sy) in TERMINALS.items():
+        pen = f.outline(ch)
+        x0, y0, x1, y1 = bbox(pen.polys)
+        target = np.array([x0 + sx * (x1 - x0), y0 + sy * (y1 - y0)])
+        path = skia.Path()
+        for poly in pen.polys:
+            path.moveTo(*poly[0])
+            for q in poly[1:]:
+                path.lineTo(*q)
+            path.close()
+        faces = [(math.dist((np.array(a) + b) / 2, target), a, b) for a, b in pen.lines
+                 if math.dist(a, b) > 0.3 * stem and math.dist((np.array(a) + b) / 2, target) < 1.6 * stem]
+        if faces:
+            _, a, b = min(faces)
+            a, b = np.array(a), np.array(b)
+            mid, t = (a + b) / 2, (b - a) / math.dist(a, b)
+            n = np.array([-t[1], t[0]])
+            if path.contains(*(mid + n * 3)):
+                n = -n
+            ang = (math.degrees(math.atan2(t[1], t[0])) + 90) % 180 - 90
+            out[key] = {"out": round(math.degrees(math.atan2(n[1], n[0])), 1), "cut": round(ang, 1),
+                        "thick": round(math.dist(a, b) / stem, 3)}
+        else:
+            # a curved end: point out from the letter's centre, thickness across the stroke there
+            c = np.array([(x0 + x1) / 2, (y0 + y1) / 2])
+            n = (target - c) / max(np.hypot(*(target - c)), 1e-9)
+            hits = ray(pen.polys, c, n)
+            thick = (hits[-1] - hits[-2]) if len(hits) >= 2 else stem
+            out[key] = {"out": round(math.degrees(math.atan2(n[1], n[0])), 1), "cut": None,
+                        "thick": round(thick / stem, 3)}
+    return out
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    wght = 400
+    if "--wght" in args:
+        i = args.index("--wght"); wght = float(args[i + 1]); del args[i:i + 2]
+    for path in args:
+        print(json.dumps(measure(Font(path, wght)), ensure_ascii=False, indent=1))
