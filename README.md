@@ -1,8 +1,8 @@
-# Utsushi
+# Byeonhwa
 
-Utsushi reads a Latin typeface and draws Chinese, Japanese and Korean characters with its stems, serifs, terminals and curves. It writes an installable test font of about 4,000 CJK glyphs for each Latin input, and a contact sheet of the measurements. The name is 写し, the Japanese craft practice of making a new piece in the manner of a master's work.
+Byeonhwa reads a Latin typeface and draws Chinese, Japanese and Korean characters with its stems, serifs, terminals and curves. It writes an installable test font of about 4,000 CJK glyphs for each Latin input, and a contact sheet of the measurements. The name is 변화 (byeonhwa), the Korean reading of 變化, which Chinese reads biànhuà: change, the change from one writing system's strokes into another's.
 
-The site is at [utsushi.kevinliu.studio](https://utsushi.kevinliu.studio).
+The site is at [byeonhwa.kevinliu.studio](https://byeonhwa.kevinliu.studio).
 
 ![A mixed line in Katagami Sans, Katagami Serif, Arvo and EB Garamond, each followed by the CJK the tool drew from it](docs/inputs.png)
 
@@ -77,7 +77,7 @@ Noto draws 422 of the set's characters differently in its Japanese font. The JP 
 
 ## Run
 
-Utsushi needs Python 3.12 or later and the packages in `requirements.txt`.
+Byeonhwa needs Python 3.12 or later and the packages in `requirements.txt`.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
@@ -145,10 +145,10 @@ The set was sized by build time. Medians for the whole set take about 4 minutes 
 
 | Input | Test font |
 | --- | --- |
-| Katagami Sans | Utsushi Test KSans |
-| Katagami Serif | Utsushi Test KSerif |
-| Arvo | Utsushi Test Slab |
-| EB Garamond | Utsushi Test Oldstyle |
+| Katagami Sans | Byeonhwa Test KSans |
+| Katagami Serif | Byeonhwa Test KSerif |
+| Arvo | Byeonhwa Test Slab |
+| EB Garamond | Byeonhwa Test Oldstyle |
 
 - The fonts are OFL, carrying Noto's copyright and Reserved Font Name ("Source") in the name table and in `OFL.txt` beside them.
 - The names avoid every Reserved Font Name ("Source", "Arvo").
@@ -156,18 +156,18 @@ The set was sized by build time. Medians for the whole set take about 4 minutes 
 
 ## Site
 
-`site/` is the Next.js site at utsushi.kevinliu.studio. As the page scrolls, a Latin line comes apart into the strokes Utsushi measures, and those strokes become 永. Then 永 multiplies into a cloud of Utsushi's own glyphs that keeps growing, one wave of scripts after another: hanzi, kana, Hangul, then Traditional Chinese and every other script that ports. The cloud dissolves as the finale rises over it. The page ends on "hello" in every script, with the four inputs to switch between.
+`site/` is the Next.js site at byeonhwa.kevinliu.studio. As the page scrolls, a Latin line comes apart into the strokes Byeonhwa measures, and those strokes become 永. Then 永 multiplies into a cloud of Byeonhwa's own glyphs that keeps growing, one wave of scripts after another: hanzi, kana, Hangul, then Traditional Chinese and every other script that ports. The cloud dissolves as the finale rises over it. The page ends on "hello" in every script, with the four inputs to switch between.
 
 Each wave buds in the site's red, with the scripts' names red in its caption, and settles to ink as the next wave comes. The page is paper with a fine grain, ruled as a copybook: the Latin line sits on a band at its own x-height, the band closes into 永's em box cut in four as 永 forms, and in the finale each Chinese, Japanese and Korean glyph sits in its own quartered square.
 
 - `port/story.py` writes the story's data into `site/public/story/`, one file per input.
-  - Every glyph on a stage is cut into its strokes, and the pieces of a glyph fill exactly its drawn outline (`port/pieces.py`). A Latin letter is cut along the strokes Utsushi measures: each stem, bar or bowl is one piece through the junctions it crosses, and its serifs belong to it. 永 is cut along the strokes Utsushi drew it from. Each piece is held as its median, 24 points, and 176 points on its outline in a fixed order, each tied to a place on the median.
+  - Every glyph on a stage is cut into its strokes, and the pieces of a glyph fill exactly its drawn outline (`port/pieces.py`). A Latin letter is cut along the strokes Byeonhwa measures: each stem, bar or bowl is one piece through the junctions it crosses, and its serifs belong to it. 永 is cut along the strokes Byeonhwa drew it from. Each piece is held as its median, 24 points, and 176 points on its outline in a fixed order, each tied to a place on the median.
   - Links say which stroke of one stage becomes which stroke of the next.
   - Each stroke of 永 comes from the Latin letter the pipeline says it borrows from, and runs the same way. Other links pair strokes by position, direction and length.
   - A move carries each median's shape and place from one stroke to the next, and each outline point keeps to its median's frame, so every frame draws each stroke as one continuous line (`site/components/morph.ts`). A move starts on the outline it leaves and ends on the outline it lands on. While a stage holds, the glyph's own drawn outline shows.
   - `port/check_morph.mjs` runs the page's own motion over every move, and the build fails on a stroke that thins to a neck on its way, a stroke thinner than the Latin's thinnest stroke, or a landing that is not the glyph itself.
   - The cloud's glyphs are outlines only, on whole units, thinned to a unit. Every one passes the same gate as the finale, and one that fails is left out and counted: the other scripts come only where their finale row holds, Greek and Cyrillic only for an input without them. `site/components/cloud.ts` lays them out and buds each from its nearest elder; small glyphs are drawn from sprite atlases.
-- A finale row shows Utsushi's port in an input only where every glyph of it passes the legibility gate, `port/legible.py`; otherwise it shows its Noto source, marked as source. The gate compares each port with its source at the size the finale sets them on a 390-wide phone (55.4 CSS px to the em, measured from the page), on a raster in device pixels at 3×:
+- A finale row shows Byeonhwa's port in an input only where every glyph of it passes the legibility gate, `port/legible.py`; otherwise it shows its Noto source, marked as source. The gate compares each port with its source at the size the finale sets them on a 390-wide phone (55.4 CSS px to the em, measured from the page), on a raster in device pixels at 3×:
   - every counter of the source stays open, with at least 2 CSS px² and a fifth of the source's area, and the port closes none the source leaves open;
   - no ink falls outside the source grown by half the port's stroke;
   - no stretch of a source median goes undrawn (a stroke may end up to 1.5 strokes short at a free end, as a dot does);
@@ -176,16 +176,16 @@ Each wave buds in the site's red, with the scripts' names red in its caption, an
   - no serif or beak sits on a stroke start that curls (こ's lower stroke): ink the port has and the same port drawn with serifs of no reach and no beak lacks, within 1.25 strokes of a curled start and nearest that start's own median.
 
   Ink outside, balls and spurs are read without the input's serifs and beaks. `python port/legible.py --ocr` runs the gate over the finale rows of every input in about a minute, draws them into `proofs/legible/`, and reads each word with macOS Vision (`port/ocr.swift`), from the source and from each port, at the same size. Vision reads Chinese, Japanese, Korean, Arabic, Thai and Cyrillic; it does not read Hebrew, Devanagari or Greek.
-  - Hebrew, Arabic, Thai and Devanagari pass. Utsushi draws them from their Noto sources' medians in the input's measures, at the source's own scale and advances, and keeps every counter of the source outline.
+  - Hebrew, Arabic, Thai and Devanagari pass. Byeonhwa draws them from their Noto sources' medians in the input's measures, at the source's own scale and advances, and keeps every counter of the source outline.
   - Arabic letters join at the source's edges. Devanagari keeps its headline as one bar, run out to the ends of the source's ink at its height, and a gap in that ink stays open (ध's bar stops short of its loop). A knot (न, म, स) is the source's own, read as the disks that fit inside its ink and drawn again at the port's weight. A half form's arm runs into the next letter (स्त), and a mark above the headline (े) comes down onto it flush, with no serif or terminal between.
-  - Greek and Cyrillic come with the Latin input. An input without them takes the letters they share with Latin from its own Latin, and Utsushi draws the rest from Noto Sans's strokes in its measures. Arvo is that input.
+  - Greek and Cyrillic come with the Latin input. An input without them takes the letters they share with Latin from its own Latin, and Byeonhwa draws the rest from Noto Sans's strokes in its measures. Arvo is that input.
   - A drawn letter is used only where it keeps the source's counters, crosses as many strokes as the source at a quarter, half and three quarters of its height, keeps its ink within 0.7 stems of the source's outline, and passes the gate. Strokes and extent are read without the input's serifs and beaks. A letter that fails is reported, and its row shows Noto Sans.
 - `port/site_data.py` writes the rest of the page's data and cuts the web fonts.
-- `port/logo.py` draws the logo: 写, read utsushi, drawn by Utsushi from Katagami Sans SemiBold and cut out of a square of the site's red, then the name. It writes `site/data/logo.json`, which the header draws.
-- `port/cards.py` draws the share cards from Utsushi's own glyphs: `og.png` for the home page and `og-convert.png` for /convert, each 1200 by 630.
+- `port/logo.py` draws Byeonhwa's three seals, each one red shape with a cut stone's edge (`port/seal.py`) and every character drawn by the pipeline from a Katagami face. A, the logo, carves 變化之印 ("the seal of Byeonhwa") out of a red square. B sets 變 above 化 inside two rules, in Katagami Serif. C sets 변화 in an oval ring, as a Korean seal carries a Hangul name. It writes `site/data/seals.json`, from which the header draws A with the name, each finale row Byeonhwa ports carries A, the Hangul caption ends with C, and the converter signs a finished font with B.
+- `port/cards.py` draws the share cards from Byeonhwa's own glyphs: `og.png` for the home page and `og-convert.png` for /convert, each 1200 by 630.
 - `port/icons.py` draws every icon from the logo's seal: the SVG and ICO favicons, the apple-touch icon, and the web manifest's icons, a maskable one included.
 - `port/llms.py` writes `llms.txt`, `llms-full.txt` with every word the site shows, and the steps the home page gives for porting a font.
-- `/convert` ports a dropped font in the browser. `site/lib/utsushi/PORTING.md` describes it.
+- `/convert` ports a dropped font in the browser. `site/lib/byeonhwa/PORTING.md` describes it.
 - Next.js writes `robots.txt`, `sitemap.xml` and `manifest.webmanifest` from `site/app/`. Each page has its own canonical link, card and JSON-LD.
 
 ```bash
@@ -249,6 +249,6 @@ Few-shot ML generators (FontDiffuser and the cross-lingual font papers) were che
 ## License
 
 - The code is licensed under the MIT License, in `LICENSE`.
-- Every font Utsushi outputs is licensed under the SIL Open Font License 1.1, because its strokes come from Noto Sans CJK. Each test font carries Noto's copyright and its Reserved Font Name "Source" in its name table and in the `OFL.txt` written beside it, and no output font may use the name "Source". `site/public/fonts/` holds the license of every font the site serves.
+- Every font Byeonhwa outputs is licensed under the SIL Open Font License 1.1, because its strokes come from Noto Sans CJK. Each test font carries Noto's copyright and its Reserved Font Name "Source" in its name table and in the `OFL.txt` written beside it, and no output font may use the name "Source". `site/public/fonts/` holds the license of every font the site serves.
 
 Contact sheet colours follow Katagami `tools/proof.py`. No Katagami code is copied.
