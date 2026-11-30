@@ -41,7 +41,10 @@ export default function Page() {
         <h1 className="name">
           <Logo />
         </h1>
-        <a href={data.repo}>GitHub</a>
+        <nav className="links">
+          <a href="/convert">Port a Font</a>
+          <a href={data.repo}>GitHub</a>
+        </nav>
       </header>
 
       <Story inputs={data.inputs.map(({ id, name, numbers }) => ({ id, name, numbers }))} first={firstPaint} text={text} />

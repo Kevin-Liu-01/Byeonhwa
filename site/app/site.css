@@ -62,6 +62,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .bar > * { pointer-events: auto; }
 .bar .name { font-size: var(--step-1); line-height: 1.2; }
 .bar a { text-decoration: none; font-weight: 500; }
+.bar .links { display: flex; gap: 20px; }
 .logo { display: inline-block; fill: currentColor; }
 .logo .seal { fill: var(--cut); }
 /* in the text, not on the screen */
@@ -190,8 +191,9 @@ svg.seal { display: inline-block; fill: var(--cut); width: auto; }
 .preview path { fill: var(--ink); }
 .preview .grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; align-content: start; }
 .result { display: grid; gap: 28px; min-height: 64px; }
-.download { justify-self: start; background: var(--cut); color: var(--on-accent); padding: 12px 20px; font-size: var(--step-1); text-decoration: none; }
-.download:hover { color: var(--on-accent); background: var(--ink); }
+/* the one call to action: the finale's way to the converter and the converter's download */
+.cta { display: inline-block; justify-self: start; background: var(--cut); color: var(--on-accent); padding: 12px 20px; font-size: var(--step-1); text-decoration: none; }
+.cta:hover { color: var(--on-accent); background: var(--ink); }
 .samples p { font-size: var(--step-2); line-height: 1.7; max-width: 36em; margin-bottom: 24px; }
 .finale .more { font-size: var(--step-1); }
 @media (max-width: 700px) {

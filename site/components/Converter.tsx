@@ -210,7 +210,7 @@ export default function Converter({ samples }: { samples: { zh: string; ja: stri
       <div className="result">
         {download ? (
           <>
-            <a className="download" href={download.url} download={download.file}>
+            <a className="cta" href={download.url} download={download.file}>
               Download the TTF
             </a>
             <div className="samples" style={{ fontFamily: `"${download.face}"` }}>

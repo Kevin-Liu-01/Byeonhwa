@@ -663,7 +663,7 @@ function Finale({ data, text, inputs, input, pick }: { data: Data | null; text: 
         ))}
       </ul>
       <p className="more">
-        <a href="/convert">Port your own font</a>
+        <a className="cta" href="/convert">Port a Font</a>
       </p>
     </section>
   );
