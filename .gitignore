@@ -10,3 +10,4 @@ site/.next/
 site/next-env.d.ts
 site/tsconfig.tsbuildinfo
 site/public/canvaskit/
+site/public/test-fonts/

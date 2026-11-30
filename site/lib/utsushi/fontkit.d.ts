@@ -33,6 +33,7 @@ declare module "fontkit" {
     directory: { tables: Record<string, unknown> };
     head: { unitsPerEm: number; macStyle?: { italic?: boolean } };
     "OS/2"?: { fsSelection?: { italic?: boolean } };
+    cmap?: { tables: { platformID: number; encodingID: number }[] };
     getName(key: string, lang?: string): string | null;
     glyphForCodePoint(codePoint: number): Glyph;
     getGlyph(id: number): Glyph;

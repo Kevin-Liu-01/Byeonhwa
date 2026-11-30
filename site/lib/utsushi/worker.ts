@@ -46,15 +46,18 @@ async function onMeasure(bytes: ArrayBuffer, fileName: string) {
   if (font.italic) {
     throw new Error(`${font.family} is italic. Utsushi measures upright letters, so drop the upright style of this family.`);
   }
+  if (font.symbol) {
+    throw new Error(`${font.family} is a symbol font: it draws pictures where the letters would be, so it has no Latin to measure.`);
+  }
   if (font.latinCount < 20) {
-    throw new Error(`${font.family} has no Latin letters to measure, so it may be a symbol font. Utsushi measures H, E, l, o, v, c, e, s, a, r, j, t, i, x and the period.`);
+    throw new Error(`${font.family} has no Latin letters to measure, so it may be a symbol font. Utsushi measures H, E, the letters a to z and the period.`);
   }
   const m = measure(font);
   const style = styleFrom(m, source.measure, source.cjk);
   const stress = Math.round(m.stress_deg) || 0;
   const numbers = `stem ${m.stem.toFixed(0)} · contrast ${m.contrast_straight.toFixed(2)} · stress ${stress}° · corner ${m.corner_radius.toFixed(2)} stems · face ${style.sx.toFixed(2)} × ${style.sy.toFixed(2)}`;
   const tag = hash(numbers).slice(0, 6);
-  return { family: font.family, numbers, notes, style, name: `Utsushi Port ${tag}`, psName: `UtsushiPort-${tag}` };
+  return { type: "measured", family: font.family, numbers, notes, style, name: `Utsushi Port ${tag}`, psName: `UtsushiPort-${tag}` };
 }
 
 function hash(s: string) {
@@ -114,7 +117,7 @@ self.onmessage = async (e: MessageEvent) => {
     else if (msg.type === "draw") await onDraw(msg.style, msg.keys);
     else if (msg.type === "write") await onWrite(msg.glyphs, msg.measured);
   } catch (err) {
-    postMessage({ type: msg.type === "measure" ? "error" : "error", error: err instanceof Error ? err.message : String(err), ...(msg.type === "measure" ? { } : {}) });
-    if (msg.type === "measure") postMessage({ error: err instanceof Error ? err.message : String(err) });
+    // one message for every failure: the page shows its text as it is
+    postMessage({ type: "error", error: err instanceof Error ? err.message : String(err) });
   }
 };

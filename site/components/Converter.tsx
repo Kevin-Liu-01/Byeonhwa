@@ -10,7 +10,8 @@ const PREVIEW = "永一人大天中国日月山水火木心文字学书道我和
 const MAX_BYTES = 30 * 1024 * 1024;
 
 type Phase = "idle" | "measuring" | "drawing" | "writing" | "done" | "error";
-type Measured = { family: string; numbers: string; notes: string[]; style: unknown; name: string; psName: string };
+type Measured = { type: "measured"; family: string; numbers: string; notes: string[]; style: unknown; name: string; psName: string };
+type Failed = { type: "error"; error: string };
 type GlyphOut = { key: string; contours: number[][][]; advance: number };
 
 function svgD(contours: number[][][]) {
@@ -58,12 +59,12 @@ export default function Converter({ samples }: { samples: { zh: string; ja: stri
     const spawn = () => new Worker(new URL("../lib/utsushi/worker.ts", import.meta.url), { type: "module" });
     const head = spawn();
     workers.current = [head];
-    const m = await new Promise<Measured | { error: string }>((resolve) => {
+    const m = await new Promise<Measured | Failed>((resolve) => {
       head.onmessage = (e) => resolve(e.data);
-      head.onerror = () => resolve({ error: "The measuring worker stopped. Reload the page and try again." });
+      head.onerror = () => resolve({ type: "error", error: "The measuring worker stopped. Reload the page and try again." });
       head.postMessage({ type: "measure", bytes, fileName: file.name }, [bytes]);
     });
-    if ("error" in m) return fail(m.error);
+    if (m.type === "error") return fail(m.error);
     setMeasured(m);
     const t1 = performance.now();
     setTimes({ measure: (t1 - t0) / 1000, draw: 0 });
@@ -126,6 +127,17 @@ export default function Converter({ samples }: { samples: { zh: string; ja: stri
     head.postMessage({ type: "write", glyphs: [...glyphs.values()], measured: m });
   }, []);
 
+  // /convert?font=/path/to/font.ttf runs a font this site serves, the same way a dropped
+  // file runs: the timings on a phone are taken this way, where a file picker cannot be driven
+  useEffect(() => {
+    const path = new URLSearchParams(window.location.search).get("font");
+    if (!path || !path.startsWith("/") || path.startsWith("//")) return;
+    fetch(path)
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`${path} returned ${r.status}.`))))
+      .then((b) => run(new File([b], path.split("/").pop() || "font")))
+      .catch((e: Error) => fail(e.message));
+  }, [run]);
+
   const pick = (files: FileList | null) => {
     const f = files?.[0];
     if (f) run(f);
@@ -160,16 +172,6 @@ export default function Converter({ samples }: { samples: { zh: string; ja: stri
       </label>
 
       <div className="status" role="status" aria-live="polite">
-        {phase === "error" ? <p className="error" role="alert">{error}</p> : null}
-        {measured ? (
-          <>
-            <p className="family">{measured.family}</p>
-            <p className="numbers mono">{measured.numbers}</p>
-            {measured.notes.map((n) => (
-              <p key={n} className="note">{n}</p>
-            ))}
-          </>
-        ) : null}
         <div className="bar-track" aria-hidden="true">
           <div className="bar-fill" style={{ transform: `scaleX(${pct})` }} />
         </div>
@@ -177,6 +179,18 @@ export default function Converter({ samples }: { samples: { zh: string; ja: stri
           {count.total ? `${count.done.toLocaleString()} of ${count.total.toLocaleString()} glyphs` : " "}
           {times.draw ? ` · measured in ${times.measure.toFixed(1)} s, drawn in ${times.draw.toFixed(0)} s` : ""}
         </p>
+        <div className="measured">
+          {phase === "error" ? <p className="error" role="alert">{error}</p> : null}
+          {measured ? (
+            <>
+              <p className="family">{measured.family}</p>
+              <p className="numbers mono">{measured.numbers}</p>
+              {measured.notes.map((n) => (
+                <p key={n} className="note">{n}</p>
+              ))}
+            </>
+          ) : null}
+        </div>
       </div>
 
       <div className="preview">

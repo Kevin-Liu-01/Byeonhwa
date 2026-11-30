@@ -142,13 +142,15 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .drop.over, .drop:hover { background: color-mix(in oklab, var(--panel), var(--ink) 8%); }
 .drop-main { font-size: var(--step-2); }
 .drop-button { background: var(--ink); color: var(--sheet); padding: 10px 18px; font-size: var(--step-1); }
-.status { display: grid; gap: 8px; min-height: 9.5em; align-content: start; }
+.status { display: grid; gap: 8px; align-content: start; }
+/* the measured lines arrive below the bar, in room kept for the longest: name, numbers, note */
+.measured { display: grid; gap: 8px; align-content: start; min-height: 9em; }
 .status .family { font-size: var(--step-2); font-weight: 600; }
 .status .note { color: var(--ink-2); }
 .status .error { color: var(--cut); font-size: var(--step-1); max-width: 52ch; }
 .bar-track { height: 6px; background: var(--panel); overflow: hidden; }
 .bar-fill { height: 100%; background: var(--cut); transform-origin: left; transform: scaleX(0); transition: transform 120ms linear; }
-.count { color: var(--ink-2); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.count { color: var(--ink-2); font-size: 0.875rem; font-variant-numeric: tabular-nums; min-height: 2lh; } /* the finished line wraps at phone width */
 .preview { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 4px; }
 .preview svg { display: block; width: 100%; height: auto; background: var(--panel); }
 .preview path { fill: var(--ink); }

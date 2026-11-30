@@ -234,6 +234,9 @@ export class Font {
   readonly italic: boolean;
   /** How many of A–Z and a–z the font has glyphs for. */
   readonly latinCount: number;
+  /** Whether its only character map is the Windows symbol encoding (3, 0): Webdings and
+   * Wingdings put pictures where the letters would be. */
+  readonly symbol: boolean;
 
   constructor(fk: FKFont) {
     this.fk = fk;
@@ -245,6 +248,9 @@ export class Font {
     let n = 0;
     for (const ch of LATIN) if (this.glyph(ch) !== null) n++;
     this.latinCount = n;
+    const maps = fk.cmap?.tables ?? [];
+    this.symbol = maps.some((t) => t.platformID === 3 && t.encodingID === 0) &&
+      !maps.some((t) => t.platformID === 0 || (t.platformID === 3 && (t.encodingID === 1 || t.encodingID === 10)));
   }
 
   /** Reads a .ttf, .otf, .woff or .woff2 file (the first font of a collection). */
