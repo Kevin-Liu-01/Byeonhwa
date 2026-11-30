@@ -148,13 +148,14 @@ The set was sized by build time. Medians for the whole set take about 4 minutes 
 
 ## Site
 
-`site/` is the one-page Next.js site at utsushi.kevinliu.studio. As the page scrolls, a Latin line comes apart into the strokes Utsushi measures, and those strokes become 永, then hanzi, kana, Hangul jamo and syllables, Traditional Chinese and Hebrew. The page ends on "hello" in every script, with the four inputs to switch between.
+`site/` is the one-page Next.js site at utsushi.kevinliu.studio. As the page scrolls, a Latin line comes apart into the strokes Utsushi measures, and those strokes become 永. Then 永 multiplies into a cloud of Utsushi's own glyphs that keeps growing, one wave of scripts after another: hanzi, kana, Hangul, then Traditional Chinese and every other script that ports. The cloud dissolves as the finale rises over it. The page ends on "hello" in every script, with the four inputs to switch between.
 
 - `port/story.py` writes the story's data into `site/public/story/`, one file per input.
   - Every glyph on a stage is held as Utsushi strokes: 16 points along each median, with the drawn stroke's width at each point.
   - Links say which stroke of one stage becomes which stroke of the next.
   - Each stroke of 永 comes from the Latin letter the pipeline says it borrows from. Other links pair strokes by position, direction and length.
   - Every frame of a move is drawn from those strokes. While a stage holds, the glyph's own drawn outline shows.
+  - The cloud's glyphs are outlines only, on whole units, thinned to a unit. Every one passes the same checks as the finale: the other scripts only where they hold and where each glyph keeps its source's counters, Greek and Cyrillic only for an input without them and only where each letter passes. `site/components/cloud.ts` lays them out and buds each from its nearest elder; small glyphs are drawn from sprite atlases.
 - A script outside the CJK set counts as ported only where Utsushi keeps every counter of the source glyphs, in all four inputs. Counters are counted from a raster.
   - Hebrew, Arabic, Thai and Devanagari pass. Utsushi draws them from their Noto sources' medians in the input's measures, at the source's own scale and advances, and keeps every counter of the source outline.
   - Arabic letters join at the source's edges. Devanagari keeps its headline as one bar, and its knots.
