@@ -12,6 +12,7 @@ type Inst = [string, number, number, number];
 const firstPaint = first as unknown as {
   n: number;
   caption: string;
+  guides: { asc: number; x: number; desc: number };
   wide: { inst: Inst[]; glyphs: Record<string, string> };
   narrow: { inst: Inst[]; glyphs: Record<string, string> };
 };

@@ -72,6 +72,7 @@ WAVES = [
     ("kana", "Kana keep their curves.", "jp", "こんにちはあいうえおかきくけさしすのまやらわカタナアイウ", "ja"),
     ("hangul", "Hangul syllables are built from jamo.", "sc", "안녕하세요한국어글사랑우리말나라", "ko"),
 ]
+MARK = {"hanzi": "Hanzi", "kana": "Kana", "hangul": "Hangul"}  # the words a wave's caption sets in the red its glyphs bud in
 MORE = [("tc", "哈囉繁體學國語書愛", "zh-Hant"), ("he", "שלום אבגדהכמנרת", None), ("ar", "مرحبا سلام", None),
         ("th", "สวัสดี ขอบคุณ", None), ("de", "नमस्ते धन्यवाद", None)]
 MORE_NAMES = {"tc": "Traditional Chinese", "he": "Hebrew", "ar": "Arabic", "th": "Thai", "de": "Devanagari"}
@@ -390,6 +391,13 @@ def cjk_base(size: float, cy: float) -> float:
     return cy + 0.38 * size  # the ideographic box's centre sits 380 units above the baseline
 
 
+def guides(font: Font) -> dict:
+    """The Latin's own guide lines in its em, y up: the ascender (the top of h), the x-height,
+    the baseline at 0 and the descender (the foot of p), as a copybook rules them."""
+    top = lambda c: font.skpath(font.glyph(c)).computeTightBounds()
+    return {"asc": round(top("h").bottom(), 1), "x": round(top("x").bottom(), 1), "desc": round(top("p").top(), 1)}
+
+
 def split(word, *counts):
     out, i = [], 0
     for c in counts:
@@ -569,7 +577,7 @@ def build(label: str, path, G: Glyphs, M: Medians, src_m, cw, holds: dict) -> di
     captions = CAPTIONS + [w["caption"] for w in cl["waves"]]
     # the thinnest stroke of the Latin, which no stroke of the morph may thin below
     thin = min(m[k] for k in ("stem", "bar", "o_top", "o_bottom", "o_side"))
-    return {"input": NAMES[label][0], "name": NAMES[label][1], "captions": captions,
+    return {"input": NAMES[label][0], "name": NAMES[label][1], "captions": captions, "guides": guides(latin),
             "stages": stages, "finale": finale, "cloud": cl, "thin": round(float(thin), 1)}
 
 
@@ -616,7 +624,7 @@ def cloud(label: str, latin: Font, s, M: Medians, holds: dict) -> dict:
             meds = M.get(src, g, ch) if g else None
             if meds:
                 gids.append(keep(f"C:{src}:{g}", draw_glyph(meds, s, ch, reg.advance(g))))
-        waves.append({"key": key, "caption": caption, "gids": [g for g in gids if g]})
+        waves.append({"key": key, "caption": caption, "mark": [MARK[key]], "gids": [g for g in gids if g]})
 
     more, named = [], []
     for src, text, lang in MORE:
@@ -674,7 +682,7 @@ def cloud(label: str, latin: Font, s, M: Medians, holds: dict) -> dict:
             named[1:1] = ["Greek", "Cyrillic"]
     if more:
         list_ = ", ".join(named[:-1]) + " and " + named[-1] if len(named) > 1 else named[0]
-        waves.append({"key": "more", "caption": f"{list_} {'port' if len(named) > 1 else 'ports'} the same way.", "gids": more})
+        waves.append({"key": "more", "caption": f"{list_} {'port' if len(named) > 1 else 'ports'} the same way.", "mark": named, "gids": more})
     return {"waves": waves, "glyphs": glyphs}
 
 
@@ -762,6 +770,7 @@ def main():
                      for lay in ("wide", "narrow")}
             first["n"] = len(data["stages"]["wide"])
             first["caption"] = data["captions"][0]
+            first["guides"] = data["guides"]
     (ROOT / "site/data/story-first.json").write_text(json.dumps(first, ensure_ascii=False, separators=(",", ":")))
     subprocess.run(["node", str(ROOT / "port/check_morph.mjs")], check=True)
 

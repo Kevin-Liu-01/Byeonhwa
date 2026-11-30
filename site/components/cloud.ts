@@ -3,7 +3,7 @@
 // position, so the page draws only when the reader moves.
 
 export type CloudGlyph = { d: string; b: [number, number, number, number] };
-export type CloudData = { waves: { key: string; caption: string; gids: string[] }[]; glyphs: Record<string, CloudGlyph> };
+export type CloudData = { waves: { key: string; caption: string; mark?: string[]; gids: string[] }[]; glyphs: Record<string, CloudGlyph> };
 
 export const NMAX = { wide: 640, narrow: 380 } as const;
 const WAVE_ENDS = [18, 46, 90, 150]; // glyphs in the cloud when each wave of scripts is complete
@@ -25,6 +25,7 @@ export type Layout = {
   gid: string[];
   birth: Float32Array; // cloud scroll (0 to 1) where each glyph starts to bud
   phi: Float32Array; // order of dissolving, 0 first
+  wave: Int8Array; // the wave each glyph comes with, or -1 for 永 and the glyphs after the last wave
   anchors: [number, number][]; // (cloud scroll, count)
 };
 
@@ -69,6 +70,7 @@ export function layout(cloud: CloudData, lay: "wide" | "narrow", aspect: number)
   const anchors: [number, number][] = [[0, 0], ...ends.map((c, i): [number, number] => [WAVE_V[i], c]), [1, n - 1]];
   const x = new Float32Array(n), y = new Float32Array(n), s = new Float32Array(n), birth = new Float32Array(n), phi = new Float32Array(n);
   const parent = new Int32Array(n).fill(-1);
+  const wave = new Int8Array(n).fill(-1);
   const gid: string[] = new Array(n).fill("");
   const fx = Math.sqrt(aspect); // an ellipse as wide as the screen, at the same density
   const all = waves.flatMap((w) => w.gids);
@@ -84,6 +86,7 @@ export function layout(cloud: CloudData, lay: "wide" | "narrow", aspect: number)
     y[i] = (rad * Math.sin(th)) / fx;
     s[i] = i <= 8 ? 0.8 + 0.12 * r() : 0.56 + 0.34 * r();
     let w = ends.findIndex((c) => i <= c);
+    wave[i] = w;
     if (w < 0) gid[i] = all[Math.floor(r() * all.length)];
     else {
       const start = w === 0 ? 1 : ends[w - 1] + 1;
@@ -138,7 +141,19 @@ export function layout(cloud: CloudData, lay: "wide" | "narrow", aspect: number)
       }
     }
   }
-  return { n, x, y, s, parent, gid, birth, phi, anchors };
+  return { n, x, y, s, parent, gid, birth, phi, wave, anchors };
+}
+
+/** How red glyph i is at cloud scroll v. A wave's glyphs bud in the red while its caption
+ * shows and settle to ink as the next wave's caption comes in; the last wave's stay red.
+ * 永 and the glyphs after the last wave, which repeat the waves', are ink. */
+export function redAt(L: Layout, i: number, v: number) {
+  const w = L.wave[i];
+  if (w < 0) return 0;
+  if (w === L.anchors.length - 3) return 1;
+  const s1 = L.anchors[w + 1][0];
+  const t = (v - s1 + 0.02) / 0.03;
+  return t <= 0 ? 1 : t >= 1 ? 0 : 1 - t;
 }
 
 export function zoomAt(L: Layout, v: number) {

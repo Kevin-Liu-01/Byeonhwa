@@ -1,5 +1,6 @@
 /* Tokens and base type follow the Katagami site: paper, ink, one red for what is lit,
-   solid blocks and no borders or hairlines. */
+   solid blocks and no borders or hairlines. The paper has a grain, and the glyphs sit on a
+   copybook's ruling: the Latin's x-height band, and a square in quarters for each CJK glyph. */
 :root {
   --sheet: #f1f2ef;
   --panel: #e8e9e5;
@@ -14,17 +15,21 @@
   --step-1: 1.25rem;
   --step-2: clamp(1.375rem, 2.4vw, 1.75rem);
   --step-3: clamp(2rem, 4vw, 3rem);
+  /* the paper's grain: a fine speckle, dark on light paper and light on dark */
+  --grain: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='240'%20height='240'%3E%3Cfilter%20id='g'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='0.75'%20stitchTiles='stitch'/%3E%3CfeColorMatrix%20values='0%200%200%200%200%200%200%200%200%200%200%200%200%200%200%20-0.8%200%200%200%200.4'/%3E%3C/filter%3E%3Crect%20width='100%25'%20height='100%25'%20filter='url%28%23g%29'/%3E%3C/svg%3E");
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --sheet: #0e0f10; --panel: #18191b; --ink: #ebece9; --ink-2: #9a9ea2;
     --cut: #ff5246; --on-accent: #0e0f10; color-scheme: dark;
+    --grain: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='240'%20height='240'%3E%3Cfilter%20id='g'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='0.75'%20stitchTiles='stitch'/%3E%3CfeColorMatrix%20values='0%200%200%200%201%200%200%200%200%201%200%200%200%200%201%200.8%200%200%200%20-0.4'/%3E%3C/filter%3E%3Crect%20width='100%25'%20height='100%25'%20filter='url%28%23g%29'/%3E%3C/svg%3E");
   }
 }
 :root[data-theme="dark"] {
   --sheet: #0e0f10; --panel: #18191b; --ink: #ebece9; --ink-2: #9a9ea2;
   --cut: #ff5246; --on-accent: #0e0f10; color-scheme: dark;
+  --grain: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='240'%20height='240'%3E%3Cfilter%20id='g'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='0.75'%20stitchTiles='stitch'/%3E%3CfeColorMatrix%20values='0%200%200%200%201%200%200%200%200%201%200%200%200%200%201%200.8%200%200%200%20-0.4'/%3E%3C/filter%3E%3Crect%20width='100%25'%20height='100%25'%20filter='url%28%23g%29'/%3E%3C/svg%3E");
 }
 
 * { box-sizing: border-box; }
@@ -35,6 +40,8 @@ body {
   font-size: var(--step-0); line-height: 1.5; -webkit-font-smoothing: antialiased;
   padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
 }
+/* the grain lies over everything, as paper's does, and never takes the pointer */
+body::after { content: ""; position: fixed; inset: 0; z-index: 4; pointer-events: none; background: var(--grain) 0 0 / 240px 240px; }
 a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
 a:hover { color: var(--cut); }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -63,7 +70,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .story { position: relative; height: calc(var(--screens) * 100svh); }
 .stage { position: sticky; top: 0; height: 100svh; overflow: hidden; contain: strict; }
 .stage .ink, .stage .first { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.stage .first { overflow: visible; }
 .stage .first path { fill: var(--ink); fill-rule: evenodd; }
+.stage .first .band { fill: var(--panel); }
 .stage[data-live] .first { visibility: hidden; }
 .stage .first.narrow { display: none; }
 @media (max-aspect-ratio: 1/1) {
@@ -76,12 +85,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
   line-height: 1.35; color: var(--ink); background: var(--sheet); will-change: opacity, transform;
   /* a solid block, so the words stay legible over the cloud */
 }
+.caption .mark { color: var(--cut); }
 
 /* reduced motion: the pinned story gives way to one designed still per stage */
 .stills { list-style: none; margin: 0; padding: 72px var(--gutter) 0; display: grid; gap: 56px; }
 .stills li { display: grid; gap: 16px; }
 .still-svg { width: 100%; height: auto; display: block; background: var(--panel); }
-.still-svg path, .still-svg use { fill: var(--ink); fill-rule: evenodd; } /* a use's clones inherit from it, not from the page's rules */
+.still-svg path, .still-svg use { fill: var(--ink); fill-rule: evenodd; }
+.still-svg .band { fill: var(--sheet); } /* a use's clones inherit from it, not from the page's rules */
 .still-svg.narrow { display: none; }
 .still-cloud { -webkit-mask-image: radial-gradient(closest-side, #000 55%, transparent); mask-image: radial-gradient(closest-side, #000 55%, transparent); }
 .still-label { font: 500 26px var(--sans); fill: var(--ink-2); text-anchor: middle; dominant-baseline: middle; }
@@ -111,12 +122,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .input[aria-checked="true"] { background: var(--ink); color: var(--sheet); }
 .numbers { color: var(--ink-2); font-size: 0.875rem; font-variant-numeric: tabular-nums; min-height: 1.5em; }
 .rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-.row { display: grid; grid-template-rows: auto auto 1fr; gap: 4px; padding: 18px 20px 12px; background: var(--panel); }
+.row { display: grid; grid-template-rows: auto auto 1fr; gap: 4px; padding: 18px 20px 12px; background: var(--panel); overflow: hidden; }
 .row-name { font-weight: 600; }
 .row-note { color: var(--ink-2); font-size: 0.875rem; }
 .row.ported .row-note::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; background: var(--cut); vertical-align: 1px; }
 .row-word { display: block; width: 100%; height: clamp(72px, 12vw, 150px); }
+.row-word { overflow: visible; }
 .row-word path { fill: var(--ink); fill-rule: evenodd; }
+.row-word .band { fill: color-mix(in oklab, var(--panel), var(--ink) 7%); }
 .row.source .row-word path { fill: var(--ink-2); }
 
 /* running text in the chosen input's faces */

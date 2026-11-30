@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BUCKETS, buildAtlas, countAt, layout, placeAt, zoomAt, type Atlas, type CloudData, type Layout } from "./cloud";
-import { K, move, Places, rest, warm, type Emit, type Rec } from "./morph";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { BUCKETS, buildAtlas, countAt, layout, placeAt, redAt, zoomAt, type Atlas, type CloudData, type Layout } from "./cloud";
+import { ease, K, move, Places, rest, warm, type Emit, type Rec } from "./morph";
 
 // The scroll story. A Latin line comes apart into its strokes and they become 永; then 永
 // multiplies into a cloud of Utsushi's own glyphs, wave by wave of scripts, that grows
@@ -31,7 +31,10 @@ type Data = {
   finale: Row[];
   cloud: CloudData;
   thin: number; // the Latin's thinnest stroke, in its em: no stroke of a move gets thinner
+  guides: Guides;
 };
+// the Latin's own guide lines in its em, y up: ascender, x-height and descender
+type Guides = { asc: number; x: number; desc: number };
 type Input = { id: string; name: string; numbers: string };
 // the first input's captions and finale rows, set in the server HTML before the strokes load
 export type StoryText = { captions: string[]; finale: Pick<Row, "name" | "note" | "status">[] };
@@ -115,6 +118,51 @@ function outline(d: string) {
   return p;
 }
 
+// ---- the copybook ground ------------------------------------------------------------------
+// The Latin line sits on a band of the panel colour from its baseline to its x-height, as a
+// copybook rules it, edge to edge. As 永 forms, the band closes into 永's em box, cut in
+// four by the site's gap: the practice square a character is copied into. In the cloud the
+// square shrinks with 永 and fades as the first wave buds.
+
+type Box = [number, number, number, number]; // left, top, right, bottom
+
+/** One band per line of the Latin, from its x-height to its baseline. */
+function bands(st: Stage, g: Guides, left: number, right: number): Box[] {
+  const rows = new Map<number, number>();
+  for (const [, , Y, Kk] of st.inst) rows.set(Y, Kk);
+  return [...rows].map(([Y, Kk]): Box => [left, Y - g.x * Kk, right, Y]);
+}
+
+/** 永's em box: the ideographic box, 880 above the baseline and 120 below. */
+function cell(st: Stage): Box {
+  const [, X, Y, Kk] = st.inst[0];
+  return [X, Y - 880 * Kk, X + 1000 * Kk, Y + 120 * Kk];
+}
+
+const lerpBox = (a: Box, b: Box, e: number): Box => [0, 1, 2, 3].map((i) => a[i] + (b[i] - a[i]) * e) as Box;
+
+/** A box filled in quarters, `gap` apart through its middle. */
+function quarters(ctx: CanvasRenderingContext2D, [l, t, r, b]: Box, gap: number) {
+  if (gap <= 0.01) return ctx.fillRect(l, t, r - l, b - t);
+  const mx = (l + r) / 2, my = (t + b) / 2, h = gap / 2;
+  ctx.fillRect(l, t, mx - h - l, my - h - t);
+  ctx.fillRect(mx + h, t, r - mx - h, my - h - t);
+  ctx.fillRect(l, my + h, mx - h - l, b - my - h);
+  ctx.fillRect(mx + h, my + h, r - mx - h, b - my - h);
+}
+
+function QuarterRects({ box: [l, t, r, b], gap, className }: { box: Box; gap: number; className: string }) {
+  const mx = (l + r) / 2, my = (t + b) / 2, h = gap / 2;
+  const q: Box[] = [[l, t, mx - h, my - h], [mx + h, t, r, my - h], [l, my + h, mx - h, b], [mx + h, my + h, r, b]];
+  return (
+    <>
+      {q.map(([x0, y0, x1, y1], i) => (
+        <rect key={i} className={className} x={x0} y={y0} width={x1 - x0} height={y1 - y0} />
+      ))}
+    </>
+  );
+}
+
 function drawRest(ctx: CanvasRenderingContext2D, data: Data, P: Places, st: Stage, paint: Emit) {
   if (st.off) return rest(P, st, data.glyphs, paint); // the measured strokes, pulled apart
   for (const [gid, X, Y, K] of st.inst) {
@@ -130,7 +178,7 @@ type View = { k: number; ox: number; oy: number; dpr: number; cw: number; ch: nu
 
 // the cloud: 永 at the centre as its stage drew it, every other glyph budding from its
 // nearest elder; small glyphs come from the sprite atlases, large ones are filled paths
-function drawCloud(ctx: CanvasRenderingContext2D, data: Data, L: Layout, atlases: Atlas[], lay: "wide" | "narrow", v: number, f: number, view: View) {
+function drawCloud(ctx: CanvasRenderingContext2D, data: Data, L: Layout, atlases: Atlas[], reds: Atlas[], lay: "wide" | "narrow", v: number, f: number, view: View, ink: string, cut: string) {
   const [W, H] = BOX[lay];
   const E = SEED[lay];
   const z = zoomAt(L, v) * (1 + 0.35 * f); // it keeps growing as it dissolves
@@ -159,24 +207,32 @@ function drawCloud(ctx: CanvasRenderingContext2D, data: Data, L: Layout, atlases
     const dx = dpr * (ox + k * (cx + E * z * x)), dy = dpr * (oy + k * (cy + E * z * y));
     const half = S * 0.75;
     if (dx < -half || dy < -half || dx > right + half || dy > bottom + half) continue;
-    ctx.globalAlpha = a;
-    const atlas = S <= 96 ? atlases.find((A) => A.B >= S) : undefined;
-    if (atlas) {
-      if (!reset) {
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        reset = true;
+    // the glyphs of the wave whose caption shows are red, and settle to ink as the next comes
+    const r = redAt(L, i, v);
+    const stamp = (set: Atlas[], fill: string, alpha: number) => {
+      ctx.globalAlpha = alpha;
+      const atlas = S <= 96 ? set.find((A) => A.B >= S) : undefined;
+      if (atlas) {
+        if (!reset) {
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          reset = true;
+        }
+        const at = atlas.at.get(id)!;
+        const size = (atlas.cell * S) / atlas.B;
+        ctx.drawImage(atlas.canvas, (at % atlas.cols) * atlas.cell, Math.floor(at / atlas.cols) * atlas.cell, atlas.cell, atlas.cell, dx - size / 2, dy - size / 2, size, size);
+      } else {
+        const sc = S / 1000;
+        ctx.setTransform(sc, 0, 0, sc, dx - ((g.b[0] + g.b[2]) / 2) * sc, dy - ((g.b[1] + g.b[3]) / 2) * sc);
+        ctx.fillStyle = fill;
+        ctx.fill(outline(g.d), "evenodd");
+        reset = false;
       }
-      const at = atlas.at.get(id)!;
-      const size = (atlas.cell * S) / atlas.B;
-      ctx.drawImage(atlas.canvas, (at % atlas.cols) * atlas.cell, Math.floor(at / atlas.cols) * atlas.cell, atlas.cell, atlas.cell, dx - size / 2, dy - size / 2, size, size);
-    } else {
-      const sc = S / 1000;
-      ctx.setTransform(sc, 0, 0, sc, dx - ((g.b[0] + g.b[2]) / 2) * sc, dy - ((g.b[1] + g.b[3]) / 2) * sc);
-      ctx.fill(outline(g.d), "evenodd");
-      reset = false;
-    }
+    };
+    if (r < 0.999) stamp(atlases, ink, a);
+    if (r > 0.001) stamp(reds, cut, a * r);
   }
   ctx.globalAlpha = 1;
+  ctx.fillStyle = ink;
 }
 
 function vis(i: number, at: { a: number; b: number; t: number }) {
@@ -186,12 +242,15 @@ function vis(i: number, at: { a: number; b: number; t: number }) {
   return 0;
 }
 
-type First = { n: number; caption: string; wide: { inst: Inst[]; glyphs: Record<string, string> }; narrow: { inst: Inst[]; glyphs: Record<string, string> } };
+type First = { n: number; caption: string; guides: Guides; wide: { inst: Inst[]; glyphs: Record<string, string> }; narrow: { inst: Inst[]; glyphs: Record<string, string> } };
 
 function FirstPaint({ first, lay }: { first: First; lay: "wide" | "narrow" }) {
   const [W, H] = BOX[lay];
   return (
     <svg className={`first ${lay}`} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+      {bands({ inst: first[lay].inst } as Stage, first.guides, -4 * W, 5 * W).map(([l, tp, r, b], i) => (
+        <rect key={`b${i}`} className="band" x={l} y={tp} width={r - l} height={b - tp} />
+      ))}
       {first[lay].inst.map(([gid, X, Y, K], i) => (
         <path key={i} d={first[lay].glyphs[gid]} transform={`translate(${X} ${Y}) scale(${K})`} />
       ))}
@@ -250,10 +309,11 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
     story.current = el.parentElement;
     const ctx = cv.getContext("2d")!;
     const places = new Places(data.glyphs);
-    let raf = 0, live = false, last = "", ink = "", ink2 = "", cut = "";
+    let raf = 0, live = false, last = "", ink = "", ink2 = "", cut = "", panel = "";
     // the cloud's sprites are drawn in idle time, smallest first; until one is ready its
     // glyphs are filled paths
     let atlases: Atlas[] = [];
+    let reds: Atlas[] = []; // the same sprites in the red a new wave buds in
     let idle = 0;
     const w = window as unknown as { requestIdleCallback?: (f: () => void) => number; cancelIdleCallback?: (h: number) => void };
     const later = (f: () => void) => (w.requestIdleCallback ? w.requestIdleCallback(f) : globalThis.setTimeout(f, 60) as unknown as number);
@@ -263,11 +323,14 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
     const sprites = () => {
       unlater(idle);
       atlases = [];
-      const todo = [...BUCKETS];
+      reds = [];
+      const todo = BUCKETS.flatMap((B) => [[B, 0], [B, 1]]);
       const next = () => {
-        const B = todo.shift();
-        if (B === undefined) return;
-        atlases = [...atlases, buildAtlas(data.cloud, B, ink, outline)].sort((p, q) => p.B - q.B);
+        const job = todo.shift();
+        if (!job) return;
+        const [B, red] = job;
+        if (red) reds = [...reds, buildAtlas(data.cloud, B, cut, outline)].sort((p, q) => p.B - q.B);
+        else atlases = [...atlases, buildAtlas(data.cloud, B, ink, outline)].sort((p, q) => p.B - q.B);
         last = "";
         idle = later(next);
       };
@@ -288,6 +351,7 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
       ink = cs.getPropertyValue("--ink").trim();
       ink2 = cs.getPropertyValue("--ink-2").trim();
       cut = cs.getPropertyValue("--cut").trim();
+      panel = cs.getPropertyValue("--panel").trim();
       last = "";
       sprites();
     };
@@ -310,7 +374,7 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
       const at = locate(u, n);
       const cl = cloudAt(u, n);
       const L = layoutFor(lay, cw / ch);
-      const key = `${cw}x${ch}|${lay}|${ink}|${atlases.length}|` + (cl.on ? `c${cl.v.toFixed(5)}|${cl.f.toFixed(4)}` : `s${at.a}|${at.b}|${at.t.toFixed(4)}`);
+      const key = `${cw}x${ch}|${lay}|${ink}|${atlases.length}|${reds.length}|` + (cl.on ? `c${cl.v.toFixed(5)}|${cl.f.toFixed(4)}` : `s${at.a}|${at.b}|${at.t.toFixed(4)}`);
       if (key === last) return;
       last = key;
       const dpr = Math.min(2, devicePixelRatio || 1);
@@ -322,10 +386,28 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, cv.width, cv.height);
       ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * (cw - W * k) / 2, dpr * (ch - H * k) / 2);
-      ctx.fillStyle = ink;
       const A = stages[at.a], B = stages[at.b];
+      // the copybook ground: the Latin's band edge to edge, closing into 永's square
+      const ox = (cw - W * k) / 2, oy = (ch - H * k) / 2;
+      const left = -ox / k, right = (cw - ox) / k, gap = 4 / k;
+      ctx.fillStyle = panel;
+      const yong = stages[n - 1];
       if (cl.on) {
-        drawCloud(ctx, data, L, atlases, lay, cl.v, cl.f, { k, ox: (cw - W * k) / 2, oy: (ch - H * k) / 2, dpr, cw, ch });
+        const z = zoomAt(L, cl.v) * (1 + 0.35 * cl.f), cy = H / 2 - cl.f * 0.25 * H;
+        const a = (1 - clamp(cl.v / 0.1)) * placeAt(L, 0, cl.v, cl.f)[3];
+        if (a > 0.004) {
+          const [l, tp, r, b] = cell(yong);
+          ctx.globalAlpha = a;
+          quarters(ctx, [W / 2 + z * (l - W / 2), cy + z * (tp - H / 2), W / 2 + z * (r - W / 2), cy + z * (b - H / 2)], gap * z);
+        }
+      } else if (B.key === "yong") {
+        const e = at.a === at.b ? 1 : ease(at.t);
+        for (const band of bands(A, data.guides, left, right)) quarters(ctx, lerpBox(band, cell(B), e), gap * e);
+      } else for (const band of bands(A, data.guides, left, right)) ctx.fillRect(band[0], band[1], band[2] - band[0], band[3] - band[1]);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = ink;
+      if (cl.on) {
+        drawCloud(ctx, data, L, atlases, reds, lay, cl.v, cl.f, { k, ox, oy, dpr, cw, ch }, ink, cut);
         ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * (cw - W * k) / 2, dpr * (ch - H * k) / 2);
       } else if (at.a === at.b) drawRest(ctx, data, places, A, painter(ctx, ink, cut));
       else move(places, A, B, at.t, W, painter(ctx, ink, cut), data.thin); // from one outline's strokes exactly onto the next
@@ -373,6 +455,7 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
   }, [data, reduced]);
 
   const caps = data?.captions ?? text.captions;
+  const marks = (i: number) => data?.cloud.waves[i - data.stages.wide.length]?.mark;
   return (
     <>
       <section className="story" style={{ ["--screens" as string]: storyScreens(first.n) + 1 }}>
@@ -383,7 +466,7 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
           <div className="captions">
             {caps.map((c, i) => (
               <p key={i} className="caption" style={{ opacity: i === 0 ? 1 : 0 }}>
-                {c}
+                {marked(c, marks(i))}
               </p>
             ))}
           </div>
@@ -393,6 +476,21 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
       <Finale data={data} text={text} inputs={inputs} input={input} pick={pick} />
     </>
   );
+}
+
+/** A caption with the names of its wave's scripts set apart, to show in the red its glyphs bud in. */
+function marked(text: string, marks: string[] | undefined): ReactNode {
+  if (!marks?.length) return text;
+  const out: ReactNode[] = [];
+  let rest = text;
+  marks.forEach((m, k) => {
+    const i = rest.indexOf(m);
+    if (i < 0) return;
+    out.push(rest.slice(0, i), <span key={k} className="mark">{m}</span>);
+    rest = rest.slice(i + m.length);
+  });
+  out.push(rest);
+  return out;
 }
 
 // ---- reduced motion: a designed still for each stage --------------------------------------
@@ -413,6 +511,11 @@ function StageSvg({ data, st, lay }: { data: Data; st: Stage; lay: "wide" | "nar
   const [W, H] = BOX[lay];
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className={`still-svg ${lay}`} role="img" aria-label={st.key}>
+      {st.key === "yong" ? (
+        <QuarterRects box={cell(st)} gap={8} className="band" />
+      ) : (
+        bands(st, data.guides, 0, W).map(([l, tp, r, b], i) => <rect key={`b${i}`} className="band" x={l} y={tp} width={r - l} height={b - tp} />)
+      )}
       {st.off
         ? stageStrokes(data, st).map((d, i) => <path key={i} d={d} />)
         : st.inst.map(([gid, X, Y, K], i) => <path key={i} d={data.glyphs[gid].d} transform={`translate(${X} ${Y}) scale(${K})`} />)}
@@ -482,6 +585,28 @@ function Stills({ data }: { data: Data }) {
 
 // ---- the finale: hello in every script ------------------------------------------------------
 
+const CJK = /^P:[^:]+:(sc|tc|jp):/;
+const LATIN = /^(L:|P:[^:]+:ns:)/; // the Latin's own letters, and Greek or Cyrillic drawn in its measures
+
+/** A finale row's ruling: a square for each Chinese, Japanese or Korean glyph, in quarters,
+ * as manuscript paper has; for a row in the Latin's own letters its x-height band, edge to
+ * edge. Other scripts keep their own lines and get none. */
+function Ruling({ inst, glyphs, guides }: { inst: Inst[]; glyphs: Record<string, Glyph>; guides: Guides }) {
+  if (inst.every(([gid]) => CJK.test(gid))) {
+    return (
+      <>
+        {inst.map(([gid, X, Y, Kk], i) => {
+          const a = glyphs[gid].a * Kk, side = Math.min(a, 1000 * Kk) - 60, cx = X + a / 2, cy = Y - 380 * Kk;
+          return <QuarterRects key={i} box={[cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2]} gap={40} className="band" />;
+        })}
+      </>
+    );
+  }
+  if (!inst.every(([gid]) => LATIN.test(gid))) return null;
+  const Y = inst[0][2];
+  return <rect className="band" x={-50000} y={Y - guides.x} width={100000} height={guides.x} />;
+}
+
 function Finale({ data, text, inputs, input, pick }: { data: Data | null; text: StoryText; inputs: Input[]; input: string; pick: (id: string) => void }) {
   const rows: (Pick<Row, "name" | "note" | "status"> & Partial<Row>)[] = data?.finale ?? text.finale;
   return (
@@ -510,6 +635,7 @@ function Finale({ data, text, inputs, input, pick }: { data: Data | null; text: 
             <span className="row-note">{r.note}</span>
             {data && r.inst?.length && r.width ? (
               <svg viewBox={`${-r.width / 2 - 20} -950 ${r.width + 40} 1300`} className="row-word" role="img" aria-label={r.name}>
+                <Ruling inst={r.inst} glyphs={data.glyphs} guides={data.guides} />
                 {r.inst.map(([gid, X, Y, K], j) => (
                   <path key={j} d={data.glyphs[gid].d} transform={`translate(${X} ${Y}) scale(${K})`} />
                 ))}
