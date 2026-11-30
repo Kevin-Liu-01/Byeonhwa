@@ -55,7 +55,7 @@ Python original in `port/`, and parity with it is the measure of done.
   - `adv` is each key's source advance (1000, or 920 for Hangul);
   - `first[k]` and `count[k]` index the strokes;
   - per stroke: `closed` (0/1), `ends` (two codes: 0 free, 1 joined, 2 junction, 3 closed), `heavy`, and `npts`;
-  - the points are int16 in quarter units (`q: 4`), in stroke order, two values per point.
+  - the points are int16 in sixteenths of a unit (`q: 16`), in stroke order, two values per point.
 - `site/public/port/source.json` holds `measure` (`measure()` of Noto Sans CJK's Latin), `cjk` (`cjk_widths()`), `copyright` and `license`.
 - `build/web/` holds the Python references, not served:
   - `measure-<label>.json`: what `measure()` returns for each input;

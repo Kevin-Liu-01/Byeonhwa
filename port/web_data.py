@@ -6,7 +6,7 @@ against.
 site/public/port/ (served):
   medians.json   the keys (characters, and "ja:" for Japanese forms), each key's source
                  advance, and each stroke's closed flag, end kinds, heavy width and points
-  medians.bin    every stroke's points as little-endian int16 in quarter units
+  medians.bin    every stroke's points as little-endian int16 in sixteenths of a unit
   source.json    the measures of Noto Sans CJK's own Latin, its CJK widths, and the
                  license text and copyright line every output font carries
 
@@ -37,7 +37,7 @@ from testset import ROOT, SOURCE, SOURCE_JP, TEXT  # noqa: E402
 OUT = ROOT / "site/public/port"
 BUILD = ROOT / "build/web"
 ENDS = {"free": 0, "joined": 1, "junction": 2, "closed": 3}
-Q = 4  # points are stored in quarter units
+Q = 16  # points are stored in sixteenths of a unit: quarters moved rules that test a threshold
 
 
 def plain(v):

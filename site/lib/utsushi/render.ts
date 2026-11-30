@@ -13,6 +13,7 @@ import { makeStroke, rdp, type Pt, type Stroke } from "./stroke";
 
 export const CENTER: Pt = [500.0, 380.0]; // centre of the ideographic em box (-120 to 880)
 export const STEP = 4.0; // resampling step along a median, em units
+export const SOURCE_STEM = 78.4; // Noto Sans CJK's vertical at wght 400, the width the source strokes are drawn at
 
 // ---- numpy and Python semantics ---------------------------------------------------------
 
@@ -421,7 +422,7 @@ export function styleFrom(m: LatinMeasure, src: LatinMeasure, cjk: CJKWidths): S
     dot_width_punct: (cjk.dot_width * (m.dot_size * m.stem)) / (src.dot_size * src.stem),
     dot_taper: Math.min(0.9, Math.max(0.45, m.contrast_straight)),
     terminals: terms,
-    script_square: [["han", 1.0], ["hangul", 1.0], ["kana", 0.35], ["other", 0.35]],
+    script_square: [["han", 1.0], ["hangul", 1.0], ["kana", 0.35], ["other", 0.0], ["latin", 1.0]],
   };
 }
 
@@ -467,21 +468,100 @@ function polyPath(pts: Pt[]): Path {
 }
 
 /** skia's boolean op. It can fail on near-degenerate input, so it is tried again with b
- * moved by a hundredth of a unit, and a is kept as it was if that fails too. Returns a new
- * path and leaves a and b alone. */
+ * moved by a hundredth of a unit, then with a simplified and b moved by a tenth, then with
+ * a rebuilt on an eighth-unit grid, which drops the slivers skia cannot order; a is kept as
+ * it was if all fail. Returns a new path and leaves a and b alone. */
 function op(a: Path, b: Path, kind: PathOp): Path {
   const ck = CK();
-  for (const [dx, dy] of [[0.0, 0.0], [0.013, 0.007], [-0.011, 0.017]]) {
+  const attempt = (aa: Path, dx: number, dy: number): Path | null => {
     let bb = b;
     if (dx) {
       bb = b.copy();
       bb.offset(dx, dy);
     }
-    const out = ck.Path.MakeFromOp(a, bb, kind);
+    const out = ck.Path.MakeFromOp(aa, bb, kind);
     if (bb !== b) bb.delete();
+    return out;
+  };
+  for (const [dx, dy] of [[0.0, 0.0], [0.013, 0.007], [-0.011, 0.017]]) {
+    const out = attempt(a, dx, dy);
     if (out) return out;
   }
-  return a.copy();
+  const simple = a.copy();
+  if (simple.simplify()) {
+    for (const [dx, dy] of [[0.0, 0.0], [0.13, 0.07], [-0.11, 0.17]]) {
+      const out = attempt(simple, dx, dy);
+      if (out) {
+        simple.delete();
+        return out;
+      }
+    }
+  }
+  simple.delete();
+  const grid = gridPath(a);
+  const out = attempt(grid, 0, 0);
+  grid.delete();
+  return out ?? a.copy();
+}
+
+/** A path's contours as polygons on an eighth-unit grid, curves sampled at eight steps as
+ * render.py's _source_polys does, with the path's fill type. */
+function gridPath(a: Path): Path {
+  const ck = CK();
+  const cmds = a.toCmds();
+  const polys: Pt[][] = [];
+  let cur: Pt[] = [];
+  const flush = () => {
+    if (cur.length > 2) polys.push(cur);
+    cur = [];
+  };
+  let i = 0;
+  while (i < cmds.length) {
+    const v = cmds[i];
+    const lastPt = (): Pt => cur.length ? cur[cur.length - 1] : [0, 0];
+    if (v === ck.MOVE_VERB) {
+      flush();
+      cur = [[cmds[i + 1], cmds[i + 2]]];
+      i += 3;
+    } else if (v === ck.LINE_VERB) {
+      cur.push([cmds[i + 1], cmds[i + 2]]);
+      i += 3;
+    } else if (v === ck.QUAD_VERB || v === ck.CONIC_VERB) {
+      const P0 = lastPt(), P1: Pt = [cmds[i + 1], cmds[i + 2]], P2: Pt = [cmds[i + 3], cmds[i + 4]];
+      const w = v === ck.CONIC_VERB ? cmds[i + 5] : 1.0;
+      for (let s = 1; s <= 8; s++) {
+        const tt = s / 8, A = (1 - tt) ** 2, B = 2 * w * (1 - tt) * tt, C = tt * tt;
+        cur.push([(A * P0[0] + B * P1[0] + C * P2[0]) / (A + B + C), (A * P0[1] + B * P1[1] + C * P2[1]) / (A + B + C)]);
+      }
+      i += v === ck.CONIC_VERB ? 6 : 5;
+    } else if (v === ck.CUBIC_VERB) {
+      const P0 = lastPt(), P1: Pt = [cmds[i + 1], cmds[i + 2]], P2: Pt = [cmds[i + 3], cmds[i + 4]], P3: Pt = [cmds[i + 5], cmds[i + 6]];
+      for (let s = 1; s <= 8; s++) {
+        const tt = s / 8, u = 1 - tt;
+        cur.push([
+          u ** 3 * P0[0] + 3 * u * u * tt * P1[0] + 3 * u * tt * tt * P2[0] + tt ** 3 * P3[0],
+          u ** 3 * P0[1] + 3 * u * u * tt * P1[1] + 3 * u * tt * tt * P2[1] + tt ** 3 * P3[1],
+        ]);
+      }
+      i += 7;
+    } else {
+      flush();
+      i += 1;
+    }
+  }
+  flush();
+  const out: number[] = [];
+  for (const q of polys) {
+    const g = q.map(([x, y]): Pt => [Math.round(x * 8) / 8, Math.round(y * 8) / 8]);
+    const kept = g.filter((p, j) => j === 0 || p[0] !== g[j - 1][0] || p[1] !== g[j - 1][1]);
+    if (kept.length < 3) continue;
+    out.push(ck.MOVE_VERB, kept[0][0], kept[0][1]);
+    for (let j = 1; j < kept.length; j++) out.push(ck.LINE_VERB, kept[j][0], kept[j][1]);
+    out.push(ck.CLOSE_VERB);
+  }
+  const path = out.length ? ck.Path.MakeFromCmds(out) ?? new ck.Path() : new ck.Path();
+  path.setFillType(a.getFillType());
+  return path;
 }
 
 /** op(a, b) that frees a. */
@@ -1086,7 +1166,7 @@ function miter(Ca: Pt, ua: Pt, wa: number, Cb: Pt, ub: Pt, wb: number): Pt[] {
  * is put back on the line its stroke runs along before it. A free end is straightened only
  * at a stroke's start, where that stroke ran straight and the bend is under 60 degrees:
  * a finish keeps its tail (a 捺's flat foot), and hooks and kana curves keep their bends. */
-function straighten(st: Stroke, reach: number): Stroke {
+function straighten(st: Stroke, reach: number, longJoins = false): Stroke {
   if (st.closed || st.pts.length < 3) return st;
   let pts = st.pts;
   const e0 = pts[0], e1 = last(pts);
@@ -1095,15 +1175,77 @@ function straighten(st: Stroke, reach: number): Stroke {
     let q = k === 0 ? pts : reversed(pts);
     const sl = runLengths(q);
     if (last(sl) < 4.5 * reach) continue;
-    const a = at(q, sl, reach), b = at(q, sl, 2.5 * reach);
+    let r = reach;
+    if (longJoins && st.ends[k] !== "free" && last(sl) >= 4.5 * 1.6 * reach) {
+      // a long stroke bends into what it meets over more (你's vertical), where it ran
+      // straight before the bend; 目's frame turns a corner within that stretch
+      const a = at(q, sl, 1.6 * reach), b = at(q, sl, 4 * reach);
+      const ab = sub(a, b), nl = Math.max(Math.hypot(ab[0], ab[1]), 1e-9);
+      const n: Pt = [-ab[1] / nl, ab[0] / nl];
+      let off = 0, any = false;
+      q.forEach((p, i) => {
+        if (sl[i] > 1.6 * reach && sl[i] < 4 * reach) {
+          any = true;
+          off = Math.max(off, Math.abs((p[0] - b[0]) * n[0] + (p[1] - b[1]) * n[1]));
+        }
+      });
+      if (!any || off < 2 * WOBBLE) r = 1.6 * reach;
+    }
+    const a = at(q, sl, r), b = at(q, sl, 2.5 * r);
     const d = unit(sub(a, b));
     const bend = Math.abs(turn(d, unit(sub(q[0], a)))); // degrees
     if (bend < (st.ends[k] === "free" ? 12 : 1)) continue; // a joined end hides inside what it meets
     if (st.ends[k] === "free" && (k === finish || bend > 60 || Math.abs(turn(unit(sub(b, at(q, sl, 4 * reach))), d)) > 8)) continue;
-    q = [add(a, mul(d, reach)), a, ...q.filter((_, i) => sl[i] > reach)];
+    q = [add(a, mul(d, r)), a, ...q.filter((_, i) => sl[i] > r)];
     pts = k === 0 ? q : q.reverse();
   }
   return pts !== st.pts ? { ...st, pts } : st;
+}
+
+/** Thinning splits a stroke where another leaves it: に's left stem is two strokes
+ * meeting where its hook turns off. Two junction ends that meet (within 0.45 of a stem)
+ * and run on in one line (within 25 degrees) are one stroke again, so it is drawn
+ * through the junction without a notch. The straightest pairs join first. */
+function through(strokes: Stroke[]): Stroke[] {
+  const heading = (st: Stroke, k: number): Pt => {
+    const rq = k === 1 ? reversed(st.pts) : st.pts; // from end k back along the stroke
+    const sl = runLengths(rq);
+    const back = at(rq, sl, Math.min(1.5 * JOIN_REACH, last(sl)));
+    return unit(sub(rq[0], back));
+  };
+  const ends: [number, number][] = [];
+  strokes.forEach((st, i) => {
+    if (st.closed || st.pts.length < 2) return;
+    for (const k of [0, 1]) if (st.ends[k] === "junction") ends.push([i, k]);
+  });
+  const pairs: [number, number, number, number, number][] = [];
+  for (let x = 0; x < ends.length; x++) {
+    for (let y = x + 1; y < ends.length; y++) {
+      const [i, ki] = ends[x], [j, kj] = ends[y];
+      if (i === j) continue;
+      const Pi = ki === 0 ? strokes[i].pts[0] : last(strokes[i].pts);
+      const Pj = kj === 0 ? strokes[j].pts[0] : last(strokes[j].pts);
+      if (Math.hypot(Pi[0] - Pj[0], Pi[1] - Pj[1]) > 0.45 * SOURCE_STEM) continue;
+      const hj = heading(strokes[j], kj);
+      const tt = Math.abs(turn(heading(strokes[i], ki), [-hj[0], -hj[1]]));
+      if (tt <= 25) pairs.push([tt, i, ki, j, kj]);
+    }
+  }
+  pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3] || a[4] - b[4]);
+  const used = new Set<number>(), merged: Stroke[] = [];
+  for (const [, i, ki, j, kj] of pairs) {
+    if (used.has(i) || used.has(j)) continue;
+    used.add(i);
+    used.add(j);
+    const a = strokes[i], b = strokes[j];
+    const qa = ki === 1 ? a.pts : reversed(a.pts); // runs into the junction
+    const qb = kj === 0 ? b.pts : reversed(b.pts); // runs out of it
+    const mid: Pt = [(last(qa)[0] + qb[0][0]) / 2, (last(qa)[1] + qb[0][1]) / 2];
+    const heavy = polyLength(qa) >= polyLength(qb) ? a.heavy : b.heavy;
+    merged.push(makeStroke([...qa.slice(0, -1), mid, ...qb.slice(1)], false, [a.ends[1 - ki], b.ends[1 - kj]], heavy));
+  }
+  if (!merged.length) return strokes;
+  return [...strokes.filter((_, n) => !used.has(n)), ...merged];
 }
 
 export const WOBBLE = 4.5; // face units: a segment whose median strays less than this from its chord is straight
@@ -1313,6 +1455,24 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
       }
     }
   }
+  if (!st.closed) {
+    // thinning bends a stroke that sweeps down to the left (好's 撇, ん's foot, 세's ㅅ)
+    // into a short spur toward the lower corner of the source's slanted cut: a last segment
+    // under 0.6 of a stem that turns 30 to 75 degrees further left. It is dropped, so the
+    // stroke ends on its own line. A 捺's flat foot turns right and stays; a hook is found first
+    for (const k of [0, 1]) {
+      if (st.ends[k] === "free" && !hooks.has(k) && pts.length >= 3) {
+        const n = pts.length;
+        const [e, p1, p2] = k === 0 ? [pts[0], pts[1], pts[2]] : [pts[n - 1], pts[n - 2], pts[n - 3]];
+        const d = unit(sub(p1, p2)), sp = unit(sub(e, p1));
+        const tt = Math.abs(turn(d, sp));
+        if (Math.hypot(e[0] - p1[0], e[1] - p1[1]) < 0.6 * SOURCE_STEM && 30 < tt && tt < 75 &&
+            d[0] < -0.2 && d[1] < -0.2 && sp[0] < 0 && Math.abs(sp[1]) < Math.abs(d[1])) {
+          pts = k === 0 ? pts.slice(1) : pts.slice(0, -1);
+        }
+      }
+    }
+  }
   pts = snap(pts, st.closed, 0.75 * s.stem);
   let [segs, turns, loop] = split(pts, st.closed, 38.0, 0.45 * s.stem);
   if (st.closed && !loop && segs.length === 1) {
@@ -1395,7 +1555,7 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
   // free ends. A Latin terminal finishes a stroke, so only the end a stroke finishes at
   // takes one: the lower end (the right one when both sit level), or the upper end of a
   // short straight stroke rising to the right (提), which is written upward
-  const cuts: Pt[][] = [], extras: Extra[] = [];
+  const cuts: { k: number; poly: Pt[]; r: number }[] = [], extras: Extra[] = [];
   if (!st.closed) {
     const e0 = curves[0][0], e1 = last(last(curves));
     const chord = e1[0] >= e0[0] ? sub(e1, e0) : sub(e0, e1); // left to right
@@ -1503,22 +1663,75 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
             curves[curves.length - 1] = [...last(curves), add(P, mul(u, ext))];
             widths[widths.length - 1] = [...last(widths), w];
           }
-          cuts.push(cutter(P, u, angle, 3 * w));
+          cuts.push({ k, poly: cutter(P, u, angle, 3 * w), r: ext + 1.5 * w });
         }
       }
       if (sf !== null) extras.push({ kind: "poly", pts: sf });
     }
   }
+  // a cut squares off its own end only. A short curved stroke (ส's bowl, る's loop) passes
+  // back within the cutter's reach, and a stroke's two ends can sit close (ด's bowl and
+  // foot): so each end piece is drawn apart and cut by its own cutter, and the rest of the
+  // stroke is left whole. The reach runs back across segments: a stroke whose last segment
+  // is shorter than the reach (好's 撇 after its tip) has the segment before it cut too, or
+  // that segment's squared corner would stand out past the cut
+  const radius = new Map<number, number>();
+  for (const c of cuts) radius.set(c.k, c.r);
+  const lens = curves.map((c) => polyLength(c));
+  const total = lens.reduce((x, y) => x + y, 0);
+  if (radius.size === 2) for (const [k, r] of [...radius]) radius.set(k, Math.min(r, total / 2));
+  const endShapes = new Map<number, Shape>();
+  for (const k of radius.keys()) endShapes.set(k, new Shape());
   const sh = new Shape();
-  curves.forEach((c, i) => ribbon(sh, c, widths[i], loop));
+  curves.forEach((c, i) => {
+    const s0 = runLengths(c);
+    const before = lens.slice(0, i).reduce((x, y) => x + y, 0);
+    const after = lens.slice(i + 1).reduce((x, y) => x + y, 0);
+    const dist = (k: number, j: number) => (k === 0 ? s0[j] + before : last(s0) - s0[j] + after);
+    const keepC: Pt[] = [], keepW: number[] = [];
+    c.forEach((q, j) => {
+      let keep = true;
+      for (const [k, r] of radius) if (!(dist(k, j) > r)) keep = false;
+      if (keep) {
+        keepC.push(q);
+        keepW.push(widths[i][j]);
+      }
+    });
+    if (keepC.length >= 2) ribbon(sh, keepC, keepW, loop);
+    for (const [k, r] of radius) {
+      const nc: Pt[] = [], nw: number[] = [];
+      const forced = i === (k === 0 ? 0 : curves.length - 1) ? (k === 0 ? 0 : c.length - 1) : -1;
+      c.forEach((q, j) => {
+        if (dist(k, j) <= r + 3 * STEP || j === forced) {
+          nc.push(q);
+          nw.push(widths[i][j]);
+        }
+      });
+      if (nc.length >= 2) ribbon(endShapes.get(k)!, nc, nw, false);
+    }
+  });
   for (const m of miters) sh.poly(m);
   const raw = sh.path();
   let path = simplified(raw);
   raw.delete();
   for (const cut of cuts) {
-    const cp = polyPath(cut);
-    path = opInto(path, cp, ck.PathOp.Difference);
+    const er = endShapes.get(cut.k)!.path();
+    let piece = simplified(er);
+    er.delete();
+    if (piece.isEmpty()) {
+      piece.delete();
+      continue;
+    }
+    const cp = polyPath(cut.poly);
+    piece = opInto(piece, cp, ck.PathOp.Difference);
     cp.delete();
+    if (path.isEmpty()) {
+      path.delete();
+      path = piece;
+    } else {
+      path = opInto(path, piece, ck.PathOp.Union);
+      piece.delete();
+    }
   }
   let sharp = new ck.Path();
   for (const e of extras) {
@@ -1597,7 +1810,9 @@ export function faceAdvance(advance: number, s: Style): number {
  * back on their lines and, where one sticks out of the stroke it meets, tapered into it. */
 function drawnStrokes(strokes0: Stroke[], s: Style, ch: string): [Stroke, Drawn][] {
   const ck = CK();
-  let strokes = strokes0.map((st) => straighten(st, JOIN_REACH));
+  const cjk = !["other", "latin"].includes(scriptOf(ch));
+  let strokes = strokes0.map((st) => straighten(st, JOIN_REACH, cjk));
+  if (cjk) strokes = through(strokes); // letters keep the strokes thinning gives
   if (s.foot && scriptOf(ch) === "han") strokes = roofs(strokes);
   let lo = Infinity, hi = -Infinity;
   for (const st of strokes) for (const p of st.pts) {
@@ -1612,9 +1827,37 @@ function drawnStrokes(strokes0: Stroke[], s: Style, ch: string): [Stroke, Drawn]
     freeDrawn(drawn[i]);
     drawn[i] = drawStroke(st, s, mid, script, punct);
   }
-  for (const [i, taper] of joins(strokes, drawn, s)) {
+  const tapers = joins(strokes, drawn, s);
+  for (const [i, taper] of tapers) {
     freeDrawn(drawn[i]);
     drawn[i] = drawStroke(strokes[i], s, mid, script, punct, taper);
+  }
+  if (s.beak) {
+    // a beak that hangs into the next stroke (隹's bars, 85 units apart, under Arvo's beak
+    // of 1.3 stems) closes the cell between them: that stroke goes without its beak
+    const plainStyle = { ...s, beak: 0.0 };
+    drawn.forEach((d, i) => {
+      if (d.sharp.isEmpty() || !d.kinds.some(([, kd]) => kd === "beak")) return;
+      const others = union(drawn.filter((_, j) => j !== i).map((x) => x.body));
+      if (others.isEmpty()) {
+        others.delete();
+        return;
+      }
+      const rim = others.copy();
+      rim.stroke({ width: 0.4 * s.stem });
+      const near = op(others, rim, ck.PathOp.Union);
+      rim.delete();
+      others.delete();
+      const hit = op(d.sharp, near, ck.PathOp.Intersect);
+      near.delete();
+      if (!hit.isEmpty()) {
+        const plain = drawStroke(strokes[i], plainStyle, mid, script, punct, tapers.get(i) ?? null);
+        d.sharp.delete();
+        plain.body.delete();
+        drawn[i] = { body: d.body, sharp: plain.sharp, kinds: plain.kinds };
+      }
+      hit.delete();
+    });
   }
   for (const [i, piece] of cornerPieces(strokes, drawn, s)) {
     const body = op(drawn[i].body, piece, ck.PathOp.Union);

@@ -7,7 +7,7 @@
 // Two scores per input: "path" rasterises our path as drawn; "flat" first flattens it the
 // way the reference was (pathToPolys: curves sampled, points thinned to 0.6 units), which
 // removes the reference's own flattening from the comparison. What remains in "flat" comes
-// from medians.bin storing the medians in quarter units, where Python drew the references
+// from medians.bin storing the medians in sixteenths of a unit, where Python drew the references
 // from full precision.
 //
 //   pnpm tsx lib/utsushi/test/render-parity.ts [label ...]
