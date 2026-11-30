@@ -6,9 +6,11 @@
 //
 // Two scores per input: "path" rasterises our path as drawn; "flat" first flattens it the
 // way the reference was (pathToPolys: curves sampled, points thinned to 0.6 units), which
-// removes the reference's own flattening from the comparison. What remains in "flat" comes
-// from medians.bin storing the medians in sixteenths of a unit, where Python drew the references
-// from full precision.
+// removes the reference's own flattening from the comparison. Python draws the references
+// from the medians as medians.bin stores them, in sixteenths of a unit, so a rule's
+// threshold reads the same points in both (ン's curve turns 60 degrees to within a
+// sixteenth). The references also hold the finale's CJK; one the porter has no medians for
+// (囉) brings its strokes.
 //
 //   pnpm tsx lib/utsushi/test/render-parity.ts [label ...]
 
@@ -19,6 +21,7 @@ import { loadCK } from "./load-ck";
 import { pathToPolys } from "../contours";
 import { loadDataNode } from "../data";
 import { drawGlyph, styleFrom, type LatinMeasure, type Style } from "../render";
+import { makeStroke, type Stroke } from "../stroke";
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const LABELS = ["KSans", "KSerif", "Slab", "Oldstyle"];
@@ -26,6 +29,8 @@ const PX = 256; // pixels per em
 const MARGIN = 32; // pixels around the em box (-120 to 880 high)
 
 type Polys = { eo: boolean; polys: [number, number][][] };
+// a reference for a glyph the porter has no medians for (囉) carries its strokes and advance
+type Ref = Polys & { adv?: number; strokes?: { pts: [number, number][]; closed: boolean; ends: Stroke["ends"]; heavy: number }[] };
 
 const readJSON = <T>(p: string): T => JSON.parse(readFileSync(p, "utf8")) as T;
 
@@ -110,14 +115,14 @@ async function main() {
   let failed = false;
   for (const label of labels) {
     const style = readJSON<Style>(`${ROOT}build/web/style-${label}.json`);
-    const refs = readJSON<Record<string, Polys>>(`${ROOT}build/web/ref-${label}.json`);
+    const refs = readJSON<Record<string, Ref>>(`${ROOT}build/web/ref-${label}.json`);
     const asDrawn: [string, number][] = [], asFlat: [string, number][] = [];
     let ms = 0;
     for (const [ch, ref] of Object.entries(refs)) {
-      const strokes = med.get(ch);
+      const strokes = med.get(ch) ?? ref.strokes?.map((st) => makeStroke(st.pts, st.closed, st.ends, st.heavy));
       if (!strokes) throw new Error(`no medians for ${ch}`);
       const t0 = performance.now();
-      const ours = drawGlyph(strokes, style, ch, med.adv(ch));
+      const ours = drawGlyph(strokes, style, ch, ref.adv ?? med.adv(ch));
       ms += performance.now() - t0;
       const { polys, evenOdd } = pathToPolys(ours);
       const flat = polyPath(ck, { eo: evenOdd, polys });

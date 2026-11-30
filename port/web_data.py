@@ -13,7 +13,10 @@ site/public/port/ (served):
 build/web/ (for parity, not served):
   measure-<label>.json   measure() of each input, as Python returns it
   style-<label>.json     style_from() of each input
-  ref-<label>.json       draw_glyph() of the test set for each input, as contours
+  ref-<label>.json       draw_glyph() of the test set for each input, from the medians as
+                         medians.bin stores them, as contours, and of
+                         the finale's CJK (PARITY); one the porter has no medians for (囉)
+                         carries its strokes
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ from __future__ import annotations
 import json
 import pickle
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])  # -I drops the script folder; it holds only our code
 
@@ -38,6 +41,7 @@ OUT = ROOT / "site/public/port"
 BUILD = ROOT / "build/web"
 ENDS = {"free": 0, "joined": 1, "junction": 2, "closed": 3}
 Q = 16  # points are stored in sixteenths of a unit: quarters moved rules that test a threshold
+PARITY = "你好哈囉こんにちは안녕하세요"  # the finale's CJK, where the legibility rules act (port/legible.py)
 
 
 def plain(v):
@@ -53,11 +57,21 @@ def plain(v):
     return v
 
 
+def tc_medians(tc: Font, ch: str):
+    """Medians traced from Noto Sans CJK TC, as port/story.py traces them."""
+    from skeleton import HEAVY_WGHT, heavy_widths, strokes  # noqa: PLC0415
+
+    stem = cjk_widths(Font(SOURCE, HEAVY_WGHT))["v"]
+    light, heavy = Font(tc.path, 250), Font(tc.path, HEAVY_WGHT)
+    return heavy_widths(heavy, ch, strokes(light, ch, 60), stem)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     BUILD.mkdir(parents=True, exist_ok=True)
     med = pickle.loads(MEDIANS.read_bytes())
     sc, jp = Font(SOURCE, 400), Font(SOURCE_JP, 400)
+    tc = Font(ROOT / "vendor/noto-cjk-tc-vf/NotoSansCJKtc-VF.otf", 400)
     order = [k for k in keys() if med.get(k)]
     index = {"q": Q, "keys": [], "adv": [], "first": [], "count": [], "closed": [], "ends": [], "heavy": [], "npts": []}
     pts = []
@@ -92,10 +106,17 @@ def main():
         (BUILD / f"measure-{label}.json").write_text(json.dumps(plain(m), ensure_ascii=False, indent=1))
         (BUILD / f"style-{label}.json").write_text(json.dumps(plain(asdict(s)), ensure_ascii=False, indent=1))
         ref = {}
-        for ch in TEXT:
-            adv = sc.advance(sc.glyph(ch))
-            polys, eo = contours(draw_glyph(med[ch], s, ch, adv))
+        for ch in dict.fromkeys(TEXT + PARITY):
+            font = sc if sc.glyph(ch) else tc
+            strokes = [replace(st, pts=np.round(np.asarray(st.pts) * Q) / Q) for st in med.get(ch) or tc_medians(tc, ch)]
+            adv = font.advance(font.glyph(ch))
+            # drawn from the medians as medians.bin stores them, so parity reads the port alone
+            polys, eo = contours(draw_glyph(strokes, s, ch, adv))
             ref[ch] = {"eo": eo, "polys": [np.round(p, 2).tolist() for p in polys]}
+            if ch not in med:  # the porter has no medians for it: they come with the reference
+                ref[ch]["adv"] = adv
+                ref[ch]["strokes"] = [{"pts": np.asarray(st.pts).tolist(), "closed": bool(st.closed),
+                                       "ends": list(st.ends), "heavy": round(float(st.heavy), 4)} for st in strokes]
         (BUILD / f"ref-{label}.json").write_text(json.dumps(ref, ensure_ascii=False))
         print(label, "references written")
 

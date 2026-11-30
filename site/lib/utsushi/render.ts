@@ -1126,6 +1126,11 @@ function drawDot(pts: Pt[], s: Style, punct = false): Path {
     }
     c = idx.map((i) => c[i]);
     sl = idx.map((i) => sl[i]);
+    // and so does the light end's, so the dot ends where the source's does and does not
+    // reach into the stroke above it (幺's dot in 糸)
+    const r0 = Math.min((s.dot_taper * D) / 2, 0.5 * last(sl));
+    c = [at(c, sl, r0), ...c.filter((_, i) => sl[i] > r0)];
+    sl = runLengths(c);
   }
   const top = Math.max(last(sl), 1e-9);
   const w = sl.map((v) => interp(v / top, [0, 0.7, 1], [s.dot_taper * D, D, D]));
@@ -1141,9 +1146,13 @@ function drawDot(pts: Pt[], s: Style, punct = false): Path {
   return out;
 }
 
+export const MITER = 1.0; // widths: an acute corner's miter is cut square to its point this far from the corner
+
 /** The piece that fills a sharp corner: from the corner to the end of each segment's
  * outer edge and out to where those edges meet, or straight across past a miter of
- * three widths. */
+ * three widths. An acute corner (幺's foot, where two strokes meet at 25 degrees) would
+ * run out to a spike two widths long, which the source never draws: its point is cut
+ * square to the corner's bisector MITER widths from the corner, as Noto blunts it. */
 function miter(Ca: Pt, ua: Pt, wa: number, Cb: Pt, ub: Pt, wb: number): Pt[] {
   const left = ua[0] * ub[1] - ua[1] * ub[0] < 0; // a right turn puts the outer side on the left
   const na = mul([-ua[1], ua[0]], left ? 1 : -1);
@@ -1155,7 +1164,17 @@ function miter(Ca: Pt, ua: Pt, wa: number, Cb: Pt, ub: Pt, wb: number): Pt[] {
     const BA = sub(B, A);
     const s_ = (BA[0] * ub[1] - BA[1] * ub[0]) / den;
     const M = add(A, mul(ua, s_));
-    if (s_ > 0 && dist(M, C) < 3 * Math.max(wa, wb)) return [C, A, M, B];
+    const reach = MITER * Math.max(wa, wb);
+    if (s_ > 0 && dist(M, C) < 3 * Math.max(wa, wb)) {
+      if (dist(M, C) <= reach) return [C, A, M, B];
+      const bis = unit(sub(M, C));
+      const depth = (q: Pt) => dot(sub(q, C), bis);
+      if (depth(A) < reach && depth(B) < reach) {
+        const A2 = add(A, mul(sub(M, A), (reach - depth(A)) / (depth(M) - depth(A))));
+        const B2 = add(B, mul(sub(M, B), (reach - depth(B)) / (depth(M) - depth(B))));
+        return [C, A, A2, B2, B];
+      }
+    }
   }
   return [C, A, B];
 }
@@ -1248,6 +1267,7 @@ function through(strokes: Stroke[]): Stroke[] {
   return [...strokes.filter((_, n) => !used.has(n)), ...merged];
 }
 
+export const FLATTEST = 40.0; // degrees: the least angle a cut end makes with its stroke
 export const WOBBLE = 4.5; // face units: a segment whose median strays less than this from its chord is straight
 export const JOIN_REACH = 45.0; // source units: about half of Noto's stem, past which a median's end bends
 
@@ -1303,7 +1323,7 @@ function reachEnds(strokes: Stroke[], drawn: Drawn[], s: Style): Map<number, Str
       if (inOthers(P)) continue;
       const step = 2.0;
       let gap: number | null = null;
-      for (const t_ of arange(step, 1.5 * s.stem, step)) {
+      for (const t_ of arange(step, 0.75 * s.stem, step)) {
         if (inOthers(add(P, mul(u, t_)))) {
           gap = t_;
           break;
@@ -1336,6 +1356,8 @@ function cornerPieces(strokes: Stroke[], drawn: Drawn[], s: Style): Map<number, 
     }
   });
 
+  // no stroke is wider than the style's widest: a run along a stroke is not its width
+  const widest = Math.max(...s.widths.map(([, w]) => w), s.curve[0], s.curve[1]);
   const width = (i: number, P: Pt, u: Pt) => {
     const n: Pt = [-u[1], u[0]];
     const base = sub(P, mul(u, 2));
@@ -1346,7 +1368,7 @@ function cornerPieces(strokes: Stroke[], drawn: Drawn[], s: Style): Map<number, 
       }
       return 300;
     };
-    return run(n) + run(neg(n));
+    return Math.min(run(n) + run(neg(n)), widest);
   };
 
   const out = new Map<number, Path>();
@@ -1428,10 +1450,96 @@ function terminalFor(s: Style, u: Pt): Terminal {
 
 type Extra = { kind: "circle"; c: Pt; r: number } | { kind: "poly"; pts: Pt[] };
 
+/** The input's longest serif or beak reach, in stems. */
+function serifReach(s: Style): number {
+  const v = [s.beak];
+  for (const spec of [s.head, s.foot]) if (spec) v.push(spec.reach_left, spec.reach_right);
+  return Math.max(...v);
+}
+
+/** The ground a serif keeps clear of: other strokes grown by a fifth of a stem, and swept
+ * level and upright by `reach` (the input's longest serif reach) either way, so a serif
+ * that reaches past the middle of the gap beside its stroke (ㅔ's stems), or a beak past
+ * the middle of the gap under its bar (隹's bars), runs into it. Leaves `others` alone. */
+function ground(others: Path, stem: number, reach: number): Path {
+  const ck = CK();
+  const band = others.copy();
+  band.stroke({ width: 0.4 * stem });
+  let out = op(others, band, ck.PathOp.Union);
+  band.delete();
+  for (const d of linspace(-reach, reach, 5)) {
+    for (const [dx, dy] of [[d, 0.0], [0.0, d]]) {
+      if (!d) continue;
+      const moved = others.copy();
+      moved.offset(dx, dy);
+      out = opInto(out, moved, ck.PathOp.Union);
+      moved.delete();
+    }
+  }
+  return out;
+}
+
+/** `clear` with the stroke's own body where it comes back near end k (ด's bowl, which
+ * ends beside its own stem's foot): the body more than three widths along the stroke from
+ * that end, where it lies nearer to the end than half its way along, as ground reads it.
+ * Returns `clear` itself when nothing comes back; otherwise a new path. */
+function withOwn(clear: Path | null, curves: Pt[][], widths: number[][], k: number, P: Pt, stem: number, reach: number): Path | null {
+  if (reach <= 0) return clear;
+  let c = curves.flat(), w = widths.flat();
+  if (k === 1) {
+    c = reversed(c);
+    w = reversed(w);
+  }
+  const sl = runLengths(c);
+  const far = c.map((q, i) => sl[i] > 3 * w[0] && Math.hypot(q[0] - P[0], q[1] - P[1]) < 0.5 * sl[i]);
+  const fc = c.filter((_, i) => far[i]), fw = w.filter((_, i) => far[i]);
+  if (fc.length < 2) return clear;
+  let near = Infinity;
+  fc.forEach((q, i) => (near = Math.min(near, Math.hypot(q[0] - P[0], q[1] - P[1]) - fw[i] / 2)));
+  if (near > w[0] + 2 * reach) return clear;
+  const sh = new Shape();
+  ribbon(sh, fc, fw);
+  const raw = sh.path();
+  const body = simplified(raw);
+  raw.delete();
+  const own = ground(body, stem, reach);
+  body.delete();
+  if (clear === null || clear.isEmpty()) return own;
+  const out = op(clear, own, CK().PathOp.Union);
+  own.delete();
+  return out;
+}
+
+/** A serif's reach on each side, with a side dropped where it would run into `clear`:
+ * `make(left, right)` draws the serif with those reaches. A side is read alone, the serif
+ * with no reach taken away, so the stroke's own end does not count. */
+function clearReach(clear: Path | null, make: (a: number, b: number) => Pt[], left: number, right: number): [number, number] {
+  if (clear === null || clear.isEmpty()) return [left, right];
+  const ck = CK();
+  const bare = polyPath(make(0.0, 0.0));
+  const out: number[] = [];
+  for (const side of [[left, 0.0], [0.0, right]]) {
+    if (Math.max(...side) <= 0.02) {
+      out.push(0.0);
+      continue;
+    }
+    const whole = polyPath(make(side[0], side[1]));
+    const half = op(whole, bare, ck.PathOp.Difference);
+    whole.delete();
+    const hit = op(half, clear, ck.PathOp.Intersect);
+    out.push(hit.isEmpty() ? Math.max(...side) : 0.0);
+    hit.delete();
+    half.delete();
+  }
+  bare.delete();
+  return [out[0], out[1]];
+}
+
 /** One stroke: its body (with any round end or ball), its sharp parts (serifs, beaks
  * and hook wedges, which corner rounding leaves alone) and what its ends became. `taper`
  * maps a joined end to the share of its width it starts at (see joins). */
-function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", punct = false, taper: Map<number, number> | null = null): Drawn {
+function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", punct = false, taper: Map<number, number> | null = null,
+                    clear: Path | null = null): Drawn {
   const ck = CK();
   const [cx, cy] = CENTER;
   let pts: Pt[] = st.pts.map(faceOf(s));
@@ -1459,16 +1567,23 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
     // thinning bends a stroke that sweeps down to the left (好's 撇, ん's foot, 세's ㅅ)
     // into a short spur toward the lower corner of the source's slanted cut: a last segment
     // under 0.6 of a stem that turns 30 to 75 degrees further left. It is dropped, so the
-    // stroke ends on its own line. A 捺's flat foot turns right and stays; a hook is found first
+    // stroke ends on its own line. A 捺's flat foot turns right and stays; a hook is found first.
+    // A stroke's upper end, where the brush lands, takes the same spur from the source's
+    // slanted entry whichever way it turns, from 20 degrees (に's rising tick, cut aslant
+    // at its top): it runs on along its line instead, as far as the spur went
+    const upper = pts[0][1] >= last(pts)[1] ? 0 : 1;
     for (const k of [0, 1]) {
       if (st.ends[k] === "free" && !hooks.has(k) && pts.length >= 3) {
         const n = pts.length;
         const [e, p1, p2] = k === 0 ? [pts[0], pts[1], pts[2]] : [pts[n - 1], pts[n - 2], pts[n - 3]];
         const d = unit(sub(p1, p2)), sp = unit(sub(e, p1));
         const tt = Math.abs(turn(d, sp));
-        if (Math.hypot(e[0] - p1[0], e[1] - p1[1]) < 0.6 * SOURCE_STEM && 30 < tt && tt < 75 &&
-            d[0] < -0.2 && d[1] < -0.2 && sp[0] < 0 && Math.abs(sp[1]) < Math.abs(d[1])) {
+        const short = Math.hypot(e[0] - p1[0], e[1] - p1[1]) < 0.6 * SOURCE_STEM;
+        if (short && 30 < tt && tt < 75 && d[0] < -0.2 && d[1] < -0.2 && sp[0] < 0 && Math.abs(sp[1]) < Math.abs(d[1])) {
           pts = k === 0 ? pts.slice(1) : pts.slice(0, -1);
+        } else if (short && k === upper && 20 < tt && tt < 75) {
+          const end = add(p1, mul(d, Math.max(dot(sub(e, p1), d), 0.0)));
+          pts = k === 0 ? [end, ...pts.slice(1)] : [...pts.slice(0, -1), end];
         }
       }
     }
@@ -1567,12 +1682,14 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
     else if (Math.abs(e0[1] - e1[1]) < 0.2 * length) finish = e1[0] > e0[0] ? 1 : 0;
     else finish = e1[1] < e0[1] ? 1 : 0;
     const nearN = Math.max(3, Math.trunc((1.5 * s.stem) / STEP));
+    const reach_ = serifReach(s);
     for (const k of [0, 1]) {
       if (st.ends[k] !== "free") continue;
       const c = k === 0 ? curves[0] : last(curves);
       let w = k === 0 ? widths[0][0] : last(last(widths));
       const P = k === 0 ? c[0] : last(c);
       const u = k === 0 ? unit(sub(c[0], c[Math.min(3, c.length - 1)])) : unit(sub(last(c), c[c.length + Math.max(-4, -c.length)]));
+      const clearK = withOwn(clear, curves, widths, k, P, s.stem, reach_ * s.stem);
       const hk = hooks.get(k);
       if (hk) {
         kinds.push([k, hk.kind]);
@@ -1604,7 +1721,10 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
           angle = slope;
           const acrossW: Pt = [1.0, 0.0];
           const uu: Pt = [0.0, kind === "v_top" ? 1.0 : -1.0];
-          sf = toWorld(serif(w, s.stem, spec.reach_left, spec.reach_right, spec.depth, spec.tip, kind === "v_top" ? slope : 0.0), P, uu, acrossW);
+          const sl0 = kind === "v_top" ? slope : 0.0;
+          const [rl, rr] = clearReach(clearK, (a, b) => toWorld(serif(w, s.stem, a, b, spec.depth, spec.tip, sl0), P, uu, acrossW),
+                                      spec.reach_left, spec.reach_right);
+          sf = toWorld(serif(w, s.stem, rl, rr, spec.depth, spec.tip, sl0), P, uu, acrossW);
         }
       } else if (kind === "h_right" || kind === "h_left") {
         angle = 90.0;
@@ -1614,7 +1734,8 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
           const acr: Pt = [0.0, down ? -1.0 : 1.0];
           const uu: Pt = [1.0, 0.0];
           sf = toWorld(serif(w, s.stem, 0.0, s.beak, s.foot!.depth, s.foot!.tip), P, uu, acr);
-          kinds.push([k, "beak"]);
+          if (clearReach(clearK, (a, b) => toWorld(serif(w, s.stem, a, b, s.foot!.depth, s.foot!.tip), P, uu, acr), 0.0, s.beak)[1] === 0.0) sf = null;
+          else kinds.push([k, "beak"]);
         }
       } else if (kind === "diag_top") {
         angle = 0.0;
@@ -1646,7 +1767,10 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
         const steep = Math.abs(degrees(Math.atan2(u[1], u[0]))) > 120 || Math.abs(u[1]) > Math.sin(radians(30));
         if (s.foot && steep && !plain) {
           const wl = w / Math.max(Math.abs(u[1]), 0.3);
-          sf = toWorld(serif(wl, s.stem, s.foot.reach_left, s.foot.reach_right, s.foot.depth, s.foot.tip), P, [0.0, -1.0], [1.0, 0.0]);
+          const foot = s.foot;
+          const [rl, rr] = clearReach(clearK, (a, b) => toWorld(serif(wl, s.stem, a, b, foot.depth, foot.tip), P, [0.0, -1.0], [1.0, 0.0]),
+                                      foot.reach_left, foot.reach_right);
+          sf = toWorld(serif(wl, s.stem, rl, rr, foot.depth, foot.tip), P, [0.0, -1.0], [1.0, 0.0]);
         }
       }
       if (angle !== null) {
@@ -1655,7 +1779,17 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
         if (sin_ < Math.sin(radians(25))) {
           angle = null;
         } else {
-          const ext = ((w / 2) * Math.abs(dot(t, u))) / sin_ + 2;
+          let tc = t, sc = sin_;
+          if (sin_ < Math.sin(radians(FLATTEST))) {
+            // a cut nearly along its stroke would chop a sliver a stroke long past the end:
+            // it turns to FLATTEST degrees from it
+            const n_: Pt = [-u[1], u[0]];
+            const a_ = dot(t, u), b_ = dot(t, n_);
+            tc = add(mul(u, Math.sign(a_ || 1) * Math.cos(radians(FLATTEST))), mul(n_, Math.sign(b_ || 1) * Math.sin(radians(FLATTEST))));
+            angle = degrees(Math.atan2(tc[1], tc[0]));
+            sc = Math.sin(radians(FLATTEST));
+          }
+          const ext = ((w / 2) * Math.abs(dot(tc, u))) / sc + 2;
           if (k === 0) {
             curves[0] = [add(P, mul(u, ext)), ...curves[0]];
             widths[0] = [w, ...widths[0]];
@@ -1667,6 +1801,7 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
         }
       }
       if (sf !== null) extras.push({ kind: "poly", pts: sf });
+      if (clearK !== clear && clearK) clearK.delete();
     }
   }
   // a cut squares off its own end only. A short curved stroke (ส's bowl, る's loop) passes
@@ -1806,12 +1941,56 @@ export function faceAdvance(advance: number, s: Style): number {
   return Math.abs(advance - 1000) < 1 ? 1000.0 : advance * s.sx;
 }
 
+export const DENSE_INK = 0.4; // share of the em a glyph's medians cover at the source's stem, past which its strokes thin
+export const THINNEST = 0.65; // the thinnest a dense glyph's strokes are drawn, as a share of the style's
+export const HAIRLINE = 0.4; // source stems: thinning takes no stroke below this (31 units, 1.7 CSS px at the finale's phone size)
+
+/** A dense CJK glyph (囉, 鬱) has more stroke than its em can hold at the style's widths,
+ * and they clot. Noto thins such a glyph's strokes to keep its gaps; the port thins them by
+ * the same measure: the length of the glyph's medians times the source's stem is the ink
+ * it would lay down, and past DENSE_INK of the em every width, dot and serif is scaled so
+ * the ink stays at DENSE_INK, but no thinner than THINNEST, and no stroke below HAIRLINE: a
+ * serif input's hairlines are already as thin as the eye follows (Katagami Serif's 撇, 33 units). */
+function thinned(s: Style, strokes: Stroke[], ch: string): Style {
+  if (["other", "latin"].includes(scriptOf(ch))) return s;
+  let length = 0;
+  for (const st of strokes) {
+    if (st.pts.length < 2) continue;
+    length += polyLength(st.closed ? [...st.pts, st.pts[0]] : st.pts);
+  }
+  const ink = (length * SOURCE_STEM) / 1e6;
+  const f = ink > 0 ? Math.min(1.0, Math.max(THINNEST, DENSE_INK / ink)) : 1.0;
+  if (f >= 1.0) return s;
+  const thin = (w: number) => Math.max(w * f, Math.min(w, HAIRLINE * SOURCE_STEM));
+  return {
+    ...s,
+    widths: s.widths.map(([a, w]): [number, number] => [a, thin(w)]),
+    stem: s.stem * f,
+    curve: [thin(s.curve[0]), thin(s.curve[1]), s.curve[2]],
+    corner: s.corner * f,
+    dot_width: s.dot_width * f,
+    dot_width_punct: s.dot_width_punct * f,
+    terminals: s.terminals.map(([o, c, sh, ball, key]): Terminal => [o, c, sh, ball * f, key]),
+  };
+}
+
+/** Where two strokes of one contour cross (は's loop over its stem), thinning leaves two
+ * junctions joined by a stroke shorter than half a stem. It is no stroke of the source: it
+ * goes, and the strokes on either side meet across it. */
+function crossings(strokes: Stroke[]): Stroke[] {
+  const out = strokes.filter(
+    (st) => !(!st.closed && st.ends[0] === "junction" && st.ends[1] === "junction" && st.pts.length >= 2 && polyLength(st.pts) < 0.5 * SOURCE_STEM),
+  );
+  return out.length ? out : strokes;
+}
+
 /** Each stroke with drawStroke's (body, sharp parts, end kinds), its joined ends put
  * back on their lines and, where one sticks out of the stroke it meets, tapered into it. */
-function drawnStrokes(strokes0: Stroke[], s: Style, ch: string): [Stroke, Drawn][] {
+function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn][] {
   const ck = CK();
+  const s = thinned(s0, strokes0, ch);
   const cjk = !["other", "latin"].includes(scriptOf(ch));
-  let strokes = strokes0.map((st) => straighten(st, JOIN_REACH, cjk));
+  let strokes = crossings(strokes0).map((st) => straighten(st, JOIN_REACH, cjk));
   if (cjk) strokes = through(strokes); // letters keep the strokes thinning gives
   if (s.foot && scriptOf(ch) === "han") strokes = roofs(strokes);
   let lo = Infinity, hi = -Infinity;
@@ -1832,32 +2011,38 @@ function drawnStrokes(strokes0: Stroke[], s: Style, ch: string): [Stroke, Drawn]
     freeDrawn(drawn[i]);
     drawn[i] = drawStroke(strokes[i], s, mid, script, punct, taper);
   }
-  if (s.beak) {
-    // a beak that hangs into the next stroke (隹's bars, 85 units apart, under Arvo's beak
-    // of 1.3 stems) closes the cell between them: that stroke goes without its beak
-    const plainStyle = { ...s, beak: 0.0 };
-    drawn.forEach((d, i) => {
-      if (d.sharp.isEmpty() || !d.kinds.some(([, kd]) => kd === "beak")) return;
-      const others = union(drawn.filter((_, j) => j !== i).map((x) => x.body));
-      if (others.isEmpty()) {
-        others.delete();
-        return;
+  // a serif or a beak that runs within a fifth of a stem of another stroke (隹's bars under
+  // Arvo's beak, 口's feet under its bottom bar), or reaches past the middle of the ground
+  // beside it (ㅔ's two stems), all but closes that ground: that side of the serif goes,
+  // and the beak goes (see ground)
+  const reach = serifReach(s);
+  for (let i = 0; i < drawn.length; i++) {
+    const d = drawn[i];
+    if (d.sharp.isEmpty() || reach <= 0) continue;
+    const b = d.sharp.computeTightBounds();
+    const r = [b[0] - s.stem, b[1] - s.stem, b[2] + s.stem, b[3] + s.stem];
+    const near: Path[] = [];
+    drawn.forEach((e, j) => {
+      if (j === i) return;
+      for (const p of [e.body, e.sharp]) {
+        if (p.isEmpty()) continue;
+        const q = p.computeTightBounds();
+        if (r[0] < q[2] && q[0] < r[2] && r[1] < q[3] && q[1] < r[3]) near.push(p);
       }
-      const rim = others.copy();
-      rim.stroke({ width: 0.4 * s.stem });
-      const near = op(others, rim, ck.PathOp.Union);
-      rim.delete();
-      others.delete();
-      const hit = op(d.sharp, near, ck.PathOp.Intersect);
-      near.delete();
-      if (!hit.isEmpty()) {
-        const plain = drawStroke(strokes[i], plainStyle, mid, script, punct, tapers.get(i) ?? null);
-        d.sharp.delete();
-        plain.body.delete();
-        drawn[i] = { body: d.body, sharp: plain.sharp, kinds: plain.kinds };
-      }
-      hit.delete();
     });
+    if (!near.length) continue;
+    const others = union(near);
+    const clear = ground(others, s.stem, reach * s.stem);
+    others.delete();
+    const hit = op(d.sharp, clear, ck.PathOp.Intersect);
+    if (!hit.isEmpty()) {
+      const redo = drawStroke(strokes[i], s, mid, script, punct, tapers.get(i) ?? null, clear);
+      d.sharp.delete();
+      redo.body.delete();
+      drawn[i] = { body: d.body, sharp: redo.sharp, kinds: redo.kinds };
+    }
+    hit.delete();
+    clear.delete();
   }
   for (const [i, piece] of cornerPieces(strokes, drawn, s)) {
     const body = op(drawn[i].body, piece, ck.PathOp.Union);
