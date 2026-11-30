@@ -9,9 +9,12 @@ export const NMAX = { wide: 640, narrow: 380 } as const;
 const WAVE_ENDS = [18, 46, 90, 150]; // glyphs in the cloud when each wave of scripts is complete
 const WAVE_V = [0.3, 0.47, 0.62, 0.76]; // where in the cloud's scroll each wave completes
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
-const SPACING = 0.64; // em: the phyllotaxis step, about one glyph and a third apart
+const SPACING = 0.72; // em: the phyllotaxis step, about one glyph and a half apart
 export const BUD = 0.035; // share of the cloud's scroll a glyph takes to bud from its parent
 const ZOOM = 0.36; // the camera pulls back as the cloud's count to this power
+const GAP = 0.06; // em of paper kept between two glyphs' ink at rest
+const FLOOR = 0.4; // em: no glyph is shrunk below this to clear its neighbours
+const SEED_INK = 0.47; // half of 永's ink box, in its em (0.41 to 0.465 across the inputs)
 
 export type Layout = {
   n: number;
@@ -70,8 +73,10 @@ export function layout(cloud: CloudData, lay: "wide" | "narrow", aspect: number)
   const fx = Math.sqrt(aspect); // an ellipse as wide as the screen, at the same density
   const all = waves.flatMap((w) => w.gids);
   const order = waves.map((w) => w.gids.slice());
+  const hw = new Float32Array(n), hh = new Float32Array(n); // half the ink box per em of size
   s[0] = 1;
   phi[0] = 1;
+  hw[0] = hh[0] = SEED_INK;
   for (let i = 1; i < n; i++) {
     const rad = SPACING * Math.sqrt(i + 0.8) * (1 + (r() - 0.5) * 0.1);
     const th = i * GOLDEN + (r() - 0.5) * 0.2;
@@ -97,8 +102,33 @@ export function layout(cloud: CloudData, lay: "wide" | "narrow", aspect: number)
     // it): each glyph is sized by its ink, so every script reads at one size in the cloud
     const g = cloud.glyphs[gid[i]];
     if (g) s[i] = Math.min(0.95, s[i] * Math.min(1.6, Math.max(0.85, 820 / Math.max(g.b[2] - g.b[0], g.b[3] - g.b[1], 1))));
+    hw[i] = g ? (g.b[2] - g.b[0]) / 2000 : SEED_INK;
+    hh[i] = g ? (g.b[3] - g.b[1]) / 2000 : SEED_INK;
     birth[i] = birthOf(anchors, i);
     phi[i] = r();
+    // at rest no glyph touches another: each is shrunk until its ink box clears, on x or
+    // on y, the ink box of every glyph placed before it, by GAP. Portrait screens squeeze
+    // the cloud sideways, so this is what keeps 어 off カ at 390. A glyph that would have
+    // to shrink below FLOOR moves outward along its radius until it fits at FLOOR.
+    // Budding may overlap
+    const fit = () => {
+      let cap = s[i];
+      for (let j = 0; j < i; j++) {
+        const ax = Math.abs(x[j] - x[i]), ay = Math.abs(y[j] - y[i]);
+        if (ax > 2.2 || ay > 2.2) continue;
+        const clear = Math.max((ax - s[j] * hw[j] - GAP) / hw[i], (ay - s[j] * hh[j] - GAP) / hh[i]);
+        if (clear < cap) cap = clear;
+      }
+      return cap;
+    };
+    let cap = fit();
+    for (let step = 0; cap < FLOOR && step < 60; step++) {
+      const len = Math.hypot(x[i], y[i]) || 1;
+      x[i] += (x[i] / len) * 0.04;
+      y[i] += (y[i] / len) * 0.04;
+      cap = fit();
+    }
+    s[i] = Math.max(FLOOR, cap);
     let best = Infinity;
     for (let j = 0; j < i; j++) {
       const d = (x[j] - x[i]) ** 2 + (y[j] - y[i]) ** 2;
