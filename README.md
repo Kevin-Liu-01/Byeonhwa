@@ -44,12 +44,19 @@ The site is at [utsushi.kevinliu.studio](https://utsushi.kevinliu.studio).
    - Straight strokes take the stem, bar and diagonal widths by direction. Curved strokes take o's contrast about its stress.
    - Where strokes meet, they meet cleanly.
      - A median bends over its last stretch, into a junction or toward one corner of the source's slanted cut. Each joined end, and each free end a stroke starts at, is put back on the line the stroke runs along before it. A finish keeps its tail, such as a 捺's flat foot.
-     - A turn sharper than 100 degrees inside one stroke (横撇) gets a miter, so the outer edges meet in a point.
+     - A turn sharper than 100 degrees inside one stroke (横撇) gets a miter, so the outer edges meet in a point. An acute corner (幺's foot) has its point cut square a stroke from the corner, as Noto blunts it.
      - A stroke that leaves another alongside it, within 40 degrees, starts narrow enough to stay inside it and widens over a stroke and a half.
-     - A joined end that stops short of the stroke it meets is run on along its line until it overlaps it.
+     - A joined end that stops short of the stroke it meets, by up to three quarters of a stem, is run on along its line until it overlaps it.
      - Two joined ends that meet (子's 撇 and vertical) make a corner and get the same miter.
      - A ring (ㅇ, ゜) closes without a seam, and strokes are united one boolean operation at a time, so overlaps never cancel out.
      - A segment whose median strays less than 4.5 units from its chord is drawn straight.
+     - Where two strokes of one contour cross (は's loop over its stem), the short stroke thinning leaves between the two junctions goes.
+   - Where a feature of the source is smaller than the new stroke, it would collapse into a ball, a spur or a clot. The port keeps such features the source's size:
+     - A dense glyph (囉, 鬱) thins its strokes, as Noto does. The length of its medians times Noto's stem is the ink it would lay down; past 0.4 of the em, every width, dot and serif is scaled so the ink stays at 0.4, but to no less than 0.65 of the style's, and no stroke below 31 units, the thinnest the phone's finale still shows (a serif input's hairlines stay as they are).
+     - A serif side that runs within a fifth of a stem of another stroke, or past the middle of the gap beside it (ㅔ's stems, 口's feet under its bottom bar), goes, and so does a beak that does the same (隹's bars). A stroke that curls back beside its own foot (ด) counts as another.
+     - A dot ends where the source's does: both its round ends sit inside its median.
+     - The skeleton bends a stroke's upper end, where the brush lands, toward a corner of the source's slanted cut (に's tick). That end runs on along its line instead.
+     - A cut end turns to meet its stroke at 40 degrees at least, so Katagami Sans's level cut does not chop ر's tail a stroke long.
    - A Latin terminal finishes a stroke, so only the end a stroke is written toward takes one. That is the lower end, or the right end when both sit level, or the upper end of a short straight stroke rising to the right (提).
    - Curves are re-integrated with their tangents pushed toward or away from the axes, until a circle would reach the target o's superellipse exponent. Hanzi and Hangul take all of that. Kana take 0.35 of it, so their brush curves stay curves.
    - The face is Noto's own. It is scaled by three parts the target's cap-height ratio to Noto's Latin and one part its x-height ratio, and narrowed or widened by o's side bearings. Noto sets Hangul on a 920-unit advance, and the port keeps that advance through the face's width.
@@ -158,12 +165,19 @@ Each wave buds in the site's red, with the scripts' names red in its caption, an
   - Each stroke of 永 comes from the Latin letter the pipeline says it borrows from, and runs the same way. Other links pair strokes by position, direction and length.
   - A move carries each median's shape and place from one stroke to the next, and each outline point keeps to its median's frame, so every frame draws each stroke as one continuous line (`site/components/morph.ts`). A move starts on the outline it leaves and ends on the outline it lands on. While a stage holds, the glyph's own drawn outline shows.
   - `port/check_morph.mjs` runs the page's own motion over every move, and the build fails on a stroke that thins to a neck on its way, a stroke thinner than the Latin's thinnest stroke, or a landing that is not the glyph itself.
-  - The cloud's glyphs are outlines only, on whole units, thinned to a unit. Every one passes the same checks as the finale: the other scripts only where they hold and where each glyph keeps its source's counters, Greek and Cyrillic only for an input without them and only where each letter passes. `site/components/cloud.ts` lays them out and buds each from its nearest elder; small glyphs are drawn from sprite atlases.
-- A script outside the CJK set counts as ported only where Utsushi keeps every counter of the source glyphs, in all four inputs. Counters are counted from a raster.
+  - The cloud's glyphs are outlines only, on whole units, thinned to a unit. Every one passes the same gate as the finale, and one that fails is left out and counted: the other scripts come only where their finale row holds, Greek and Cyrillic only for an input without them. `site/components/cloud.ts` lays them out and buds each from its nearest elder; small glyphs are drawn from sprite atlases.
+- A finale row shows Utsushi's port in an input only where every glyph of it passes the legibility gate, `port/legible.py`; otherwise it shows its Noto source, marked as source. The gate compares each port with its source at the size the finale sets them on a 390-wide phone (55.4 CSS px to the em, measured from the page), on a raster in device pixels at 3×:
+  - every counter of the source stays open, with at least 2 CSS px² and a fifth of the source's area, and the port closes none the source leaves open;
+  - no ink falls outside the source grown by half the port's stroke;
+  - no stretch of a source median goes undrawn (a stroke may end up to 1.5 strokes short at a free end, as a dot does);
+  - across every gap between source strokes, the port leaves a run of background 1.2 CSS px wide;
+  - no ink is thicker than a stroke or a dot of the input where the source is no thicker than a stroke (a ball), and none much thinner than a stroke stands outside the source where the source is not thin (a spur).
+
+  Ink outside, balls and spurs are read without the input's serifs and beaks. `python port/legible.py --ocr` runs the gate over the finale rows of every input in about a minute, draws them into `proofs/legible/`, and reads each word with macOS Vision (`port/ocr.swift`), from the source and from each port, at the same size. Vision reads Chinese, Japanese, Korean, Arabic, Thai and Cyrillic; it does not read Hebrew, Devanagari or Greek.
   - Hebrew, Arabic, Thai and Devanagari pass. Utsushi draws them from their Noto sources' medians in the input's measures, at the source's own scale and advances, and keeps every counter of the source outline.
-  - Arabic letters join at the source's edges. Devanagari keeps its headline as one bar, and its knots.
+  - Arabic letters join at the source's edges. Devanagari keeps its headline as one bar. A knot (न, म, स) is the source's own, read as the disks that fit inside its ink and drawn again at the port's weight. A half form's arm runs into the next letter (स्त), and a mark above the headline (े) comes down onto it flush, with no serif or terminal between.
   - Greek and Cyrillic come with the Latin input. An input without them takes the letters they share with Latin from its own Latin, and Utsushi draws the rest from Noto Sans's strokes in its measures. Arvo is that input.
-  - A drawn letter is used only where it keeps the source's counters, crosses as many strokes as the source at a quarter, half and three quarters of its height, and keeps its ink within 0.7 stems of the source's outline. Strokes and extent are read without the input's serifs and beaks. A letter that fails is reported, and its row shows as missing.
+  - A drawn letter is used only where it keeps the source's counters, crosses as many strokes as the source at a quarter, half and three quarters of its height, keeps its ink within 0.7 stems of the source's outline, and passes the gate. Strokes and extent are read without the input's serifs and beaks. A letter that fails is reported, and its row shows Noto Sans.
 - `port/site_data.py` writes the rest of the page's data and cuts the web fonts.
 - `port/logo.py` draws the logo: 写, read utsushi, drawn by Utsushi from Katagami Sans SemiBold and cut out of a square of the site's red, then the name. It writes `site/data/logo.json`, which the header draws.
 - `port/cards.py` draws the share cards from Utsushi's own glyphs: `og.png` for the home page and `og-convert.png` for /convert, each 1200 by 630.
@@ -224,6 +238,7 @@ Few-shot ML generators (FontDiffuser and the cross-lingual font papers) were che
 - **Kana squareness** takes 0.35 of the Latin's curve warp. 0.35 is chosen by eye, not measured.
 - **Japanese forms** cover the 422 characters of the set whose Japanese form differs. Kanji outside the 1,000 hanzi are not in the fonts.
 - **Corners with a free end.** Where a joined end meets the free start of another stroke (了's top right), the corner keeps a small nub, since the free end's own cut does not follow a miter.
+- **Vision's read of a dense glyph is fickle.** Vision reads Noto's 囉 as 囉 at every size, but a port of it as 囉, 囃, 囖 or 𡃈 by turns as its size moves a few pixels. The gate reads each word once, at the phone size the page shows.
 - **Seams the joins miss.** Two contours are joined only when their ends meet end to end. A stroke the source splits at a T stays split.
 
 ## License

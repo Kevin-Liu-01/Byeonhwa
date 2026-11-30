@@ -67,7 +67,7 @@ Python original in `port/`, and parity with it is the measure of done.
 
 `site/lib/utsushi/test/` holds Node harnesses (run from `site/` with `pnpm tsx lib/utsushi/test/<name>.ts`):
 
-- **render:** draws the test set from each `style-<label>.json` and compares it to `ref-<label>.json`, rasterised at 256 px, by intersection over union. The target is a mean of 0.98 or more per input, with no glyph under 0.9.
+- **render:** draws the test set and the finale's CJK (你好哈囉こんにちは안녕하세요) from each `style-<label>.json` and compares it to `ref-<label>.json`, rasterised at 256 px, by intersection over union. Python draws the references from the medians as `medians.bin` stores them, in sixteenths of a unit, so a rule's threshold reads the same points in both. 囉 is outside the porter's set, so its reference carries its strokes. The target is a mean of 0.98 or more per input, with no glyph under 0.9.
 - **measure:** compares each numeric field with `measure-<label>.json`.
 - **ttf:** writes a font. Then:
   - fontTools reads it back;
