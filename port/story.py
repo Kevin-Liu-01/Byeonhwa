@@ -41,7 +41,7 @@ import uharfbuzz as hb  # noqa: E402
 from build_font import contours  # noqa: E402
 from glyphs import Font  # noqa: E402
 from inputs import INPUTS  # noqa: E402
-from legible import VISION, check, finale_glyphs, medians_in_face, plain_style, same, source_in_face, vision, word_parts  # noqa: E402
+from legible import VISION, bare_style, check, finale_glyphs, medians_in_face, plain_style, same, source_in_face, vision, word_parts  # noqa: E402
 from measure import cjk_widths, measure  # noqa: E402
 from pieces import drawn_pieces, latin_pieces  # noqa: E402
 from render import CENTER, draw_glyph, face_advance, glyph_parts, script_of, style_from  # noqa: E402
@@ -316,7 +316,8 @@ def legible(M: Medians, s, src: str, g: str, ch: str | None, rep: str, label: st
     sp, adv = reg.skpath(g), reg.advance(g)
     drawn = draw_glyph(meds, s, rep, adv, sp if other else None)
     plain = draw_glyph(meds, plain_style(s), rep, adv, sp if other else None)
-    v = check(drawn, plain, source_in_face(sp, s, rep, adv), s, medians_in_face(meds, s, rep, adv))
+    v = check(drawn, plain, source_in_face(sp, s, rep, adv), s, medians_in_face(meds, s, rep, adv),
+              bare=lambda: draw_glyph(meds, bare_style(s), rep, adv, sp if other else None))
     return v.faults()
 
 
@@ -365,7 +366,8 @@ def letter_faults(meds, s, ch: str, advance: float, src: skia.Path, height: floa
     over = past(plain, src)
     if over > 0.7 * s.stem:
         bad.append(f"ink {over / s.stem:.2f} stems past the source")
-    bad += check(draw_glyph(meds, s, ch, advance, src), plain, src, s, medians_in_face(meds, s, ch, advance)).faults()
+    bad += check(draw_glyph(meds, s, ch, advance, src), plain, src, s, medians_in_face(meds, s, ch, advance),
+                 bare=lambda: draw_glyph(meds, bare_style(s), ch, advance, src)).faults()
     return bad
 
 

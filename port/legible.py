@@ -18,7 +18,9 @@ source on a raster at the finale's size on a 390-wide phone, in device pixels at
   - balls: no ink is thicker than any stroke or dot the input draws where the source is no
     thicker than a stroke;
   - spurs: no ink much thinner than the port's stroke stands a quarter stroke or more
-    outside the source, where the source is not thin itself.
+    outside the source, where the source is not thin itself;
+  - curled starts: a stroke whose start curls in the source (こ's lower stroke) carries no
+    serif or beak there.
 
 Ink outside, balls and spurs are read on the port drawn without the input's serifs and
 beaks, which the input adds on purpose. The second check reads each finale word with macOS
@@ -44,7 +46,7 @@ sys.path.insert(0, __file__.rsplit("/", 1)[0])  # -I drops the script folder; it
 import numpy as np  # noqa: E402
 import skia  # noqa: E402
 
-from render import CENTER, _source_polys, dist_to, face_advance, script_of  # noqa: E402
+from render import CENTER, JOIN_REACH, SOURCE_STEM, _source_polys, _straighten, _turn, _unit, dist_to, face_advance, script_of  # noqa: E402
 
 # a finale row's em on a 390-wide phone, in CSS px: the row's svg is 72 px high for its
 # 1300-unit view box (site/app/site.css, .row-word), measured from the page with Playwright
@@ -54,7 +56,8 @@ MIN_COUNTER = 2.0  # CSS px²: the smallest counter the eye finds at that size
 COUNTER_SHARE = 0.2  # of the source counter's area
 NEAR_SHUT = 1.0  # CSS px: a source gap narrower than this reads as shut, so a port that shuts it adds no counter
 OUTSIDE = 1.0  # CSS px²: ink outside the grown source over this fails
-BLOB = 1.0  # CSS px²: a ball or a spur over this fails
+BLOB = 1.0  # CSS px²: a ball over this fails
+SPUR = 1.5  # CSS px²: a spur over this fails; a cut end's sharp corner stays under it
 THICK = 0.62  # a ball is ink where a disk of this many strokes across fits (a T junction fits 0.625)
 SOURCE_THICK = 0.55  # the source is thick where a disk this many of its strokes across fits: a join, a fillet, a knot
 THIN = 0.3  # a spur is ink where no disk of this many strokes across fits
@@ -63,6 +66,8 @@ COVER = 0.25  # a source median point is drawn when port ink lies within this ma
 CLOSED = 1.0  # CSS px: a source gap closed along more than this fails
 GAP = 0.75  # source strokes: a longer stretch of median left undrawn fails
 SHORT = 1.5  # source strokes a stroke may be drawn shorter at a free end (a dot keeps a dot's length)
+ENTRY = 20.0  # degrees: a stroke start whose median turns this much curls, and takes no serif
+SPECK = 0.5  # CSS px²: serif ink at a curled start under this is anti-aliasing, not a serif
 
 
 # ---- rasters ------------------------------------------------------------------------------
@@ -152,13 +157,14 @@ class Verdict:
     outside: float = 0.0  # CSS px², the largest blob
     missing: float = 0.0  # source strokes: the longest stretch of a source median left undrawn
     closed: float = 0.0  # CSS px: the longest stretch of a source gap the port closes
+    curled: int = 0  # starts that curl in the source and carry a serif or beak in the port
     balls: float = 0.0
     spurs: float = 0.0
 
     @property
     def ok(self) -> bool:
         return (not self.lost and not self.extra and self.outside < OUTSIDE and self.missing < GAP
-                and self.balls < BLOB and self.spurs < BLOB and self.closed < CLOSED)
+                and self.balls < BLOB and self.spurs < SPUR and self.closed < CLOSED and not self.curled)
 
     def faults(self) -> list[str]:
         out = []
@@ -170,11 +176,13 @@ class Verdict:
             out.append(f"ink outside {self.outside:.1f}px²")
         if self.missing >= GAP:
             out.append(f"{self.missing:.1f} strokes undrawn")
+        if self.curled:
+            out.append(f"serif on {self.curled} curled start{'s' if self.curled > 1 else ''}")
         if self.closed >= CLOSED:
             out.append(f"gap closed {self.closed:.1f}px")
         if self.balls >= BLOB:
             out.append(f"ball {self.balls:.1f}px²")
-        if self.spurs >= BLOB:
+        if self.spurs >= SPUR:
             out.append(f"spur {self.spurs:.1f}px²")
         return out
 
@@ -220,11 +228,41 @@ def missing(medians, near: np.ndarray, f: Frame, ws: float) -> float:
     return max(worst, 0.0)
 
 
+def curled_starts(medians) -> list[tuple[np.ndarray, int]]:
+    """The upper ends of medians, where a stroke starts, that turn ENTRY degrees or more
+    within their first stretch (under 0.6 of Noto's stem), each with its median's index:
+    こ's lower stroke curls up at its start. Such a start takes no entry serif or beak."""
+    out = []
+    for i, (pts, ends) in enumerate(medians):
+        if ends[0] == "closed" or len(pts) < 3:
+            continue
+        k = 0 if pts[0][1] >= pts[-1][1] else 1
+        if ends[k] != "free":
+            continue
+        e, p1, p2 = (pts[0], pts[1], pts[2]) if k == 0 else (pts[-1], pts[-2], pts[-3])
+        if math.dist(e, p1) < 0.6 * SOURCE_STEM and abs(_turn(_unit(p1 - p2), _unit(e - p1))) >= ENTRY:
+            out.append((np.asarray(e, float), i))
+    return out
+
+
+def trace(pts, f: Frame) -> np.ndarray:
+    """A median's pixels: its line sampled every half pixel."""
+    out = np.zeros((f.h, f.w), bool)
+    for a, b in zip(pts[:-1], pts[1:]):
+        n = max(2, int(math.dist(a, b) * f.k * 2) + 1)
+        for x, y in np.linspace(a, b, n):
+            px, py = int((x - f.left) * f.k), int((f.top - y) * f.k)
+            if 0 <= py < f.h and 0 <= px < f.w:
+                out[py, px] = True
+    return out
+
+
 def check(port: skia.Path, plain: skia.Path, source: skia.Path, s, medians=None,
-          em_px: float = PHONE_EM * DPR, debug: Path | None = None) -> Verdict:
+          em_px: float = PHONE_EM * DPR, debug: Path | None = None, bare=None) -> Verdict:
     """The gate for one glyph. `port` is the glyph as drawn in style `s`, `plain` the same
     without the input's serifs and beaks, `source` the source's outline and `medians` its
-    medians as (points, ends), both in the port's frame."""
+    medians as (points, ends), both in the port's frame. `bare`, called only where a start
+    curls, draws the port in bare_style."""
     f = frame([port, plain, source], em_px)
     css = (DPR * em_px / (PHONE_EM * DPR)) ** 2  # device pixels per CSS px², at this size
     P, Q, S = f.draw(port), f.draw(plain), f.draw(source)
@@ -284,6 +322,19 @@ def check(port: skia.Path, plain: skia.Path, source: skia.Path, s, medians=None,
     v.closed = _largest(_grow(shut, 2)) / DPR / 2.0 if shut.any() else 0.0
     if medians:
         v.missing = missing(medians, near_p, f, ws) / f.k / max(ws / f.k, 1e-6)
+        # a serif's reach or a beak (ink the port has and its bare drawing lacks) at a
+        # curled start. Serif ink belongs to the median it lies nearest: a neighbour's serif
+        # (母's stem head beside its dot's start) is not on the curled start
+        curls = curled_starts(medians)
+        serif = P & ~f.draw(bare()) if curls and bare is not None else np.zeros_like(P)
+        if serif.any():
+            own = np.argmin(np.stack([dist_to(trace(pts, f)) for pts, _ in medians]), axis=0)
+            yy, xx = np.mgrid[0:f.h, 0:f.w]
+            for e, i in curls:
+                px, py = (e[0] - f.left) * f.k, (f.top - e[1]) * f.k
+                near_e = serif & (own == i) & (np.hypot(xx - px, yy - py) <= 1.25 * wp)
+                if near_e.sum() / css >= SPECK:
+                    v.curled += 1
     thick_p = opening(Q, THICK * wm)
     thick_s = opening(S, SOURCE_THICK * ws)
     v.balls = _largest(thick_p & (dist_to(thick_s) > wp / 2)) / css if thick_p.any() else 0.0
@@ -411,11 +462,14 @@ def source_in_face(path: skia.Path, s, ch: str, advance: float) -> skia.Path:
 
 
 def medians_in_face(meds, s, ch: str, advance: float) -> list:
-    """Source medians moved as source_in_face moves the outline, as (points, ends)."""
+    """Source medians moved as source_in_face moves the outline, as (points, ends), with
+    the bends thinning adds at joins and straight starts put back on their lines as the
+    port puts them (render._straighten), so a turn left at a start is the stroke's own."""
     cx, cy = CENTER
     out = []
+    cjk = script_of(ch) not in ("other", "latin")
     for st in meds:
-        p = np.asarray(st.pts, float)
+        p = np.asarray(_straighten(st, JOIN_REACH, long_joins=cjk).pts, float)
         if script_of(ch) not in ("other", "latin"):
             dx = (1000 - advance) / 2 if abs(advance - 1000) >= 1 else 0.0
             sh = (face_advance(advance, s) - 1000) / 2 if dx else 0.0
@@ -429,6 +483,14 @@ def medians_in_face(meds, s, ch: str, advance: float) -> list:
 def plain_style(s):
     """The style without the input's serifs and beaks."""
     return replace(s, head=None, foot=None, beak=0.0)
+
+
+def bare_style(s):
+    """The style whose serifs reach nowhere and which draws no beak: the port drawn in it
+    differs from the port only by its serifs' reach and its beaks, since a serif input still
+    splits its roofs (宀) and blocks its legs."""
+    bare = lambda spec: dict(spec, reach_left=0.0, reach_right=0.0) if spec else spec
+    return replace(s, head=bare(s.head), foot=bare(s.foot), beak=0.0)
 
 
 # ---- Vision ------------------------------------------------------------------------------
@@ -493,6 +555,7 @@ class Drawn:
     yo: float
     s: object = None
     medians: list | None = None
+    bare: object = None  # draws the port in bare_style, for check
 
 
 def finale_glyphs(M, s, src: str, text: str, latin=None, m=None) -> list[Drawn]:
@@ -524,7 +587,8 @@ def finale_glyphs(M, s, src: str, text: str, latin=None, m=None) -> list[Drawn]:
             sp.transform(skia.Matrix.Scale(sx, sy))
             adv = ns.advance(g) * sx
             out.append(Drawn(ch, draw_glyph(meds, ls, ch, adv, sp), draw_glyph(meds, plain_style(ls), ch, adv, sp), sp, adv,
-                             0.0, 0.0, ls, medians_in_face(meds, ls, ch, adv)))
+                             0.0, 0.0, ls, medians_in_face(meds, ls, ch, adv),
+                             lambda meds=meds, ch=ch, adv=adv, sp=sp: draw_glyph(meds, bare_style(ls), ch, adv, sp)))
         return out
     reg = M.regular(src)
     lang = {"jp": "ja", "tc": "zh-Hant"}.get(src)
@@ -540,7 +604,8 @@ def finale_glyphs(M, s, src: str, text: str, latin=None, m=None) -> list[Drawn]:
         drawn = draw_glyph(meds, s, rep, a, sp if other else None)
         plain = draw_glyph(meds, plain_style(s), rep, a, sp if other else None)
         out.append(Drawn(g, drawn, plain, source_in_face(sp, s, rep, a), a if other else face_advance(a, s), xo, yo, s,
-                         medians_in_face(meds, s, rep, a)))
+                         medians_in_face(meds, s, rep, a),
+                         lambda meds=meds, rep=rep, a=a, sp=sp, other=other: draw_glyph(meds, bare_style(s), rep, a, sp if other else None)))
     return out
 
 
@@ -592,7 +657,8 @@ def main():
             for d in gl:
                 if d.drawn is None or d.plain is None:
                     continue
-                v = check(d.drawn, d.plain, d.source, d.s, d.medians, debug=out / f"gate-{label}-{src}-{d.g}.png" if args.debug else None)
+                v = check(d.drawn, d.plain, d.source, d.s, d.medians, debug=out / f"gate-{label}-{src}-{d.g}.png" if args.debug else None,
+                          bare=d.bare)
                 vs.append(v)
                 if not v.ok:
                     faults.append(f"{d.g}: " + ", ".join(v.faults()))
@@ -619,7 +685,8 @@ def summary(vs: list[Verdict]) -> dict:
     worst = lambda f: round(max([f(v) for v in vs] or [0.0]), 1)
     return {"counters": f"{kept}/{want}", "leaks": sum(v.leaks for v in vs), "extra": sum(v.extra for v in vs),
             "outside": worst(lambda v: v.outside), "balls": worst(lambda v: v.balls), "spurs": worst(lambda v: v.spurs),
-            "closed": worst(lambda v: v.closed), "undrawn": worst(lambda v: v.missing)}
+            "closed": worst(lambda v: v.closed), "undrawn": worst(lambda v: v.missing),
+            "curled": sum(v.curled for v in vs)}
 
 
 def sheet(words, rows, labels, path: Path, em: float = 110.0):
