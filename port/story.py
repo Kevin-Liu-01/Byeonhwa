@@ -59,7 +59,7 @@ SOURCE_NAMES = {"sc": "Noto Sans CJK SC", "jp": "Noto Sans CJK JP", "tc": "Noto 
                 "de": "Noto Sans Devanagari", "ns": "Noto Sans"}
 # Greek and Cyrillic letters drawn like Latin ones: an input without them takes these from its own Latin
 SHARED = dict(zip("АВЕКМНОРСТХаеорсухΑΒΕΖΗΙΚΜΝΟΡΤΥΧο", "ABEKMHOPCTXaeopcyxABEZHIKMNOPTYXo"))
-LATIN_LINE = "Hello, jovial scripts"
+LATIN_LINE = "Hello, Latin typeface"
 OUT = ROOT / "site/public/story"
 WIDE, NARROW = (1600, 900), (900, 1600)
 
@@ -497,6 +497,21 @@ def identity(G: Glyphs, inst):
 
 
 PRIORITY = "jticaesrEovlH"  # a 永 stroke takes the letter it borrows its most telling part from
+STAND_IN = {"v": "y", "j": "y"}  # a line with no v or j borrows from y: its arm, its descender
+
+
+def stand_in_stroke(pts: list, letter: str) -> int:
+    """The stroke of y that stands in for a letter: for j's tail, the stroke that reaches
+    lowest (y down); for v's diagonal, the longest of the others that leans between 20 and
+    70 degrees, or the longest of the others."""
+    low = int(np.argmax([q[:, 1].max() for q in pts]))
+    if letter == "j":
+        return low
+    length = [float(np.hypot(*np.diff(q, axis=0).T).sum()) for q in pts]
+    lean = lambda q: abs(math.degrees(math.atan2(q[-1, 1] - q[0, 1], q[-1, 0] - q[0, 0]))) % 180
+    others = [i for i in range(len(pts)) if i != low] or [low]
+    slanted = [i for i in others if 20 <= min(lean(pts[i]), 180 - lean(pts[i])) <= 70]
+    return max(slanted or others, key=lambda i: length[i])
 
 
 def borrow_links(G: Glyphs, latin_inst, latin_word_glyphs, yong_inst, yong_borrow, off):
@@ -508,8 +523,24 @@ def borrow_links(G: Glyphs, latin_inst, latin_word_glyphs, yong_inst, yong_borro
     B = world(G, yong_inst)
     used, links = set(), []
     for b, (bi, bk, pb, lb, _) in enumerate(B):
-        want = next((ch for ch in PRIORITY if ch in yong_borrow[bk] and ch in letters), None)
-        cands = [a for a, (ai, *_) in enumerate(A) if want and ai in letters[want] and a not in used]
+        # the first letter in PRIORITY that this stroke borrows from and that still has a free
+        # stroke in the line: its own, or the stand-in's one stroke that shows the wanted part
+        want, cands = None, []
+        for ch in PRIORITY:
+            if ch not in yong_borrow[bk]:
+                continue
+            if ch in letters:
+                cands = [a for a, (ai, *_) in enumerate(A) if ai in letters[ch] and a not in used]
+            elif STAND_IN.get(ch) in letters:
+                for ai in letters[STAND_IN[ch]]:
+                    strokes = [a for a, (aj, *_) in enumerate(A) if aj == ai]
+                    pick = strokes[stand_in_stroke([A[a][2] for a in strokes], ch)]
+                    cands = [pick] if pick not in used else []
+                    if cands:
+                        break
+            if cands:
+                want = ch
+                break
         if not cands:
             cands = [a for a in range(len(A)) if a not in used]
         db = pb[-1] - pb[0]
@@ -782,17 +813,20 @@ def yong_labels(s, M: Medians, inst):
     return out
 
 
-NAMED = {"H": "bar", "l": "stem", "o": "bowl", "v": "diagonal", "c": "terminal", "j": "tail", "i": "dot"}
+# the seven kinds of stroke Utsushi measures, each with the letters that show it, best first
+KINDS = {"bar": "H", "stem": "l", "bowl": "o", "diagonal": "vy", "terminal": "c", "tail": "jy", "dot": "i"}
 
 
 def part_labels(G: Glyphs, inst, chars, off):
-    """Names for the strokes Utsushi measures, beside the first letter of each kind."""
-    out, seen = [], set()
-    for ii, (gid, x, y, k) in enumerate(inst):
-        ch = chars[ii] if ii < len(chars) else ""
-        if ch not in NAMED or ch in seen or not G.table[gid]["s"]:
+    """Names for the strokes Utsushi measures, each beside the first letter in the line that
+    shows it, alternately above and below the line."""
+    found = []
+    for order, (kind, letters) in enumerate(KINDS.items()):
+        hits = [(ii, c) for c in letters for ii in range(len(inst)) if ii < len(chars) and chars[ii] == c and G.table[inst[ii][0]]["s"]]
+        if not hits:
             continue
-        seen.add(ch)
+        ii, ch = min(hits, key=lambda h: (letters.index(h[1]), h[0]))
+        gid, x, y, k = inst[ii]
         recs = G.table[gid]["s"]
         pts = [med(r) for r in recs]
         length = [np.hypot(*np.diff(q, axis=0).T).sum() for q in pts]
@@ -800,12 +834,18 @@ def part_labels(G: Glyphs, inst, chars, off):
             pick = int(np.argmin(length))  # the dot
         elif ch == "H":
             pick = int(np.argmax([abs(q[-1, 0] - q[0, 0]) - abs(q[-1, 1] - q[0, 1]) for q in pts]))  # the bar
+        elif ch == "y":
+            pick = stand_in_stroke(pts, "j" if kind == "tail" else "v")
         else:
             pick = int(np.argmax(length))
-        p = med(recs[pick]) * k + (x, y) + (off[ii][pick] if off and off[ii] else 0)
+        found.append((ii, order, kind, pick))
+    out = []
+    for ii, _, kind, pick in sorted(found):
+        gid, x, y, k = inst[ii]
+        p = med(G.table[gid]["s"][pick]) * k + (x, y) + (off[ii][pick] if off and off[ii] else 0)
         top = len(out) % 2 == 0
         c = p.mean(0)
-        out.append([NAMED[ch], round(float(c[0]), 1), round(float(p[:, 1].min() - 75 if top else p[:, 1].max() + 90), 1)])
+        out.append([kind, round(float(c[0]), 1), round(float(p[:, 1].min() - 75 if top else p[:, 1].max() + 90), 1)])
     return out
 
 
