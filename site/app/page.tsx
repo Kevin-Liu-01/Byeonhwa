@@ -1,8 +1,8 @@
-import type { Metadata } from "next";
 import data from "@/data/port.json";
 import first from "@/data/story-first.json";
 import Story from "@/components/Story";
 import JsonLd, { WEBSITE } from "@/components/JsonLd";
+import { pageMeta } from "@/lib/meta";
 
 type Inst = [string, number, number, number];
 const firstPaint = first as unknown as {
@@ -12,7 +12,13 @@ const firstPaint = first as unknown as {
   narrow: { inst: Inst[]; glyphs: Record<string, string> };
 };
 
-export const metadata: Metadata = { alternates: { canonical: "/" } };
+export const metadata = pageMeta({
+  path: "/",
+  title: data.name,
+  description: data.description,
+  card: "/og.png",
+  alt: "Ag and the 永 Utsushi draws from it, in Katagami Sans, Katagami Serif, Arvo and EB Garamond.",
+});
 
 export default function Page() {
   return (

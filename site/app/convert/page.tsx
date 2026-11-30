@@ -1,13 +1,15 @@
-import type { Metadata } from "next";
 import data from "@/data/port.json";
 import Converter from "@/components/Converter";
 import JsonLd, { CONVERTER } from "@/components/JsonLd";
+import { pageMeta } from "@/lib/meta";
 
-export const metadata: Metadata = {
+export const metadata = pageMeta({
+  path: "/convert",
   title: `Port a font · ${data.name}`,
-  description: "Drop a Latin font and Utsushi draws Chinese, Japanese and Korean with its strokes, on your device.",
-  alternates: { canonical: "/convert" },
-};
+  description: "Drop a Latin font and Utsushi draws Chinese, Japanese and Korean with its strokes on your device, then writes a font you can download.",
+  card: "/og-convert.png",
+  alt: "The words Port a font over 永 and ten more glyphs that Utsushi drew from Arvo.",
+});
 
 export default function Page() {
   return (
