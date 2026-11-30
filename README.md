@@ -148,7 +148,7 @@ The set was sized by build time. Medians for the whole set take about 4 minutes 
 
 ## Site
 
-`site/` is the one-page Next.js site at utsushi.kevinliu.studio. As the page scrolls, a Latin line comes apart into the strokes Utsushi measures, and those strokes become 永. Then 永 multiplies into a cloud of Utsushi's own glyphs that keeps growing, one wave of scripts after another: hanzi, kana, Hangul, then Traditional Chinese and every other script that ports. The cloud dissolves as the finale rises over it. The page ends on "hello" in every script, with the four inputs to switch between.
+`site/` is the Next.js site at utsushi.kevinliu.studio. As the page scrolls, a Latin line comes apart into the strokes Utsushi measures, and those strokes become 永. Then 永 multiplies into a cloud of Utsushi's own glyphs that keeps growing, one wave of scripts after another: hanzi, kana, Hangul, then Traditional Chinese and every other script that ports. The cloud dissolves as the finale rises over it. The page ends on "hello" in every script, with the four inputs to switch between.
 
 - `port/story.py` writes the story's data into `site/public/story/`, one file per input.
   - Every glyph on a stage is held as Utsushi strokes: 16 points along each median, with the drawn stroke's width at each point.
@@ -162,9 +162,26 @@ The set was sized by build time. Medians for the whole set take about 4 minutes 
   - Greek and Cyrillic come with the Latin input. An input without them takes the letters they share with Latin from its own Latin, and Utsushi draws the rest from Noto Sans's strokes in its measures. Arvo is that input.
   - A drawn letter is used only where it keeps the source's counters, crosses as many strokes as the source at a quarter, half and three quarters of its height, and keeps its ink within 0.7 stems of the source's outline. Strokes and extent are read without the input's serifs and beaks. A letter that fails is reported, and its row shows as missing.
 - `port/site_data.py` writes the rest of the page's data and cuts the web fonts.
+- `port/cards.py` draws the share cards from Utsushi's own glyphs: `og.png` for the home page and `og-convert.png` for /convert, each 1200 by 630.
+- `port/icons.py` draws every icon from the logo's mark: the SVG and ICO favicons, the apple-touch icon, and the web manifest's icons, a maskable one included.
+- `port/llms.py` writes `llms.txt`, `llms-full.txt` with every word the site shows, and the steps the home page gives for porting a font.
+- `/convert` ports a dropped font in the browser. `site/lib/utsushi/PORTING.md` describes it.
+- Next.js writes `robots.txt`, `sitemap.xml` and `manifest.webmanifest` from `site/app/`. Each page has its own canonical link, card and JSON-LD.
 
 ```bash
 .venv/bin/python -I -B port/story.py
+```
+
+```bash
+.venv/bin/python -I -B port/cards.py
+```
+
+```bash
+.venv/bin/python -I -B port/icons.py
+```
+
+```bash
+.venv/bin/python -I -B port/llms.py
 ```
 
 ```bash
