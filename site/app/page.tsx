@@ -5,6 +5,7 @@ import howto from "@/data/howto.json";
 import first from "@/data/story-first.json";
 import Story, { type StoryText } from "@/components/Story";
 import JsonLd, { WEBSITE } from "@/components/JsonLd";
+import { Logo } from "@/components/Logo";
 import { pageMeta } from "@/lib/meta";
 
 type Inst = [string, number, number, number];
@@ -36,7 +37,9 @@ export default function Page() {
     <main>
       <JsonLd value={WEBSITE} />
       <header className="bar">
-        <h1 className="name">{data.name}</h1>
+        <h1 className="name">
+          <Logo />
+        </h1>
         <a href={data.repo}>GitHub</a>
       </header>
 

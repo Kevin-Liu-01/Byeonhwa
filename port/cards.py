@@ -4,8 +4,9 @@
 
 og.png is the home page's card: for each input, its Latin Ag over the 永 that Utsushi
 draws from it. og-convert.png is /convert's card: the converter's preview of a font
-dropped on it, Arvo's 永 and ten glyphs. Each card's top left holds the logo, which
-`lockup` draws.
+dropped on it, Arvo's 永 and ten glyphs. Each card's top left holds the logo
+(port/logo.py). Nothing stands in the card's bottom left, where X lays the site's
+domain over the picture.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import skia  # noqa: E402
 
 from glyphs import Font  # noqa: E402
 from inputs import INPUTS, KATAGAMI  # noqa: E402
+from logo import lockup as logo  # noqa: E402
 from measure import cjk_widths, measure  # noqa: E402
 from render import draw_glyph, style_from  # noqa: E402
 from site_data import NAMES  # noqa: E402
@@ -25,10 +27,11 @@ from story import Medians, shaped  # noqa: E402
 from testset import ROOT, SOURCE  # noqa: E402
 
 W, H, M = 1200, 630, 72
-INK, INK2 = skia.Color(0x11, 0x12, 0x14), skia.Color(0x5D, 0x61, 0x65)
+INK, INK2, CUT = skia.Color(0x11, 0x12, 0x14), skia.Color(0x5D, 0x61, 0x65), skia.Color(0xD9, 0x2D, 0x20)
 PAPER, PANEL = skia.Color(0xF1, 0xF2, 0xEF), skia.Color(0xE8, 0xE9, 0xE5)
 SANS = KATAGAMI / "sans/KatagamiSans[wght].ttf"
 GAP = 4  # the site's gap between solid blocks
+FOOT = 522  # the blocks end here, above X's domain label in the bottom left
 JP = set("あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをんアカナン")
 
 
@@ -61,9 +64,16 @@ def glyph(c, path: skia.Path, cx: float, cy: float, em: float, color=INK):
 
 
 def lockup(c, x: float, top: float, em: float):
-    """The logo at the top left of a card: the word set at `em`, its ascender line at `top`.
-    The mark Kevin picks goes here, beside the word."""
-    word(c, SANS, "Utsushi", x, top + 0.9 * em, em, INK, 600)
+    """The logo at the top left of a card: the seal and the word, the word set at `em`
+    with its ascender line at `top`."""
+    s, w, (_, y0, _, _) = logo()
+    k = em / 1000
+    c.save()
+    c.translate(x, top - y0 * k)
+    c.scale(k, -k)
+    c.drawPath(s, paint(CUT))
+    c.drawPath(w, paint(INK))
+    c.restore()
 
 
 def drawn(M_: Medians, s, ch: str) -> skia.Path:
@@ -81,13 +91,13 @@ def home(M_: Medians, styles: dict) -> skia.Surface:
     """Four solid blocks, one per input: its Ag, then the 永 Utsushi draws from it, then its name."""
     surf = card()
     c = surf.getCanvas()
-    top, bottom = 150, H - M + 8
+    top, bottom = 150, FOOT
     pw = (W - 2 * M - 3 * GAP) / 4
     for i, (label, path, _) in enumerate(INPUTS):
         x = M + i * (pw + GAP)
         c.drawRect(skia.Rect.MakeXYWH(x, top, pw, bottom - top), paint(PANEL))
         word(c, path, "Ag", x + 26, top + 112, 120, INK)
-        glyph(c, drawn(M_, styles[label], "永"), x + pw / 2, top + 268, 200)
+        glyph(c, drawn(M_, styles[label], "永"), x + pw / 2, top + 234, 180)
         word(c, SANS, NAMES[label][1], x + 26, bottom - 24, 19, INK2, 500)
     return surf
 
@@ -97,8 +107,8 @@ def convert(M_: Medians, styles: dict) -> skia.Surface:
     surf = card()
     c = surf.getCanvas()
     s = styles["Slab"]
-    word(c, SANS, "Port a font", M, 228, 64, INK, 600)
-    top, bottom = 268, H - M + 8
+    word(c, SANS, "Port a font", M, 210, 64, INK, 600)
+    top, bottom = 240, FOOT
     big = bottom - top
     c.drawRect(skia.Rect.MakeXYWH(M, top, big, big), paint(PANEL))
     glyph(c, drawn(M_, s, "永"), M + big / 2, top + big / 2, big * 0.82)

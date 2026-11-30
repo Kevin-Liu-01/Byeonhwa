@@ -54,6 +54,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .bar > * { pointer-events: auto; }
 .bar .name { font-size: var(--step-1); line-height: 1.2; }
 .bar a { text-decoration: none; font-weight: 500; }
+.logo { display: inline-block; fill: currentColor; }
+.logo .seal { fill: var(--cut); }
+/* in the text, not on the screen */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* the story: a stage pinned for the length of the scroll, strokes drawn on one canvas */
 .story { position: relative; height: calc(var(--screens) * 100svh); }

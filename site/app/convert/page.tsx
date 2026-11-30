@@ -1,6 +1,7 @@
 import data from "@/data/port.json";
 import Converter from "@/components/Converter";
 import JsonLd, { CONVERTER } from "@/components/JsonLd";
+import { Logo } from "@/components/Logo";
 import { pageMeta } from "@/lib/meta";
 
 export const metadata = pageMeta({
@@ -17,7 +18,7 @@ export default function Page() {
       <JsonLd value={CONVERTER} />
       <header className="bar">
         <a className="name" href="/">
-          {data.name}
+          <Logo />
         </a>
         <a href={data.repo}>GitHub</a>
       </header>
