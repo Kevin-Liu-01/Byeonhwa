@@ -325,7 +325,7 @@ def legible(M: Medians, s, src: str, g: str, ch: str | None, rep: str, label: st
     drawn = draw_glyph(meds, s, rep, adv, src_, light)
     plain = draw_glyph(meds, plain_style(s), rep, adv, src_, light)
     v = check(drawn, plain, source_in_face(sp, s, rep, adv), s, medians_in_face(meds, s, rep, adv),
-              bare=lambda: draw_glyph(meds, bare_style(s), rep, adv, src_, light))
+              bare=lambda: draw_glyph(meds, bare_style(s), rep, adv, src_, light), knots=src == "de")
     return v.faults()
 
 

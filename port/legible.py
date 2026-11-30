@@ -20,7 +20,9 @@ source on a raster at the finale's size on a 390-wide phone, in device pixels at
   - spurs: no ink much thinner than the port's stroke stands a quarter stroke or more
     outside the source, where the source is not thin itself;
   - curled starts: a stroke whose start curls in the source (こ's lower stroke) carries no
-    serif or beak there.
+    serif or beak there;
+  - knots: a knot's outline (Devanagari's न, म, स) has no dent, read at the 1440 page's
+    finale crop at 4x.
 
 Ink outside, balls and spurs are read on the port drawn without the input's serifs and
 beaks, which the input adds on purpose. The second check reads each finale word with macOS
@@ -46,7 +48,7 @@ sys.path.insert(0, __file__.rsplit("/", 1)[0])  # -I drops the script folder; it
 import numpy as np  # noqa: E402
 import skia  # noqa: E402
 
-from render import CENTER, JOIN_REACH, SOURCE_STEM, _source_polys, _straighten, _turn, _unit, dist_to, face_advance, script_of  # noqa: E402
+from render import CENTER, JOIN_REACH, SOURCE_STEM, _knot_regions, _source_polys, _straighten, _turn, _unit, dist_to, face_advance, script_of  # noqa: E402
 
 # a finale row's em on a 390-wide phone, in CSS px: the row's svg is 72 px high for its
 # 1300-unit view box (site/app/site.css, .row-word), measured from the page with Playwright
@@ -68,6 +70,11 @@ GAP = 0.75  # source strokes: a longer stretch of median left undrawn fails
 SHORT = 1.5  # source strokes a stroke may be drawn shorter at a free end (a dot keeps a dot's length)
 ENTRY = 20.0  # degrees: a stroke start whose median turns this much curls, and takes no serif
 SPECK = 0.5  # CSS px²: serif ink at a curled start under this is anti-aliasing, not a serif
+CROP_EM = 115.4  # CSS px: a finale row's em on the 1440-wide page, measured from the page
+KNOT_EM = 4 * CROP_EM  # device px per em at which a knot's outline is read: that row at 4x
+KNOT_NEAR = 0.25  # port strokes: how far past the source's knot the port's knot is looked for
+DENT_TURN = 0.4  # port strokes: a concave turn of a knot's outline tighter than this radius is a dent
+DENT = 0.05  # port strokes: the deepest a dent may go (a pixel at 4x reads 0.025 to 0.032)
 
 
 # ---- rasters ------------------------------------------------------------------------------
@@ -158,13 +165,15 @@ class Verdict:
     missing: float = 0.0  # source strokes: the longest stretch of a source median left undrawn
     closed: float = 0.0  # CSS px: the longest stretch of a source gap the port closes
     curled: int = 0  # starts that curl in the source and carry a serif or beak in the port
+    dent: float = 0.0  # port strokes: the deepest dent in a knot's outline (Devanagari's न, म, स)
     balls: float = 0.0
     spurs: float = 0.0
 
     @property
     def ok(self) -> bool:
         return (not self.lost and not self.extra and self.outside < OUTSIDE and self.missing < GAP
-                and self.balls < BLOB and self.spurs < SPUR and self.closed < CLOSED and not self.curled)
+                and self.balls < BLOB and self.spurs < SPUR and self.closed < CLOSED and not self.curled
+                and self.dent <= DENT)
 
     def faults(self) -> list[str]:
         out = []
@@ -180,6 +189,8 @@ class Verdict:
             out.append(f"serif on {self.curled} curled start{'s' if self.curled > 1 else ''}")
         if self.closed >= CLOSED:
             out.append(f"gap closed {self.closed:.1f}px")
+        if self.dent > DENT:
+            out.append(f"knot dented {self.dent:.2f} strokes")
         if self.balls >= BLOB:
             out.append(f"ball {self.balls:.1f}px²")
         if self.spurs >= SPUR:
@@ -257,12 +268,49 @@ def trace(pts, f: Frame) -> np.ndarray:
     return out
 
 
+def knot_dent(port: skia.Path, source: skia.Path, s, debug: Path | None = None) -> float:
+    """The deepest dent in the outline of any knot of the port, in port strokes, read at the
+    finale's 1440 crop at 4x. The port's knot is its ink within KNOT_NEAR strokes of the
+    source's knot (render._knot_regions). A dent is a concave turn of its outline tighter
+    than DENT_TURN strokes across (a cleft, a notch, the scallop between two disks): what a
+    closing of that radius fills, as deep as it goes. A fillet as wide as that, where the
+    knot narrows into its bar, is no dent."""
+    knots = _knot_regions(source, SOURCE_STEM, k=0.25)
+    if not knots:
+        return 0.0
+    f = frame([port, source], KNOT_EM)
+    P = f.draw(port)
+    wp = stroke_width(s) * f.k
+    rho = DENT_TURN * wp
+    worst = 0.0
+    img = np.where(P, 170, 255).astype(np.uint8)[:, :, None].repeat(3, 2) if debug else None
+    for region, _ in knots:
+        core = f.draw(region)
+        near = dist_to(core) <= KNOT_NEAR * wp
+        lab, n = components(P & near)
+        if not n or not (core & (lab > 0)).any():
+            continue
+        piece = lab == int(np.bincount(lab[core & (lab > 0)], minlength=n + 1).argmax())
+        closed = dist_to(~(dist_to(piece) <= rho)) > rho
+        fill = closed & ~piece & near
+        if fill.any():
+            worst = max(worst, float(dist_to(piece)[fill].max()) / wp)
+        if img is not None:
+            img[piece] = (90, 90, 90)
+            img[fill] = (230, 30, 30)
+    if img is not None:
+        sk = skia.Image.fromarray(np.dstack([img, np.full(img.shape[:2], 255, np.uint8)]), colorType=skia.kRGBA_8888_ColorType)
+        sk.save(str(debug))
+    return worst
+
+
 def check(port: skia.Path, plain: skia.Path, source: skia.Path, s, medians=None,
-          em_px: float = PHONE_EM * DPR, debug: Path | None = None, bare=None) -> Verdict:
+          em_px: float = PHONE_EM * DPR, debug: Path | None = None, bare=None, knots: bool = False) -> Verdict:
     """The gate for one glyph. `port` is the glyph as drawn in style `s`, `plain` the same
     without the input's serifs and beaks, `source` the source's outline and `medians` its
     medians as (points, ends), both in the port's frame. `bare`, called only where a start
-    curls, draws the port in bare_style."""
+    curls, draws the port in bare_style. With `knots` (Devanagari), the knots are read for
+    dents."""
     f = frame([port, plain, source], em_px)
     css = (DPR * em_px / (PHONE_EM * DPR)) ** 2  # device pixels per CSS px², at this size
     P, Q, S = f.draw(port), f.draw(plain), f.draw(source)
@@ -335,6 +383,7 @@ def check(port: skia.Path, plain: skia.Path, source: skia.Path, s, medians=None,
                 near_e = serif & (own == i) & (np.hypot(xx - px, yy - py) <= 1.25 * wp)
                 if near_e.sum() / css >= SPECK:
                     v.curled += 1
+    v.dent = knot_dent(port, source, s) if knots else 0.0
     thick_p = opening(Q, THICK * wm)
     thick_s = opening(S, SOURCE_THICK * ws)
     v.balls = _largest(thick_p & (dist_to(thick_s) > wp / 2)) / css if thick_p.any() else 0.0
@@ -659,7 +708,7 @@ def main():
                 if d.drawn is None or d.plain is None:
                     continue
                 v = check(d.drawn, d.plain, d.source, d.s, d.medians, debug=out / f"gate-{label}-{src}-{d.g}.png" if args.debug else None,
-                          bare=d.bare)
+                          bare=d.bare, knots=src == "de")
                 vs.append(v)
                 if not v.ok:
                     faults.append(f"{d.g}: " + ", ".join(v.faults()))
@@ -687,7 +736,7 @@ def summary(vs: list[Verdict]) -> dict:
     return {"counters": f"{kept}/{want}", "leaks": sum(v.leaks for v in vs), "extra": sum(v.extra for v in vs),
             "outside": worst(lambda v: v.outside), "balls": worst(lambda v: v.balls), "spurs": worst(lambda v: v.spurs),
             "closed": worst(lambda v: v.closed), "undrawn": worst(lambda v: v.missing),
-            "curled": sum(v.curled for v in vs)}
+            "curled": sum(v.curled for v in vs), "dent": round(max([v.dent for v in vs] or [0.0]), 3)}
 
 
 def sheet(words, rows, labels, path: Path, em: float = 110.0):
