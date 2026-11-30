@@ -457,6 +457,7 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
 
   const caps = data?.captions ?? text.captions;
   const marks = (i: number) => data?.cloud.waves[i - data.stages.wide.length]?.mark;
+  const stageKey = (i: number) => (data ? data.stages.wide[i]?.key : STAGE_KEYS[i]);
   return (
     <>
       <section className="story" style={{ ["--screens" as string]: storyScreens(first.n) + 1 }}>
@@ -469,6 +470,7 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
               <p key={i} className="caption" style={{ opacity: i === 0 ? 1 : 0 }}>
                 {marked(c, marks(i))}
                 {hangul(marks(i)) ? <Seal id="c" className="caption-seal" /> : null}
+                {stageKey(i) === "yong" ? <Seal id="d" className="caption-seal" /> : null}
               </p>
             ))}
           </div>
@@ -480,7 +482,11 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
   );
 }
 
-/** Whether a wave brings Hangul in: its caption carries seal C, 변화, two syllables built from jamo. */
+/** The stages before the cloud, in order, for the captions the page draws before its data loads. */
+const STAGE_KEYS = ["latin", "parts", "yong"];
+
+/** Whether a wave brings Hangul in: its caption carries seal C, 변화, two syllables built from jamo.
+ * The 永 stage's caption carries seal D, 永字八法: 永 holds every kind of stroke. */
 const hangul = (marks: string[] | undefined) => !!marks?.includes("Hangul");
 
 /** A caption with the names of its wave's scripts set apart, to show in the red its glyphs bud in. */
@@ -576,7 +582,10 @@ function Stills({ data }: { data: Data }) {
         <li key={st.key}>
           <StageSvg data={data} st={st} lay="wide" />
           <StageSvg data={data} st={data.stages.narrow[i]} lay="narrow" />
-          <p>{data.captions[i]}</p>
+          <p>
+            {data.captions[i]}
+            {st.key === "yong" ? <Seal id="d" className="caption-seal" /> : null}
+          </p>
         </li>
       ))}
       <li key="cloud">

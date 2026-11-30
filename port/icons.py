@@ -19,7 +19,7 @@ sys.path.insert(0, __file__.rsplit("/", 1)[0])  # -I drops the script folder; it
 import skia  # noqa: E402
 
 from logo import seal  # noqa: E402
-from seal import compact_d  # noqa: E402
+from seal import compact_d, pasted  # noqa: E402
 from testset import ROOT  # noqa: E402
 
 PUBLIC = ROOT / "site/public"
@@ -55,15 +55,24 @@ def svg(parts) -> str:
 
 
 def png(parts, side: int, fill: float, ground: str | None = PAPER) -> bytes:
-    """The mark in the light theme's colours, on the paper colour or on no ground."""
+    """The mark in the light theme's colours, on the paper colour or on no ground. A seal
+    drawn at 100 pixels or more is paste on paper (port/seal.py), as the page draws it large."""
     surf = skia.Surface(side, side)
     c = surf.getCanvas()
     c.clear(skia.Color(*bytes.fromhex(ground[1:])) if ground else skia.ColorTRANSPARENT)
     k, tx, ty = fit(parts, side, fill)
-    c.translate(tx, ty)
-    c.scale(k, -k)
-    for p, role in parts:
-        c.drawPath(p, skia.Paint(Color=skia.Color(*bytes.fromhex(COLORS[role][0][1:])), AntiAlias=True))
+
+    def draw(cv):
+        cv.translate(tx, ty)
+        cv.scale(k, -k)
+        for p, role in parts:
+            cv.drawPath(p, skia.Paint(Color=skia.Color(*bytes.fromhex(COLORS[role][0][1:])), AntiAlias=True))
+
+    if side * fill >= 100:
+        color = skia.Color(*bytes.fromhex(COLORS[parts[0][1]][0][1:]))
+        c.drawImage(pasted(draw, side, side, side / 180, color), 0, 0)
+    else:
+        draw(c)
     return bytes(surf.makeImageSnapshot().encodeToData())
 
 

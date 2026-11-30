@@ -21,6 +21,7 @@ from glyphs import Font  # noqa: E402
 from inputs import INPUTS, KATAGAMI  # noqa: E402
 from logo import lockup as logo  # noqa: E402
 from logo import seal  # noqa: E402
+from seal import pasted  # noqa: E402
 from measure import cjk_widths, measure  # noqa: E402
 from render import draw_glyph, style_from  # noqa: E402
 from site_data import NAMES  # noqa: E402
@@ -78,14 +79,18 @@ def lockup(c, x: float, top: float, em: float):
 
 
 def stamp(c, key: str, right: float, top: float, height: float):
-    """A seal (port/logo.py) in the red, its top right corner at (right, top)."""
+    """A seal (port/logo.py) as paste on paper (port/seal.py), its top right corner at
+    (right, top)."""
     p, sw, sh = seal(key)
     k = height / sh
-    c.save()
-    c.translate(right - sw * k, top + height)
-    c.scale(k, -k)
-    c.drawPath(p, paint(CUT))
-    c.restore()
+    w, h = int(sw * k) + 8, int(height) + 8
+
+    def draw(cv):
+        cv.translate(4, 4 + height)
+        cv.scale(k, -k)
+        cv.drawPath(p, paint(CUT))
+
+    c.drawImage(pasted(draw, w, h, 1.0, CUT), right - sw * k - 4, top - 4)
 
 
 def drawn(M_: Medians, s, ch: str) -> skia.Path:

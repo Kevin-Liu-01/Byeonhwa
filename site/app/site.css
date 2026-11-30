@@ -129,11 +129,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .row-note { color: var(--ink-2); font-size: 0.875rem; }
 /* Byeonhwa's seals (components/Seal.tsx): the page's one bordered mark, in the red. A stamps
    each row Byeonhwa ports, C closes the Hangul caption, B signs the converter's finished font
-   as a seal ends a piece of calligraphy. */
+   as a seal ends a piece of calligraphy. A seal drawn large is paste on paper (Paste.tsx);
+   a small one keeps a clean red, where flecks would only be noise. */
 svg.seal { display: inline-block; fill: var(--cut); width: auto; }
 .row-note .stamp { height: 1.35em; margin-right: 8px; vertical-align: -0.35em; }
 .caption .caption-seal, .stills .caption-seal { height: 1.5em; margin-left: 0.4em; vertical-align: -0.4em; }
-.samples .signed { display: block; height: 132px; margin: 4px 0 0 auto; transform: rotate(-2deg); }
+.caption .seal-d, .stills .seal-d { height: 1.9em; vertical-align: -0.6em; }
+.samples .signed { display: block; height: 132px; margin: 4px 0 0 auto; transform: rotate(-2deg); filter: url(#paste); }
 .row-word { display: block; width: 100%; height: clamp(72px, 12vw, 150px); }
 .row-word { overflow: visible; }
 .row-word path { fill: var(--ink); fill-rule: evenodd; }

@@ -248,3 +248,68 @@ def compact_d(path: skia.Path, tol: float = 0.35, grid: float = 2.0) -> str:
         parts.append(head + "l" + body.lstrip() + "z")
         last = q[0]
     return "".join(parts)
+
+
+# ---- seal paste on paper ----------------------------------------------------------------
+# The red does not lie evenly: paper fibre shows through it in fine flecks, the paste lies
+# thin in broad patches, and the edge is soft and speckled. The page draws this with one SVG
+# filter in screen pixels (site/components/Paste.tsx); paste() is the same rule for the
+# PNGs, in pixels: m = soft edge + FINE * (0.5 - fine noise) + BROAD * (broad noise - 0.5),
+# and the paste covers where m clears THRESHOLD, over a ramp of 1 / SLOPE.
+# Seals drawn under about 100 px keep a clean red: there the flecks are only noise.
+
+FINE, BROAD, THRESHOLD, SLOPE, SOFT = 1.1, 0.8, 0.7, 10.0, 0.6
+FINE_WAVE, BROAD_WAVE = 1 / 0.7, 1 / 0.04  # pixels per cycle, as the filter's base frequencies
+
+
+def _noise(shape: tuple[int, int], wave: float, seed: int) -> np.ndarray:
+    """Smooth noise of about the given wavelength in pixels, mean 0.5, spread 0.14: the spread
+    at which a solid square loses as much of its red as the page's filter takes (6.6%)."""
+    rng = np.random.default_rng(seed)
+    h, w = shape
+    step = max(1.0, wave / 2)
+    gh, gw = int(h / step) + 3, int(w / step) + 3
+    grid = rng.standard_normal((gh, gw))
+    ys, xs = np.arange(h) / step, np.arange(w) / step
+    y0, x0 = ys.astype(int), xs.astype(int)
+    fy, fx = (ys - y0)[:, None], (xs - x0)[None, :]
+    fy, fx = fy * fy * (3 - 2 * fy), fx * fx * (3 - 2 * fx)
+    g = lambda dy, dx: grid[(y0 + dy)[:, None], (x0 + dx)[None, :]]
+    n = (g(0, 0) * (1 - fx) + g(0, 1) * fx) * (1 - fy) + (g(1, 0) * (1 - fx) + g(1, 1) * fx) * fy
+    n = (n - n.mean()) / (n.std() + 1e-9)
+    return 0.5 + 0.14 * n
+
+
+def _blur(a: np.ndarray, sigma: float) -> np.ndarray:
+    """A Gaussian blur, one axis then the other, edges held."""
+    r = max(1, int(3 * sigma + 0.5))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    k /= k.sum()
+    for axis in (0, 1):
+        p = np.pad(a, [(r, r) if i == axis else (0, 0) for i in range(2)], mode="edge")
+        a = sum(w * np.take(p, np.arange(i, i + a.shape[axis]), axis=axis) for i, w in enumerate(k))
+    return a
+
+
+def pasted(draw, w: int, h: int, px: float, color: skia.Color) -> skia.Image:
+    """An image of w by h: draw(canvas) paints a seal in any colour, and the seal comes back
+    in `color` as paste on paper, at `px` device pixels to the page's pixel."""
+    surf = skia.Surface(w, h)
+    c = surf.getCanvas()
+    c.clear(skia.ColorTRANSPARENT)
+    draw(c)
+    alpha = np.array(surf.makeImageSnapshot())[:, :, 3] / 255.0
+    a = (paste(alpha, px) * alpha * 255).astype(np.uint8)
+    rgb = np.array([skia.ColorGetR(color), skia.ColorGetG(color), skia.ColorGetB(color)], np.uint8)
+    img = np.dstack([np.broadcast_to(rgb, (h, w, 3)), a])
+    return skia.Image.fromarray(np.ascontiguousarray(img), colorType=skia.kRGBA_8888_ColorType, alphaType=skia.kUnpremul_AlphaType)
+
+
+def paste(alpha: np.ndarray, px: float = 1.0, seed: int = 7) -> np.ndarray:
+    """A seal's coverage (0..1, an image at `px` device pixels to the filter's pixel) as
+    paste on paper."""
+    soft = _blur(alpha, SOFT * px)
+    fine = _noise(alpha.shape, FINE_WAVE * px, seed)
+    broad = _noise(alpha.shape, BROAD_WAVE * px, seed + 4)
+    m = soft + FINE * (0.5 - fine) + BROAD * (broad - 0.5)
+    return np.clip(SLOPE * (m - THRESHOLD), 0, 1) * (alpha > 0.02)

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import data from "@/data/port.json";
+import { Paste } from "@/components/Paste";
 import "./site.css";
 
 export const viewport: Viewport = {
@@ -74,7 +75,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <link rel="preload" href={data.ui.sans} as="font" type="font/woff2" crossOrigin="" />
         <style dangerouslySetInnerHTML={{ __html: faces }} />
       </head>
-      <body>{children}</body>
+      <body>
+        <Paste />
+        {children}
+      </body>
     </html>
   );
 }
