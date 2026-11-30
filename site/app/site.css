@@ -134,3 +134,39 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* the test fonts, set in the chosen input */
 .text { padding: 120px var(--gutter) 0; display: grid; gap: 32px; }
 .text > p { color: var(--ink-2); font-size: var(--step-1); max-width: 48ch; }
+
+/* the porter: drop a font, see the numbers, watch the CJK redraw, download it */
+.convert { padding: 96px var(--gutter) 0; display: grid; gap: 24px; }
+.convert h1 { font-size: var(--step-3); line-height: 1.05; }
+.convert .rights { font-size: var(--step-1); max-width: 52ch; }
+.convert .local { color: var(--ink-2); }
+.drop {
+  position: relative; display: grid; place-items: center; gap: 14px; min-height: 220px; padding: 32px;
+  background: var(--panel); cursor: pointer; text-align: center; transition: background-color 120ms;
+}
+.drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.drop.over, .drop:hover { background: color-mix(in oklab, var(--panel), var(--ink) 8%); }
+.drop-main { font-size: var(--step-2); }
+.drop-button { background: var(--ink); color: var(--sheet); padding: 10px 18px; font-size: var(--step-1); }
+.status { display: grid; gap: 8px; align-content: start; }
+/* the measured lines arrive below the bar, in room kept for the longest: name, numbers, note */
+.measured { display: grid; gap: 8px; align-content: start; min-height: 9em; }
+.status .family { font-size: var(--step-2); font-weight: 600; }
+.status .note { color: var(--ink-2); }
+.status .error { color: var(--cut); font-size: var(--step-1); max-width: 52ch; }
+.bar-track { height: 6px; background: var(--panel); overflow: hidden; }
+.bar-fill { height: 100%; background: var(--cut); transform-origin: left; transform: scaleX(0); transition: transform 120ms linear; }
+.count { color: var(--ink-2); font-size: 0.875rem; font-variant-numeric: tabular-nums; min-height: 2lh; } /* the finished line wraps at phone width */
+.preview { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 4px; }
+.preview svg { display: block; width: 100%; height: auto; background: var(--panel); }
+.preview path { fill: var(--ink); }
+.preview .grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; align-content: start; }
+.result { display: grid; gap: 28px; min-height: 64px; }
+.download { justify-self: start; background: var(--cut); color: var(--on-accent); padding: 12px 20px; font-size: var(--step-1); text-decoration: none; }
+.download:hover { color: var(--on-accent); background: var(--ink); }
+.samples p { font-size: var(--step-2); line-height: 1.7; max-width: 36em; margin-bottom: 24px; }
+.finale .more { font-size: var(--step-1); }
+@media (max-width: 700px) {
+  .preview { grid-template-columns: minmax(0, 1fr); }
+  .preview .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}

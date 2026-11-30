@@ -7,9 +7,13 @@
     "dev": "next dev -p 3079",
     "build": "next build",
     "start": "next start -p 3079",
-    "typecheck": "tsc --noEmit --incremental false"
+    "typecheck": "tsc --noEmit --incremental false",
+    "prebuild": "node scripts/copy-canvaskit.mjs",
+    "predev": "node scripts/copy-canvaskit.mjs"
   },
   "dependencies": {
+    "canvaskit-wasm": "0.40.0",
+    "fontkit": "2.0.4",
     "next": "16.4.5",
     "react": "19.2.7",
     "react-dom": "19.2.7"
@@ -18,6 +22,7 @@
     "@types/node": "24.5.2",
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",
+    "tsx": "4.20.3",
     "typescript": "5.9.3"
   }
 }
