@@ -60,12 +60,19 @@ CAPTIONS = [
     "Utsushi reads a Latin typeface and draws Chinese, Japanese and Korean with its strokes.",
     "It measures each stroke of the Latin: the stem, the bar, the bowl, the diagonal, the terminal, the tail and the dot.",
     "Each stroke of 永 takes its width and its ends from the letter it borrows from.",
-    "Hanzi are drawn from the same strokes.",
-    "Kana keep their curves.",
-    "Hangul syllables are built from jamo.",
-    "Utsushi draws each jamo and sets them into syllables.",
-    "Traditional Chinese and Hebrew port the same way.",
 ]
+
+# the cloud: 永 multiplies into Utsushi's own glyphs, one wave of scripts after another.
+# Each wave is (key, caption, source, characters, language)
+WAVES = [
+    ("hanzi", "Hanzi are drawn from the same strokes.", "sc", "你好人大天木水火山文学中国日月心道我和书字生年家时会说爱", None),
+    ("kana", "Kana keep their curves.", "jp", "こんにちはあいうえおかきくけさしすのまやらわカタナアイウ", "ja"),
+    ("hangul", "Hangul syllables are built from jamo.", "sc", "안녕하세요한국어글사랑우리말나라", "ko"),
+]
+MORE = [("tc", "哈囉繁體學國語書愛", "zh-Hant"), ("he", "שלום אבגדהכמנרת", None), ("ar", "مرحبا سلام", None),
+        ("th", "สวัสดี ขอบคุณ", None), ("de", "नमस्ते धन्यवाद", None)]
+MORE_NAMES = {"tc": "Traditional Chinese", "he": "Hebrew", "ar": "Arabic", "th": "Thai", "de": "Devanagari"}
+CLOUD_LETTERS = "ΓειάσςΔΛΣΩαβγδλπωПривтБГДЖЛФЯбгджзлпфцшя"  # drawn only for an input without them
 
 # the finale: hello in every script. "latin" rows come with the Latin input itself
 FINALE = [("Latin", "latin", "Hello"), ("Greek", "latin", "Γειά σας"), ("Cyrillic", "latin", "Привет"),
@@ -481,11 +488,6 @@ def build(label: str, path, G: Glyphs, M: Medians, src_m, cw, holds: dict) -> di
     chars = [c for c in LATIN_LINE]
     lw_chars = chars[:len(lw)] if len(lw) == len(chars) else [""] * len(lw)
     yong = port_word(G, M, s, label, "sc", "永")
-    hanzi = port_word(G, M, s, label, "sc", "你好")
-    kana = port_word(G, M, s, label, "jp", "こんにちは", "ja")
-    hangul = port_word(G, M, s, label, "sc", "안녕하세요", "ko")
-    extra = [port_word(G, M, s, label, src, text, lang) for src, text, lang in (("tc", "哈囉", "zh-Hant"), ("he", "שלום", None))
-             if src == "tc" or holds.get(src)]
 
     stages = {"wide": [], "narrow": []}
     for lay, (W, H) in (("wide", WIDE), ("narrow", NARROW)):
@@ -493,10 +495,6 @@ def build(label: str, path, G: Glyphs, M: Medians, src_m, cw, holds: dict) -> di
         if lay == "wide":
             L = line(lw, 150, cx, cy + 52)
             Y = line(yong, 600, cx, cjk_base(600, cy))
-            HZ = line(hanzi, 380, cx, cjk_base(380, cy))
-            KA = line(kana, 270, cx, cjk_base(270, cy))
-            HG = line(hangul, 300, cx, cjk_base(300, cy))
-            WO = sum((line(w, 300, cx + (i - (len(extra) - 1) / 2) * 660, cjk_base(300, cy)) for i, w in enumerate(extra)), [])
             L_chars = lw_chars
         else:
             a, b = split(lw, 6, len(lw) - 6)
@@ -504,30 +502,16 @@ def build(label: str, path, G: Glyphs, M: Medians, src_m, cw, holds: dict) -> di
             L = line(a, 120, cx, cy - 40) + line(b, 120, cx, cy + 120)
             L_chars = lw_chars[:6] + lw_chars[7:]
             Y = line(yong, 760, cx, cjk_base(760, cy))
-            HZ = line(hanzi, 400, cx, cjk_base(400, cy))
-            k1, k2 = split(kana, 3, 2)
-            KA = line(k1, 260, cx, cjk_base(260, cy - 150)) + line(k2, 260, cx, cjk_base(260, cy + 150))
-            h1, h2 = split(hangul, 3, 2)
-            HG = line(h1, 280, cx, cjk_base(280, cy - 150)) + line(h2, 280, cx, cjk_base(280, cy + 150))
-            WO = sum((line(w, 300, cx, cjk_base(300, cy + (i - (len(extra) - 1) / 2) * 420)) for i, w in enumerate(extra)), [])
         parts_off = explode(G, L, 1.0)
-        hang_off = explode(G, HG, 0.8)
         labels = part_labels(G, L, L_chars, parts_off)
         yong_borrow = [st["letters"] for st in yong_letters(s, M)]
-        seq = [("latin", L, None, []), ("parts", L, parts_off, labels), ("yong", Y, None, yong_labels(s, M, Y)),
-               ("hanzi", HZ, None, []), ("kana", KA, None, []), ("jamo", HG, hang_off, []), ("hangul", HG, None, []),
-               ("world", WO, None, [])][:8 if extra else 7]
-        diag = math.hypot(W, H)
+        seq = [("latin", L, None, []), ("parts", L, parts_off, labels), ("yong", Y, None, yong_labels(s, M, Y))]
         for i, (key, inst, off, lab) in enumerate(seq):
             link = None
-            if i > 0:
-                pkey, pinst, poff, _ = seq[i - 1]
-                if key in ("parts", "hangul"):
-                    link = identity(G, inst)
-                elif key == "yong":
-                    link = borrow_links(G, pinst, L_chars, inst, yong_borrow, poff)
-                else:
-                    link = match(world(G, pinst, poff), world(G, inst, off), diag)
+            if key == "parts":
+                link = identity(G, inst)
+            elif key == "yong":
+                link = borrow_links(G, seq[i - 1][1], L_chars, inst, yong_borrow, seq[i - 1][2])
             stages[lay].append({"key": key, "inst": inst, "off": off, "labels": lab, "link": link})
 
     finale = []
@@ -551,11 +535,115 @@ def build(label: str, path, G: Glyphs, M: Medians, src_m, cw, holds: dict) -> di
                            "width": round(sum(a for *_, a in word), 1), "rtl": src in ("he", "ar")})
         else:
             finale.append({"name": name, "status": status, "note": note, "inst": [], "width": 0, "rtl": False})
-    names = {"tc": "Traditional Chinese", "he": "Hebrew"}
-    kept = [names[k] for k in ("tc", "he") if k == "tc" or holds.get(k)]
-    captions = CAPTIONS[:7] + ([f"{' and '.join(kept)} {'port' if len(kept) > 1 else 'ports'} the same way."] if kept else [])
+    cl = cloud(label, latin, s, M, holds)
+    captions = CAPTIONS + [w["caption"] for w in cl["waves"]]
     return {"input": NAMES[label][0], "name": NAMES[label][1], "captions": captions,
-            "stages": stages, "finale": finale}
+            "stages": stages, "finale": finale, "cloud": cl}
+
+
+# ---- the cloud ------------------------------------------------------------------------------
+
+def compact_d(path: skia.Path) -> tuple[str, list[int]]:
+    """An outline as SVG path data for the cloud, where glyphs are drawn small: polygons
+    thinned to a unit, on whole units, each point relative to the last, y down. Also its
+    bounds as [left, top, right, bottom]."""
+    polys, _ = contours(skia.Simplify(path) or path, 1.0)
+    out, xs, ys = [], [], []
+    for poly in polys:
+        q = np.round(np.asarray(poly) * (1, -1)).astype(int)
+        q = q[np.r_[True, np.any(np.diff(q, axis=0) != 0, axis=1)]]
+        if len(q) < 3:
+            continue
+        xs += list(q[:, 0])
+        ys += list(q[:, 1])
+        steps = "".join(f"l{dx} {dy}" for dx, dy in np.diff(q, axis=0))
+        out.append(f"M{q[0][0]} {q[0][1]}{steps}z")
+    d = "".join(out).replace(" -", "-")
+    return d, [int(min(xs)), int(min(ys)), int(max(xs)), int(max(ys))] if xs else [0, 0, 0, 0]
+
+
+def cloud(label: str, latin: Font, s, M: Medians, holds: dict) -> dict:
+    """The glyphs 永 multiplies into, wave by wave, as compact outlines in this input's
+    style. Every glyph is Utsushi's: CJK from the pipeline, the other scripts only where
+    they hold (and each glyph keeps its source's counters here), Greek and Cyrillic only
+    for an input without them, each passing letter_faults. Seeds and layout are the page's."""
+    glyphs, waves = {}, []
+
+    def keep(gid, path):
+        d, b = compact_d(path)
+        if d:
+            glyphs[gid] = {"d": d, "b": b}
+            return gid
+        return None
+
+    for key, caption, src, chars, _lang in WAVES:
+        reg = M.regular(src)
+        gids = []
+        for ch in chars:
+            g = reg.glyph(ch)
+            meds = M.get(src, g, ch) if g else None
+            if meds:
+                gids.append(keep(f"C:{src}:{g}", draw_glyph(meds, s, ch, reg.advance(g))))
+        waves.append({"key": key, "caption": caption, "gids": [g for g in gids if g]})
+
+    more, named = [], []
+    for src, text, lang in MORE:
+        if src != "tc" and not holds.get(src):
+            continue
+        reg = M.regular(src)
+        got = 0
+        for word in text.split():
+            for g, *_ in shaped(FONTS[src], word, lang):
+                if f"C:{src}:{g}" in glyphs:
+                    continue
+                ch = next((c for c in word if reg.glyph(c) == g), None)
+                meds = M.get(src, g, ch)
+                if not meds:
+                    continue
+                if src == "tc":
+                    path = draw_glyph(meds, s, ch or word[0], reg.advance(g))
+                else:
+                    sp = reg.skpath(g)
+                    b = sp.computeTightBounds()
+                    if b.height() < 250 or reg.advance(g) < 150:  # marks and joiners are not glyphs of their own
+                        continue
+                    path = draw_glyph(meds, s, word[0], reg.advance(g), sp)
+                    if holes(path) != holes(sp):
+                        print(f"  cloud {label} {src} {g}: counters differ, left out")
+                        continue
+                gid = keep(f"C:{src}:{g}", path)
+                if gid:
+                    more.append(gid)
+                    got += 1
+        if got:
+            named.append(MORE_NAMES[src])
+    if not all(latin.glyph(c) for c in CLOUD_LETTERS):
+        ns = M.regular("ns")
+        m, m_ns = measure(latin), measure(ns)
+        ls = letters_style(m, m_ns)
+        got = 0
+        for ch in CLOUD_LETTERS:
+            if ch in SHARED:
+                continue
+            g = ns.glyph(ch)
+            sx, sy = letter_scale(latin, m, ns, m_ns, ch)
+            meds = [replace(st, pts=st.pts * (sx, sy)) for st in M.get("ns", g)]
+            sp = skia.Path(ns.skpath(g))
+            sp.transform(skia.Matrix.Scale(sx, sy))
+            bad = letter_faults(meds, ls, ch, ns.advance(g) * sx, sp, m["cap"] if ch.isupper() else m["xheight"])
+            if bad:
+                print(f"  cloud {label} {ch}: " + "; ".join(bad) + ", left out")
+                continue
+            gid = keep(f"C:ns:{g}", draw_glyph(meds, ls, ch, ns.advance(g) * sx, sp))
+            if gid:
+                more.append(gid)
+                got += 1
+        if got:
+            named[1:1] = ["Greek", "Cyrillic"]
+    if more:
+        list_ = ", ".join(named[:-1]) + " and " + named[-1] if len(named) > 1 else named[0]
+        waves.append({"key": "more", "caption": f"{list_} {'port' if len(named) > 1 else 'ports'} the same way.", "gids": more})
+    return {"waves": waves, "glyphs": glyphs}
 
 
 def yong_letters(s, M: Medians):

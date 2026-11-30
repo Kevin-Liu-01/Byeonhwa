@@ -1,11 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BUCKETS, buildAtlas, countAt, layout, placeAt, zoomAt, type Atlas, type CloudData, type Layout } from "./cloud";
 
-// The scroll story. Each glyph on a stage is held as Utsushi strokes: N points along a
-// median with the drawn width at each. Between stages, links carry each stroke into the
-// next stage's stroke; while a stage holds, the glyph's own drawn outline shows. All of it
-// comes from port/story.py. Native scroll drives it: nothing is captured or blocked.
+// The scroll story. A Latin line comes apart into its strokes and they become 永; then 永
+// multiplies into a cloud of Utsushi's own glyphs, wave by wave of scripts, that grows
+// until it dissolves into the page. Each glyph on a stage is held as Utsushi strokes: N
+// points along a median with the drawn width at each. Between stages, links carry each
+// stroke into the next stage's stroke; while a stage holds, the glyph's own drawn outline
+// shows. All of it comes from port/story.py. Native scroll drives it: nothing is captured.
 
 type Rec = { p: number[]; c: number };
 type Glyph = { d: string; a: number; s: Rec[] };
@@ -25,29 +28,46 @@ type Data = {
   stages: { wide: Stage[]; narrow: Stage[] };
   glyphs: Record<string, Glyph>;
   finale: Row[];
+  cloud: CloudData;
 };
 type Input = { id: string; name: string; numbers: string };
 
 const N = 16;
 const BOX = { wide: [1600, 900], narrow: [900, 1600] } as const;
+const SEED = { wide: 600, narrow: 760 } as const; // 永's em on its stage, in box units
 const FIRST_HOLD = 0.3; // screens of scroll
 const HOLD = 0.55;
 const MOVE = 1.15;
+const SEED_HOLD = 0.45; // 永 alone, before it multiplies
+const CLOUD = 5.2; // the cloud grows
+export const FADE = 1.3; // the cloud dissolves while the finale rises over it
+
+function stagesEnd(n: number) {
+  return FIRST_HOLD + (n - 1) * MOVE + (n - 2) * HOLD + SEED_HOLD;
+}
 
 export function storyScreens(n: number) {
-  return FIRST_HOLD + (n - 1) * MOVE + (n - 2) * HOLD + 0.8;
+  return stagesEnd(n) + CLOUD + FADE;
 }
 
 function locate(u: number, n: number) {
   let acc = 0;
   for (let i = 0; i < n; i++) {
-    const hold = i === 0 ? FIRST_HOLD : i === n - 1 ? 0.8 : HOLD;
+    const hold = i === 0 ? FIRST_HOLD : i === n - 1 ? SEED_HOLD : HOLD;
     if (u < acc + hold || i === n - 1) return { a: i, b: i, t: 0 };
     acc += hold;
     if (u < acc + MOVE) return { a: i, b: i + 1, t: (u - acc) / MOVE };
     acc += MOVE;
   }
   return { a: n - 1, b: n - 1, t: 0 };
+}
+
+/** The cloud's scroll (0 to 1) and its dissolve (0 to 1) at story scroll u, in screens.
+ * The dissolve starts as the last glyphs bud and is three quarters done when the finale's
+ * heading reaches the middle of the screen, so the heading rises over a thinning cloud. */
+function cloudAt(u: number, n: number) {
+  const c = u - stagesEnd(n);
+  return { v: clamp(c / CLOUD), f: clamp((c - CLOUD + 0.55) / 1.15), on: c >= 0 };
 }
 
 const clamp = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -172,6 +192,59 @@ function drawMorph(ctx: CanvasRenderingContext2D, data: Data, A: Stage, B: Stage
   ctx.fillStyle = ink;
 }
 
+type View = { k: number; ox: number; oy: number; dpr: number; cw: number; ch: number };
+
+// the cloud: 永 at the centre as its stage drew it, every other glyph budding from its
+// nearest elder; small glyphs come from the sprite atlases, large ones are filled paths
+function drawCloud(ctx: CanvasRenderingContext2D, data: Data, L: Layout, atlases: Atlas[], lay: "wide" | "narrow", v: number, f: number, view: View) {
+  const [W, H] = BOX[lay];
+  const E = SEED[lay];
+  const z = zoomAt(L, v) * (1 + 0.35 * f); // it keeps growing as it dissolves
+  const cx = W / 2, cy = H / 2 - f * 0.25 * H; // and drifts up with the page
+  const { k, ox, oy, dpr, cw, ch } = view;
+  const [, , , a0] = placeAt(L, 0, v, f);
+  if (a0 > 0.004) {
+    ctx.globalAlpha = a0;
+    const seed = data.stages[lay][data.stages[lay].length - 1];
+    for (const [gid, X, Y, K] of seed.inst) {
+      const sc = dpr * k * z * K;
+      ctx.setTransform(sc, 0, 0, sc, dpr * (ox + k * (cx + z * (X - W / 2))), dpr * (oy + k * (cy + z * (Y - H / 2))));
+      ctx.fill(outline(data.glyphs[gid].d), "evenodd");
+    }
+  }
+  const em = dpr * k * E * z;
+  const right = cw * dpr, bottom = ch * dpr;
+  let reset = false;
+  for (let i = 1; i < L.n && L.birth[i] < v; i++) {
+    const [x, y, s, a] = placeAt(L, i, v, f);
+    if (a <= 0.004) continue;
+    const id = L.gid[i];
+    const g = data.cloud.glyphs[id];
+    if (!g) continue;
+    const S = em * s;
+    const dx = dpr * (ox + k * (cx + E * z * x)), dy = dpr * (oy + k * (cy + E * z * y));
+    const half = S * 0.75;
+    if (dx < -half || dy < -half || dx > right + half || dy > bottom + half) continue;
+    ctx.globalAlpha = a;
+    const atlas = S <= 96 ? atlases.find((A) => A.B >= S) : undefined;
+    if (atlas) {
+      if (!reset) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        reset = true;
+      }
+      const at = atlas.at.get(id)!;
+      const size = (atlas.cell * S) / atlas.B;
+      ctx.drawImage(atlas.canvas, (at % atlas.cols) * atlas.cell, Math.floor(at / atlas.cols) * atlas.cell, atlas.cell, atlas.cell, dx - size / 2, dy - size / 2, size, size);
+    } else {
+      const sc = S / 1000;
+      ctx.setTransform(sc, 0, 0, sc, dx - ((g.b[0] + g.b[2]) / 2) * sc, dy - ((g.b[1] + g.b[3]) / 2) * sc);
+      ctx.fill(outline(g.d), "evenodd");
+      reset = false;
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
 function vis(i: number, at: { a: number; b: number; t: number }) {
   if (at.a === at.b) return at.a === i ? 1 : 0;
   if (at.a === i) return clamp(1 - (at.t - 0.25) / 0.25);
@@ -243,12 +316,43 @@ export default function Story({ inputs, first }: { inputs: Input[]; first: First
     story.current = el.parentElement;
     const ctx = cv.getContext("2d")!;
     let raf = 0, live = false, last = "", ink = "", ink2 = "", cut = "";
+    // the cloud's sprites are drawn in idle time, smallest first; until one is ready its
+    // glyphs are filled paths
+    let atlases: Atlas[] = [];
+    let idle = 0;
+    const w = window as unknown as { requestIdleCallback?: (f: () => void) => number; cancelIdleCallback?: (h: number) => void };
+    const later = (f: () => void) => (w.requestIdleCallback ? w.requestIdleCallback(f) : globalThis.setTimeout(f, 60) as unknown as number);
+    const unlater = (h: number) => (w.cancelIdleCallback ? w.cancelIdleCallback(h) : globalThis.clearTimeout(h));
+    const sprites = () => {
+      unlater(idle);
+      atlases = [];
+      const todo = [...BUCKETS];
+      const next = () => {
+        const B = todo.shift();
+        if (B === undefined) return;
+        atlases = [...atlases, buildAtlas(data.cloud, B, ink, outline)].sort((p, q) => p.B - q.B);
+        last = "";
+        idle = later(next);
+      };
+      idle = later(next);
+    };
+    const layouts = new Map<string, Layout>();
+    const layoutFor = (lay: "wide" | "narrow", aspect: number) => {
+      const key = `${lay}|${aspect.toFixed(2)}`;
+      let L = layouts.get(key);
+      if (!L) {
+        L = layout(data.cloud, lay, aspect);
+        layouts.set(key, L);
+      }
+      return L;
+    };
     const theme = () => {
       const cs = getComputedStyle(document.documentElement);
       ink = cs.getPropertyValue("--ink").trim();
       ink2 = cs.getPropertyValue("--ink-2").trim();
       cut = cs.getPropertyValue("--cut").trim();
       last = "";
+      sprites();
     };
     theme();
     const dark = matchMedia("(prefers-color-scheme: dark)");
@@ -265,8 +369,11 @@ export default function Story({ inputs, first }: { inputs: Input[]; first: First
       const stages = data.stages[lay];
       const rect = story.current!.getBoundingClientRect();
       const u = Math.max(0, -rect.top) / innerHeight;
-      const at = locate(u, stages.length);
-      const key = `${cw}x${ch}|${lay}|${at.a}|${at.b}|${at.t.toFixed(4)}|${ink}`;
+      const n = stages.length;
+      const at = locate(u, n);
+      const cl = cloudAt(u, n);
+      const L = layoutFor(lay, cw / ch);
+      const key = `${cw}x${ch}|${lay}|${ink}|${atlases.length}|` + (cl.on ? `c${cl.v.toFixed(5)}|${cl.f.toFixed(4)}` : `s${at.a}|${at.b}|${at.t.toFixed(4)}`);
       if (key === last) return;
       last = key;
       const dpr = Math.min(2, devicePixelRatio || 1);
@@ -280,7 +387,10 @@ export default function Story({ inputs, first }: { inputs: Input[]; first: First
       ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * (cw - W * k) / 2, dpr * (ch - H * k) / 2);
       ctx.fillStyle = ink;
       const A = stages[at.a], B = stages[at.b];
-      if (at.a === at.b) drawRest(ctx, data, A);
+      if (cl.on) {
+        drawCloud(ctx, data, L, atlases, lay, cl.v, cl.f, { k, ox: (cw - W * k) / 2, oy: (ch - H * k) / 2, dpr, cw, ch });
+        ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * (cw - W * k) / 2, dpr * (ch - H * k) / 2);
+      } else if (at.a === at.b) drawRest(ctx, data, A);
       else {
         // the held outline dissolves into strokes as the move starts, and back as it ends
         const fin = at.t < 0.07 && !A.off ? 1 - at.t / 0.07 : 0;
@@ -299,7 +409,7 @@ export default function Story({ inputs, first }: { inputs: Input[]; first: First
       }
       // labels: the measured strokes' names, then the letters 永 borrows from
       stages.forEach((st, i) => {
-        const v = vis(i, at);
+        const v = cl.on ? (i === n - 1 ? 1 - clamp(cl.v / 0.04) : 0) : vis(i, at);
         if (!v || !st.labels.length) return;
         ctx.globalAlpha = v;
         ctx.fillStyle = st.key === "yong" ? cut : ink2;
@@ -310,8 +420,15 @@ export default function Story({ inputs, first }: { inputs: Input[]; first: First
       });
       ctx.globalAlpha = 1;
       ctx.fillStyle = ink;
+      const waves = L.anchors.length - 2; // captions after the stages' follow the cloud's waves
       caps.forEach((c, i) => {
-        const o = vis(i, at);
+        let o: number;
+        if (i < n) o = cl.on ? (i === n - 1 ? 1 - clamp(cl.v / 0.04) : 0) : vis(i, at);
+        else if (!cl.on) o = 0;
+        else {
+          const w = i - n, s0 = L.anchors[w][0], s1 = w === waves - 1 ? 1 : L.anchors[w + 1][0];
+          o = clamp((cl.v - s0 - 0.01) / 0.03) * (w === waves - 1 ? 1 - clamp(cl.f / 0.25) : 1 - clamp((cl.v - s1 + 0.02) / 0.03));
+        }
         c.style.opacity = String(o);
         c.style.transform = `translate3d(0, ${(1 - o) * 12}px, 0)`;
       });
@@ -325,6 +442,7 @@ export default function Story({ inputs, first }: { inputs: Input[]; first: First
     return () => {
       io.disconnect();
       cancelAnimationFrame(raf);
+      unlater(idle);
       dark.removeEventListener("change", theme);
     };
   }, [data, reduced]);
@@ -386,6 +504,42 @@ function StageSvg({ data, st, lay }: { data: Data; st: Stage; lay: "wide" | "nar
   );
 }
 
+// the cloud as it stands when every wave has joined: 永 at its centre, fading out at the edges
+function CloudStill({ data, lay }: { data: Data; lay: "wide" | "narrow" }) {
+  const [W, H] = BOX[lay];
+  const E = SEED[lay];
+  const L = useMemo(() => layout(data.cloud, lay, W / H), [data, lay, W, H]);
+  const v = 0.84;
+  const z = zoomAt(L, v);
+  const ids = Object.keys(data.cloud.glyphs);
+  const seed = data.stages[lay][data.stages[lay].length - 1];
+  const uses = [];
+  for (let i = 1; i < L.n && L.birth[i] < v - 0.04; i++) {
+    const [x, y, s] = placeAt(L, i, v, 0);
+    const g = data.cloud.glyphs[L.gid[i]];
+    if (!g) continue;
+    const sc = (E * z * s) / 1000;
+    const px = W / 2 + E * z * x, py = H / 2 + E * z * y;
+    if (px < -E * z || px > W + E * z || py < -E * z || py > H + E * z) continue;
+    uses.push(
+      <use key={i} href={`#cl-${lay}-${ids.indexOf(L.gid[i])}`} transform={`translate(${(px - ((g.b[0] + g.b[2]) / 2) * sc).toFixed(1)} ${(py - ((g.b[1] + g.b[3]) / 2) * sc).toFixed(1)}) scale(${sc.toFixed(4)})`} />,
+    );
+  }
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className={`still-svg still-cloud ${lay}`} role="img" aria-label={data.cloud.waves.map((w) => w.key).join(", ")}>
+      <defs>
+        {ids.map((id, k) => (
+          <path key={id} id={`cl-${lay}-${k}`} d={data.cloud.glyphs[id].d} />
+        ))}
+      </defs>
+      {uses}
+      {seed.inst.map(([gid, X, Y, K], i) => (
+        <path key={`s${i}`} d={data.glyphs[gid].d} transform={`translate(${W / 2 + z * (X - W / 2)} ${H / 2 + z * (Y - H / 2)}) scale(${z * K})`} />
+      ))}
+    </svg>
+  );
+}
+
 function Stills({ data }: { data: Data }) {
   return (
     <ol className="stills">
@@ -396,6 +550,11 @@ function Stills({ data }: { data: Data }) {
           <p>{data.captions[i]}</p>
         </li>
       ))}
+      <li key="cloud">
+        <CloudStill data={data} lay="wide" />
+        <CloudStill data={data} lay="narrow" />
+        <p>{data.cloud.waves.map((w) => w.caption).join(" ")}</p>
+      </li>
     </ol>
   );
 }
@@ -405,7 +564,7 @@ function Stills({ data }: { data: Data }) {
 function Finale({ data, inputs, input, pick }: { data: Data | null; inputs: Input[]; input: string; pick: (id: string) => void }) {
   const rows = data?.finale ?? [];
   return (
-    <section className="finale" aria-label="Hello in every script">
+    <section className="finale" aria-label="Hello in every script" style={{ ["--fade" as string]: FADE }}>
       <h2>Hello in every script</h2>
       <div className="inputs" role="radiogroup" aria-label="Latin input">
         {inputs.map((i) => (

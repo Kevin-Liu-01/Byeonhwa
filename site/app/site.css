@@ -68,16 +68,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .captions { position: absolute; left: var(--gutter); right: var(--gutter); bottom: max(28px, env(safe-area-inset-bottom)); height: 4.6em; }
 .caption {
-  position: absolute; left: 0; bottom: 0; margin: 0; max-width: 34ch; font-size: var(--step-1); line-height: 1.35;
-  color: var(--ink); will-change: opacity, transform;
+  position: absolute; left: 0; bottom: 0; margin: 0 0 0 -10px; padding: 6px 10px; max-width: 34ch; font-size: var(--step-1);
+  line-height: 1.35; color: var(--ink); background: var(--sheet); will-change: opacity, transform;
+  /* a solid block, so the words stay legible over the cloud */
 }
 
 /* reduced motion: the pinned story gives way to one designed still per stage */
 .stills { list-style: none; margin: 0; padding: 72px var(--gutter) 0; display: grid; gap: 56px; }
 .stills li { display: grid; gap: 16px; }
 .still-svg { width: 100%; height: auto; display: block; background: var(--panel); }
-.still-svg path { fill: var(--ink); fill-rule: evenodd; }
+.still-svg path, .still-svg use { fill: var(--ink); fill-rule: evenodd; } /* a use's clones inherit from it, not from the page's rules */
 .still-svg.narrow { display: none; }
+.still-cloud { -webkit-mask-image: radial-gradient(closest-side, #000 55%, transparent); mask-image: radial-gradient(closest-side, #000 55%, transparent); }
 .still-label { font: 500 26px var(--sans); fill: var(--ink-2); text-anchor: middle; dominant-baseline: middle; }
 .still-letter { font-size: 64px; font-family: var(--latin), var(--sans); fill: var(--cut); text-anchor: middle; dominant-baseline: middle; }
 .stills p { font-size: var(--step-1); max-width: 40ch; }
@@ -89,8 +91,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .story { display: none; }
 }
 
-/* the finale: hello in every script, each row marked ported or source */
+/* the finale: hello in every script, each row marked ported or source. While the cloud
+   dissolves, the finale already rises over the pinned stage, so the canvas has no edge */
 .finale { padding: 120px var(--gutter) 0; display: grid; gap: 28px; }
+@media (prefers-reduced-motion: no-preference) {
+  .story + .finale { position: relative; margin-top: calc(var(--fade) * -100svh); }
+}
 .finale h2 { font-size: var(--step-3); }
 .inputs { display: flex; flex-wrap: wrap; gap: 4px; }
 .input {
