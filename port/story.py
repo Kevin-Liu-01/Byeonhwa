@@ -618,7 +618,7 @@ def build(label: str, path, G: Glyphs, M: Medians, src_m, cw, holds: dict) -> di
             L_chars = lw_chars[:6] + lw_chars[7:]
             Y = line(yong, 760, cx, cjk_base(760, cy))
         parts_off = explode(G, L, 1.0)
-        labels = part_labels(G, L, L_chars, parts_off)
+        labels = part_labels(G, L, L_chars, parts_off, lay)
         yong_borrow = [st["letters"] for st in yong_letters(s, M)]
         seq = [("latin", L, None, []), ("parts", L, parts_off, labels), ("yong", Y, None, yong_labels(s, M, Y))]
         for i, (key, inst, off, lab) in enumerate(seq):
@@ -830,17 +830,23 @@ def yong_labels(s, M: Medians, inst):
 KINDS = {"bar": "H", "stem": "l", "bowl": "o", "diagonal": "vy", "terminal": "c", "tail": "jy", "dot": "i"}
 
 
-def part_labels(G: Glyphs, inst, chars, off):
+LABEL = {"wide": 30.0, "narrow": 34.0}  # the labels' font size on each stage (Story.tsx)
+
+
+def part_labels(G: Glyphs, inst, chars, off, lay: str = "wide"):
     """Names for the strokes Byeonhwa measures, each beside the first letter in the line that
-    shows it, alternately above and below the line."""
+    shows it. A label sits clear of its row of letters, above or below the whole row: the
+    dot's above and the tail's below; otherwise a row with another row below it prefers above
+    and the last row below, so no label falls in the gap between rows, and a lone row takes
+    turns. A label that would meet one already placed
+    tries the other side, then moves along until it is clear. Labels stay on the stage."""
     found = []
     for order, (kind, letters) in enumerate(KINDS.items()):
         hits = [(ii, c) for c in letters for ii in range(len(inst)) if ii < len(chars) and chars[ii] == c and G.table[inst[ii][0]]["s"]]
         if not hits:
             continue
         ii, ch = min(hits, key=lambda h: (letters.index(h[1]), h[0]))
-        gid, x, y, k = inst[ii]
-        recs = G.table[gid]["s"]
+        recs = G.table[inst[ii][0]]["s"]
         pts = [med(r) for r in recs]
         length = [np.hypot(*np.diff(q, axis=0).T).sum() for q in pts]
         if ch == "i":
@@ -852,13 +858,54 @@ def part_labels(G: Glyphs, inst, chars, off):
         else:
             pick = int(np.argmax(length))
         found.append((ii, order, kind, pick))
+    # the rows of letters and the band of ink each spans, with each stroke's half width
+    world = lambda ii, si: med(G.table[inst[ii][0]]["s"][si]) * inst[ii][3] + inst[ii][1:3] + (off[ii][si] if off and off[ii] else 0)
+    rows = {}
+    for ii, (gid, x, y, k) in enumerate(inst):
+        for si in range(len(G.table[gid]["s"])):
+            q = world(ii, si)
+            lo, hi = rows.get(round(y), (np.inf, -np.inf))
+            rows[round(y)] = (min(lo, q[:, 1].min() - 60 * k), max(hi, q[:, 1].max() + 60 * k))
+    order = sorted(rows)
+    fs = LABEL[lay]
+    W = WIDE[0] if lay == "wide" else NARROW[0]
+    gap = 0.5 * fs + 10  # from a row's band to a label's middle
+    placed = []  # boxes: x0, y0, x1, y1
+
+    def clear(b):
+        if any(b[1] < hi and b[3] > lo for lo, hi in rows.values()):
+            return False
+        return not any(b[0] < c[2] + 14 and b[2] > c[0] - 14 and b[1] < c[3] + 6 and b[3] > c[1] - 6 for c in placed)
+
     out = []
-    for ii, _, kind, pick in sorted(found):
-        gid, x, y, k = inst[ii]
-        p = med(G.table[gid]["s"][pick]) * k + (x, y) + (off[ii][pick] if off and off[ii] else 0)
-        top = len(out) % 2 == 0
-        c = p.mean(0)
-        out.append([kind, round(float(c[0]), 1), round(float(p[:, 1].min() - 75 if top else p[:, 1].max() + 90), 1)])
+    for n, (ii, _, kind, pick) in enumerate(sorted(found)):
+        q = world(ii, pick)
+        row = round(inst[ii][2])
+        lo, hi = rows[row]
+        w = 0.56 * fs * len(kind)
+        if kind in ("dot", "tail"):  # the dot sits above its letter, the tail hangs below
+            sides = ["top", "bottom"] if kind == "dot" else ["bottom", "top"]
+        elif len(order) > 1:
+            sides = ["top", "bottom"] if row != order[-1] else ["bottom", "top"]
+        else:
+            sides = ["top", "bottom"] if n % 2 == 0 else ["bottom", "top"]
+        cx = float(np.clip(q[:, 0].mean(), w / 2 + 12, W - w / 2 - 12))
+        spot = None
+        for shift in (0, 1, -1, 2, -2, 3, -3, 4, -4):
+            for side in sides:
+                y = lo - gap if side == "top" else hi + gap
+                x = float(np.clip(cx + shift * (w / 2 + 16), w / 2 + 12, W - w / 2 - 12))
+                box = (x - w / 2, y - fs / 2, x + w / 2, y + fs / 2)
+                if clear(box):
+                    spot = (x, y, box)
+                    break
+            if spot:
+                break
+        if spot is None:  # nowhere clear: its first side, where it is
+            y = lo - gap if sides[0] == "top" else hi + gap
+            spot = (cx, y, (cx - w / 2, y - fs / 2, cx + w / 2, y + fs / 2))
+        placed.append(spot[2])
+        out.append([kind, round(spot[0], 1), round(spot[1], 1)])
     return out
 
 
