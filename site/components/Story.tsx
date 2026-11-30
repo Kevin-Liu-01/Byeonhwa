@@ -468,9 +468,7 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
           <div className="captions">
             {caps.map((c, i) => (
               <p key={i} className="caption" style={{ opacity: i === 0 ? 1 : 0 }}>
-                {marked(c, marks(i))}
-                {hangul(marks(i)) ? <Seal id="c" className="caption-seal" /> : null}
-                {stageKey(i) === "yong" ? <Seal id="d" className="caption-seal" /> : null}
+                {sealed(marked(c, marks(i)), hangul(marks(i)) ? "c" : stageKey(i) === "yong" ? "d" : null)}
               </p>
             ))}
           </div>
@@ -488,6 +486,24 @@ const STAGE_KEYS = ["latin", "parts", "yong"];
 /** Whether a wave brings Hangul in: its caption carries seal C, 변화, two syllables built from jamo.
  * The 永 stage's caption carries seal D, 永字八法: 永 holds every kind of stroke. */
 const hangul = (marks: string[] | undefined) => !!marks?.includes("Hangul");
+
+/** A caption that ends with a seal: its last word and the seal on one line, so the seal never
+ * stands on a line alone. */
+function sealed(nodes: ReactNode, id: "c" | "d" | null): ReactNode {
+  if (!id) return nodes;
+  const list = Array.isArray(nodes) ? [...nodes] : [nodes];
+  const tail = list.pop();
+  if (typeof tail !== "string") return [...list, tail, <Seal key="seal" id={id} className="caption-seal" />];
+  const cut = tail.trimEnd().lastIndexOf(" ") + 1;
+  return [
+    ...list,
+    tail.slice(0, cut),
+    <span key="seal" className="keep">
+      {tail.slice(cut)}
+      <Seal id={id} className="caption-seal" />
+    </span>,
+  ];
+}
 
 /** A caption with the names of its wave's scripts set apart, to show in the red its glyphs bud in. */
 function marked(text: string, marks: string[] | undefined): ReactNode {
@@ -582,10 +598,7 @@ function Stills({ data }: { data: Data }) {
         <li key={st.key}>
           <StageSvg data={data} st={st} lay="wide" />
           <StageSvg data={data} st={data.stages.narrow[i]} lay="narrow" />
-          <p>
-            {data.captions[i]}
-            {st.key === "yong" ? <Seal id="d" className="caption-seal" /> : null}
-          </p>
+          <p>{sealed(data.captions[i], st.key === "yong" ? "d" : null)}</p>
         </li>
       ))}
       <li key="cloud">
@@ -595,8 +608,7 @@ function Stills({ data }: { data: Data }) {
           {data.cloud.waves.map((w, k) => (
             <span key={k}>
               {k ? " " : ""}
-              {w.caption}
-              {hangul(w.mark) ? <Seal id="c" className="caption-seal" /> : null}
+              {sealed(w.caption, hangul(w.mark) ? "c" : null)}
             </span>
           ))}
         </p>

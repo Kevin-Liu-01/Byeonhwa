@@ -135,6 +135,7 @@ svg.seal { display: inline-block; fill: var(--cut); width: auto; }
 .row-note .stamp { height: 1.35em; margin-right: 8px; vertical-align: -0.35em; }
 .caption .caption-seal, .stills .caption-seal { height: 1.5em; margin-left: 0.4em; vertical-align: -0.4em; }
 .caption .seal-d, .stills .seal-d { height: 1.9em; vertical-align: -0.6em; }
+.keep { white-space: nowrap; }
 .samples .signed { display: block; height: 132px; margin: 4px 0 0 auto; transform: rotate(-2deg); filter: url(#paste); }
 .row-word { display: block; width: 100%; height: clamp(72px, 12vw, 150px); }
 .row-word { overflow: visible; }
