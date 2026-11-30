@@ -29,6 +29,7 @@ export type Placed = {
   cy: number;
   len: Float64Array; // the median's shape: each segment's length,
   turn: Float64Array; // and how far it has turned from the first segment, in radians
+  thin: number; // its thinnest width away from its ends
 };
 
 export const clamp = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -117,7 +118,35 @@ export function place(r: Rec, inst: Inst, off: number[] | null | undefined, rev 
     a[i] = dx * F[2] + dy * F[3];
     v[i] = -dx * F[3] + dy * F[2];
   }
-  return { mx, my, u, a, v, x, y, cx: cx / N, cy: cy / N, ...shape(mx, my) };
+  return { mx, my, u, a, v, x, y, cx: cx / N, cy: cy / N, ...shape(mx, my), thin: Math.min(...widths(x, y, mx, my)) };
+}
+
+/** A stroke's width at each inner point of its median (its first and last fifth are its
+ * ends, which change shape on purpose): the distance from the point to the nearest
+ * stretch of the left side plus the distance to the nearest stretch of the right side.
+ * `sides` gives each side's first and last sample. */
+export function widths(px: ArrayLike<number>, py: ArrayLike<number>, mx: ArrayLike<number>, my: ArrayLike<number>,
+  sides: [number, number][] = [[0, SIDE - 1], [SIDE + CAP, 2 * SIDE + CAP - 1]]) {
+  const out: number[] = [], n = mx.length;
+  for (let j = Math.round(n / 5); j <= n - 1 - Math.round(n / 5); j++) out.push(near(px, py, mx[j], my[j], sides[0]) + near(px, py, mx[j], my[j], sides[1]));
+  return out;
+}
+
+function near(px: ArrayLike<number>, py: ArrayLike<number>, x: number, y: number, [i0, i1]: [number, number]) {
+  let best = Infinity;
+  for (let i = i0; i < i1; i++) {
+    const ax = px[i], ay = py[i], ex = px[i + 1] - ax, ey = py[i + 1] - ay;
+    const L2 = ex * ex + ey * ey || 1e-12;
+    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / L2));
+    best = Math.min(best, Math.hypot(x - ax - t * ex, y - ay - t * ey));
+  }
+  return best;
+}
+
+/** The narrowest a stroke may be on its way, at tl: the input's thinnest Latin stroke at
+ * the stroke's size then, or less where both ends of the move are thinner than that. */
+export function floorAt(A: Placed, B: Placed, kA: number, kB: number, thin: number, tl: number) {
+  return Math.min(thin * (kA + (kB - kA) * tl), A.thin + (B.thin - A.thin) * tl);
 }
 
 const MX = new Float32Array(N), MY = new Float32Array(N);
@@ -128,7 +157,7 @@ const QX = new Float64Array(N), QY = new Float64Array(N);
  * median's own shape goes from A's to B's (each segment's length and turn in between),
  * set where the two medians' points in between lie, on a curved path. Each sample keeps to
  * the median's frame, so the stroke keeps its width as it bends. */
-export function between(A: Placed, B: Placed, tl: number, px: Float32Array, py: Float32Array, med?: { x: Float32Array; y: Float32Array }) {
+export function between(A: Placed, B: Placed, tl: number, px: Float32Array, py: Float32Array, med?: { x: Float32Array; y: Float32Array } | null, floor = 0) {
   if (tl <= 0 || tl >= 1) {
     const E = tl <= 0 ? A : B;
     copy(E, px, py);
@@ -192,6 +221,54 @@ export function between(A: Placed, B: Placed, tl: number, px: Float32Array, py: 
     py[i] = F[1] + a * F[3] + v * F[2];
   }
   soften(px, py, Math.sin(Math.PI * tl) ** 2);
+  if (floor > 0) hold(px, py, floor);
+}
+
+const NEED = new Float32Array(N);
+
+/** No stroke thins below `floor` on its way: where its two sides come closer than that,
+ * each side moves out along the median's normal by half the shortfall, tapering off
+ * toward the ends. Uses the median and frame between() just laid out. */
+function hold(px: Float32Array, py: Float32Array, floor: number) {
+  const j0 = Math.round(N / 5), j1 = N - 1 - Math.round(N / 5);
+  for (let pass = 0; pass < 3; pass++) {
+    let any = false;
+    NEED.fill(0);
+    for (let j = j0; j <= j1; j++) {
+      const w = near(px, py, MX[j], MY[j], [0, SIDE - 1]) + near(px, py, MX[j], MY[j], [SIDE + CAP, 2 * SIDE + CAP - 1]);
+      if (w < floor) {
+        NEED[j] = (floor - w) / 2 + 0.05;
+        any = true;
+      }
+    }
+    if (!any) return;
+    for (const [i0, i1] of [[0, SIDE - 1], [SIDE + CAP, 2 * SIDE + CAP - 1]]) {
+      for (let i = i0; i <= i1; i++) {
+        // where on the median this sample sits (nearest point, between two of its points),
+        // so the push changes smoothly along the side, and which side of the median it is on
+        let bj = 0, bf = 0, bd = Infinity;
+        for (let j = 0; j < N - 1; j++) {
+          const ex = MX[j + 1] - MX[j], ey = MY[j + 1] - MY[j];
+          const f = Math.max(0, Math.min(1, ((px[i] - MX[j]) * ex + (py[i] - MY[j]) * ey) / (ex * ex + ey * ey || 1e-12)));
+          const d = (px[i] - MX[j] - f * ex) ** 2 + (py[i] - MY[j] - f * ey) ** 2;
+          if (d < bd) {
+            bd = d;
+            bj = j;
+            bf = f;
+          }
+        }
+        const need = NEED[bj] + (NEED[bj + 1] - NEED[bj]) * bf;
+        if (need <= 0) continue;
+        let nx = -(TY[bj] + (TY[bj + 1] - TY[bj]) * bf), ny = TX[bj] + (TX[bj + 1] - TX[bj]) * bf;
+        const l = Math.hypot(nx, ny) || 1;
+        nx /= l;
+        ny /= l;
+        const side = (px[i] - MX[bj]) * nx + (py[i] - MY[bj]) * ny >= 0 ? 1 : -1;
+        px[i] += nx * side * need;
+        py[i] += ny * side * need;
+      }
+    }
+  }
 }
 
 const SX = new Float32Array(K), SY = new Float32Array(K);
@@ -281,7 +358,7 @@ const PX = new Float32Array(K), PY = new Float32Array(K);
 /** Every stroke of a move from stage A to stage B at t (0 to 1), in drawing order: each
  * as its polygon, its opacity, and how far it is in the red the borrowed strokes travel
  * in. Strokes leave left to right; a stroke with nowhere to go shrinks as it fades. */
-export function move(P: Places, A: MoveStage, B: MoveStage, t: number, W: number, emit: Emit) {
+export function move(P: Places, A: MoveStage, B: MoveStage, t: number, W: number, emit: Emit, thin = 0) {
   const borrow = B.key === "yong";
   for (const [ia, ka, ib, kb, rev] of B.link ?? []) {
     const a = ia >= 0 ? P.get(A, ia, ka) : null;
@@ -292,8 +369,8 @@ export function move(P: Places, A: MoveStage, B: MoveStage, t: number, W: number
       slide(a, b, tl, PX, PY); // the same stroke, moved: it keeps its shape
       emit(PX, PY, 1, 0);
     } else if (a && b) {
-      between(a, b, tl, PX, PY);
-      emit(PX, PY, 1, borrow ? smooth(tl / 0.12) * (1 - smooth((tl - 0.72) / 0.23)) : 0);
+      between(a, b, tl, PX, PY, null, thin ? floorAt(a, b, A.inst[ia][3], B.inst[ib][3], thin, tl) : 0);
+      emit(PX, PY, 1, borrow ? red(tl) : 0);
     } else if (a) {
       shrink(a, 1 - tl, PX, PY);
       emit(PX, PY, 1 - tl, 0);
@@ -302,6 +379,12 @@ export function move(P: Places, A: MoveStage, B: MoveStage, t: number, W: number
       emit(PX, PY, tl, 0);
     }
   }
+}
+
+/** How red a borrowed stroke is: all red from the moment it leaves, turning to ink only
+ * over the last 15% of its own move. */
+export function red(tl: number) {
+  return tl <= 0 ? 0 : 1 - smooth((tl - 0.85) / 0.15);
 }
 
 /** A held stage drawn as its strokes (the measured strokes, pulled apart). */

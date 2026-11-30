@@ -30,6 +30,7 @@ type Data = {
   glyphs: Record<string, Glyph>;
   finale: Row[];
   cloud: CloudData;
+  thin: number; // the Latin's thinnest stroke, in its em: no stroke of a move gets thinner
 };
 type Input = { id: string; name: string; numbers: string };
 
@@ -325,7 +326,7 @@ export default function Story({ inputs, first }: { inputs: Input[]; first: First
         drawCloud(ctx, data, L, atlases, lay, cl.v, cl.f, { k, ox: (cw - W * k) / 2, oy: (ch - H * k) / 2, dpr, cw, ch });
         ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * (cw - W * k) / 2, dpr * (ch - H * k) / 2);
       } else if (at.a === at.b) drawRest(ctx, data, places, A, painter(ctx, ink, cut));
-      else move(places, A, B, at.t, W, painter(ctx, ink, cut)); // from one outline's strokes exactly onto the next
+      else move(places, A, B, at.t, W, painter(ctx, ink, cut), data.thin); // from one outline's strokes exactly onto the next
       ctx.globalAlpha = 1;
       ctx.fillStyle = ink;
       // labels: the measured strokes' names, then the letters 永 borrows from

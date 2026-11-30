@@ -12,36 +12,18 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { between, CAP, K, move, N, Places, same, SIDE, slide } from "../site/components/morph.ts";
+import { between, floorAt, K, move, N, Places, same, slide, widths } from "../site/components/morph.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const STEPS = 40; // frames sampled along each stroke's move
 const NECK = 0.15; // a neck deeper than the deeper end of the move by this share fails
-const FLOOR = 0.9; // a width under this share of the floor fails
+const FLOOR = 1.0; // a width under this share of the floor fails, to float precision (0.001)
 const LAND = 0.002; // share of the glyph's ink that may differ at the landing
 const GHOST = 0.02; // more half-covered ink than the outline's own edges have, as a share
 
 // ---- widths ------------------------------------------------------------------------------------
 
-/** The stroke's width at each inner point of its median (its first and last fifth are
- * the ends, which change shape on purpose): the distance from the point to the nearest
- * stretch of the left side plus the distance to the nearest stretch of the right side.
- * `sides` gives each side's first and last sample; by default the layout of morph.ts. */
-export function widths(px, py, mx, my, sides = [[0, SIDE - 1], [SIDE + CAP, 2 * SIDE + CAP - 1]]) {
-  const out = [], n = mx.length;
-  const near = (x, y, [i0, i1]) => {
-    let best = Infinity;
-    for (let i = i0; i < i1; i++) {
-      const ax = px[i], ay = py[i], ex = px[i + 1] - ax, ey = py[i + 1] - ay;
-      const L2 = ex * ex + ey * ey || 1e-12;
-      const t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / L2));
-      best = Math.min(best, Math.hypot(x - ax - t * ex, y - ay - t * ey));
-    }
-    return best;
-  };
-  for (let j = Math.round(n / 5); j <= n - 1 - Math.round(n / 5); j++) out.push(near(mx[j], my[j], sides[0]) + near(mx[j], my[j], sides[1]));
-  return out;
-}
+export { widths }; // the page's own measure, from morph.ts
 
 /** How far the deepest dip in a width profile falls under the widths on both sides of it. */
 export function neck(w) {
@@ -213,7 +195,7 @@ export function measure(data) {
                 m.y[j] = a.my[j] + (b.my[j] - a.my[j]) * tl + dx * lift;
               }
             }
-          : (tl, px, py, m) => between(a, b, tl, px, py, m);
+          : (tl, px, py, m) => between(a, b, tl, px, py, m, tl > 0 && tl < 1 ? floorAt(a, b, kA, kB, data.thin, tl) : 0);
         const ends = [0, 1].map((tl) => {
           step(tl, px, py);
           const src = tl ? b : a;
@@ -221,15 +203,13 @@ export function measure(data) {
         });
         const deepEnd = Math.max(neck(ends[0]), neck(ends[1]));
         neckMax = Math.max(neckMax, deepEnd);
-        const thinEnd = [Math.min(...ends[0]), Math.min(...ends[1])];
         for (let s = 1; s < STEPS; s++) {
           const tl = s / STEPS;
           step(tl, px, py, med);
           const w = widths(px, py, med.x, med.y);
           neckOver = Math.max(neckOver, neck(w) - deepEnd);
           neckMax = Math.max(neckMax, neck(w));
-          const floor = Math.min(data.thin * (kA + (kB - kA) * tl), thinEnd[0] + (thinEnd[1] - thinEnd[0]) * tl);
-          thinUnder = Math.min(thinUnder, Math.min(...w) / floor);
+          thinUnder = Math.min(thinUnder, Math.min(...w) / floorAt(a, b, kA, kB, data.thin, tl));
         }
       }
       // the landing: frames near the end of the move against the outline they land on
@@ -261,12 +241,12 @@ function main() {
     for (const r of measure(data)) {
       const fails = [];
       if (r.neckOver > NECK) fails.push("neck");
-      if (r.thinUnder < FLOOR) fails.push("thin");
+      if (r.thinUnder < FLOOR - 1e-3) fails.push("thin");
       if (r.land > LAND || r.leave > LAND) fails.push("landing");
       if (r.ghost > GHOST) fails.push("doubled");
       bad += fails.length ? 1 : 0;
       console.log(`${fails.length ? "FAIL" : "ok  "} ${f.padEnd(14)} ${r.lay.padEnd(6)} ${r.move.padEnd(12)} ` +
-        `strokes ${String(r.strokes).padStart(3)}  neck +${r.neckOver.toFixed(3)} (deepest ${r.neckMax.toFixed(2)})  thinnest ${r.thinUnder.toFixed(2)} of floor  ` +
+        `strokes ${String(r.strokes).padStart(3)}  neck +${r.neckOver.toFixed(3)} (deepest ${r.neckMax.toFixed(2)})  thinnest ${r.thinUnder.toFixed(4)} of floor  ` +
         `start ${(r.leave * 100).toFixed(2)}%  landing ${(r.land * 100).toFixed(2)}%  grey +${(r.ghost * 100).toFixed(2)}%` +
         (fails.length ? `  (${fails.join(", ")})` : ""));
     }
