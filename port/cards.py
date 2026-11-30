@@ -2,10 +2,10 @@
 
     python port/cards.py      # site/public/og.png, site/public/og-convert.png
 
-og.png is the home page's card: for each input, its Latin Ag over the 永 that Utsushi
+og.png is the home page's card: for each input, its Latin Ag over the 永 that Byeonhwa
 draws from it. og-convert.png is /convert's card: the converter's preview of a font
-dropped on it, Arvo's 永 and ten glyphs. Each card's top left holds the logo
-(port/logo.py). Nothing stands in the card's bottom left, where X lays the site's
+dropped on it, Arvo's 永 and ten glyphs, signed at the top right with seal B as the
+converter signs a finished font. Each card's top left holds the logo (port/logo.py). Nothing stands in the card's bottom left, where X lays the site's
 domain over the picture.
 """
 
@@ -20,6 +20,7 @@ import skia  # noqa: E402
 from glyphs import Font  # noqa: E402
 from inputs import INPUTS, KATAGAMI  # noqa: E402
 from logo import lockup as logo  # noqa: E402
+from logo import seal  # noqa: E402
 from measure import cjk_widths, measure  # noqa: E402
 from render import draw_glyph, style_from  # noqa: E402
 from site_data import NAMES  # noqa: E402
@@ -76,6 +77,17 @@ def lockup(c, x: float, top: float, em: float):
     c.restore()
 
 
+def stamp(c, key: str, right: float, top: float, height: float):
+    """A seal (port/logo.py) in the red, its top right corner at (right, top)."""
+    p, sw, sh = seal(key)
+    k = height / sh
+    c.save()
+    c.translate(right - sw * k, top + height)
+    c.scale(k, -k)
+    c.drawPath(p, paint(CUT))
+    c.restore()
+
+
 def drawn(M_: Medians, s, ch: str) -> skia.Path:
     return draw_glyph(M_.get("jp" if ch in JP else "sc", None, ch), s, ch)
 
@@ -88,7 +100,7 @@ def card() -> skia.Surface:
 
 
 def home(M_: Medians, styles: dict) -> skia.Surface:
-    """Four solid blocks, one per input: its Ag, then the 永 Utsushi draws from it, then its name."""
+    """Four solid blocks, one per input: its Ag, then the 永 Byeonhwa draws from it, then its name."""
     surf = card()
     c = surf.getCanvas()
     top, bottom = 150, FOOT
@@ -108,6 +120,7 @@ def convert(M_: Medians, styles: dict) -> skia.Surface:
     c = surf.getCanvas()
     s = styles["Slab"]
     word(c, SANS, "Port a font", M, 210, 64, INK, 600)
+    stamp(c, "b", W - M, 56, 160)  # the converter signs a finished font with seal B
     top, bottom = 240, FOOT
     big = bottom - top
     c.drawRect(skia.Rect.MakeXYWH(M, top, big, big), paint(PANEL))

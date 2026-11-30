@@ -138,7 +138,7 @@ def inputs_line(med, src, src_m, cw):
 def jp_forms():
     label_, path, _ = INPUTS[0]
     latin = Face(path)
-    cjk = Face(ROOT / f"build/fonts/UtsushiTest-{label_}.ttf", None)
+    cjk = Face(ROOT / f"build/fonts/ByeonhwaTest-{label_}.ttf", None)
     text = "漢字の画と海と直線を角に写す。"
     W = 1300
     surf = skia.Surface(W * DPR, 330 * DPR)

@@ -19,7 +19,7 @@ export const CONVERTER = {
   name: data.name,
   url: `${data.url}/convert`,
   description:
-    "Drop a Latin font and Utsushi draws about 4,000 Chinese, Japanese and Korean glyphs with its strokes on your device, then writes a font you can download. " +
+    "Drop a Latin font and Byeonhwa draws about 4,000 Chinese, Japanese and Korean glyphs with its strokes on your device, then writes a font you can download. " +
     "The code is licensed under the MIT License, and every font it writes is licensed under the SIL Open Font License 1.1.",
   applicationCategory: "DesignApplication",
   operatingSystem: "Any",

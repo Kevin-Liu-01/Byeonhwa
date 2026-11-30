@@ -4,7 +4,7 @@
     python port/build_font.py FONT LABEL [--wght 400]
 
 The first step writes build/medians-full.pkl; the second draws every character in the
-input's measured style and writes build/fonts/UtsushiTest-LABEL.ttf with the SIL Open
+input's measured style and writes build/fonts/ByeonhwaTest-LABEL.ttf with the SIL Open
 Font License beside it (the strokes come from Noto Sans CJK, which is OFL). PORT_JOBS
 sets how many processes draw at once (default 6). The fonts carry CJK only: a page sets
 them after the Latin font in its font stack.
@@ -189,8 +189,8 @@ def build_font(font_path, label: str, wght: float = 400) -> dict:
             print(f"{label}: drawn {len(drawn)}/{len(chars)} in {time.time() - t0:.0f}s", flush=True)
     t1 = time.time()
     latin = Font(font_path, wght)
-    family = f"Utsushi Test {label}"  # no Reserved Font Name ("Source", "Arvo") in it
-    ps = f"UtsushiTest-{label}"
+    family = f"Byeonhwa Test {label}"  # no Reserved Font Name ("Source", "Arvo") in it
+    ps = f"ByeonhwaTest-{label}"
     order = [".notdef", "space", "uni3000"]
     cmap = {0x20: "space", 0x3000: "uni3000"}
     glyphs = {".notdef": tt_glyph([np.array([(100, -120), (900, -120), (900, 880), (100, 880)]),
@@ -232,7 +232,7 @@ def build_font(font_path, label: str, wght: float = 400) -> dict:
         "familyName": family, "styleName": "Regular",
         "uniqueFontIdentifier": f"{ps};0.100;test", "fullName": f"{family} Regular",
         "psName": ps, "version": "Version 0.100; test build, not a release",
-        "description": f"Utsushi test font: CJK {source}. A test build, not a release.",
+        "description": f"Byeonhwa test font: CJK {source}. A test build, not a release.",
         "licenseDescription": "This Font Software is licensed under the SIL Open Font License, Version 1.1. "
                               "This license is available with a FAQ at: https://openfontlicense.org",
         "licenseInfoURL": "https://openfontlicense.org",

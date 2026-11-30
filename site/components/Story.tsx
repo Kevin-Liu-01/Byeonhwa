@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BUCKETS, buildAtlas, countAt, layout, placeAt, redAt, zoomAt, type Atlas, type CloudData, type Layout } from "./cloud";
 import { ease, K, move, Places, rest, warm, type Emit, type Rec } from "./morph";
+import { Seal } from "./Seal";
 
 // The scroll story. A Latin line comes apart into its strokes and they become 永; then 永
-// multiplies into a cloud of Utsushi's own glyphs, wave by wave of scripts, that grows
-// until it dissolves into the page. Each glyph on a stage is held as Utsushi strokes, each
+// multiplies into a cloud of Byeonhwa's own glyphs, wave by wave of scripts, that grows
+// until it dissolves into the page. Each glyph on a stage is held as Byeonhwa strokes, each
 // a piece of its drawn outline with the stroke's median. Between stages, links carry each
 // stroke into the next stage's stroke (./morph); while a stage holds, the glyph's own drawn
 // outline shows, and a move starts and ends on exactly that outline. All of it comes from
@@ -467,6 +468,7 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
             {caps.map((c, i) => (
               <p key={i} className="caption" style={{ opacity: i === 0 ? 1 : 0 }}>
                 {marked(c, marks(i))}
+                {hangul(marks(i)) ? <Seal id="c" className="caption-seal" /> : null}
               </p>
             ))}
           </div>
@@ -477,6 +479,9 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
     </>
   );
 }
+
+/** Whether a wave brings Hangul in: its caption carries seal C, 변화, two syllables built from jamo. */
+const hangul = (marks: string[] | undefined) => !!marks?.includes("Hangul");
 
 /** A caption with the names of its wave's scripts set apart, to show in the red its glyphs bud in. */
 function marked(text: string, marks: string[] | undefined): ReactNode {
@@ -577,7 +582,15 @@ function Stills({ data }: { data: Data }) {
       <li key="cloud">
         <CloudStill data={data} lay="wide" />
         <CloudStill data={data} lay="narrow" />
-        <p>{data.cloud.waves.map((w) => w.caption).join(" ")}</p>
+        <p>
+          {data.cloud.waves.map((w, k) => (
+            <span key={k}>
+              {k ? " " : ""}
+              {w.caption}
+              {hangul(w.mark) ? <Seal id="c" className="caption-seal" /> : null}
+            </span>
+          ))}
+        </p>
       </li>
     </ol>
   );
@@ -632,7 +645,10 @@ function Finale({ data, text, inputs, input, pick }: { data: Data | null; text: 
         {rows.map((r, i) => (
           <li key={i} className={`row ${r.status}`}>
             <span className="row-name">{r.name}</span>
-            <span className="row-note">{r.note}</span>
+            <span className="row-note">
+              {r.status === "ported" ? <Seal id="a" className="stamp" /> : null}
+              {r.note}
+            </span>
             {data && r.inst?.length && r.width ? (
               <svg viewBox={`${-r.width / 2 - 20} -950 ${r.width + 40} 1300`} className="row-word" role="img" aria-label={r.name}>
                 <Ruling inst={r.inst} glyphs={data.glyphs} guides={data.guides} />

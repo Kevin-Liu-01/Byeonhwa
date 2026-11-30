@@ -186,12 +186,12 @@ def sheet(font_path, out, katagami=False):
     c.clear(PAPER)
     rule = lambda yy: c.drawLine(x0, yy, W - x0, yy, skia.Paint(Color=RULE, StrokeWidth=2))
     x0, y = 80, 70
-    label(c, f"{m['font']} to CJK in Utsushi", x0, y, 40, INK, True)
+    label(c, f"{m['font']} to CJK in Byeonhwa", x0, y, 40, INK, True)
     label(c, f"Latin at {('wght ' + format(target.wght, 'g')) if target.wght else 'Regular'}; CJK drawn from Noto Sans CJK SC stroke medians in its measured style",
           x0 + 1000, y, 26)
     y += 290
     latin_line(c, target, LATIN, x0, y - 20, 250)
-    blocks = [("Utsushi", ported)]
+    blocks = [("Byeonhwa", ported)]
     if round1:
         blocks.append(("round 1 (commit f6c4bcb)", round1))
     if katagami:
@@ -210,7 +210,7 @@ def sheet(font_path, out, katagami=False):
     rule(y - 40)
     big = 400
     y += big * 0.95
-    versions = [("round 1", round1.get("永")), ("Utsushi", ported["永"])]
+    versions = [("round 1", round1.get("永")), ("Byeonhwa", ported["永"])]
     if katagami:
         versions.append(("Katagami CJK today", katagami_cjk("永")))
     versions.append(("Noto Sans CJK SC (the source)", src400.skpath(src400.glyph("永"))))

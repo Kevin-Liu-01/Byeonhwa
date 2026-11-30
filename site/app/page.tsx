@@ -30,7 +30,7 @@ export const metadata = pageMeta({
   title: data.name,
   description: data.description,
   card: "/og.png",
-  alt: "Ag and the 永 Utsushi draws from it, in Katagami Sans, Katagami Serif, Arvo and EB Garamond.",
+  alt: "Ag and the 永 Byeonhwa draws from it, in Katagami Sans, Katagami Serif, Arvo and EB Garamond.",
 });
 
 export default function Page() {

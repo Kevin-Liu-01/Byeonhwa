@@ -726,7 +726,7 @@ export function measure(f: Font): Measure {
   const family = f.family || "This font";
   const missing = missingLetters(f);
   if (missing.length) {
-    throw new Error(`${family} has no ${nameList(missing)}, which Utsushi measures.`);
+    throw new Error(`${family} has no ${nameList(missing)}, which Byeonhwa measures.`);
   }
   try {
     const s = stems(f);

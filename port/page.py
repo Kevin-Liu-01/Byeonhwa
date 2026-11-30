@@ -30,7 +30,7 @@ def main() -> None:
         shutil.copy(path, OUT / local)
         weight = "font-weight: 100 900;" if latin.variable else ""
         faces.append(f'@font-face {{ font-family: "Latin {label}"; src: url("{local}"); {weight} }}')
-        faces.append(f'@font-face {{ font-family: "Port {label}"; src: url("UtsushiTest-{label}.ttf"); }}')
+        faces.append(f'@font-face {{ font-family: "Port {label}"; src: url("ByeonhwaTest-{label}.ttf"); }}')
         rows = [f'<p class="latin">{html.escape(LATIN)}</p>']
         for size in (16, 32):
             for key, lang, name in LANGS:
@@ -43,7 +43,7 @@ def main() -> None:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Utsushi test page</title>
+<title>Byeonhwa test page</title>
 <style>
 {chr(10).join(faces)}
 :root {{ --paper: #f7f6f2; --ink: #121214; --muted: #8c8c8c; --rule: #dcdad3; }}
@@ -61,7 +61,7 @@ h2 span {{ color: var(--muted); }}
 </style>
 </head>
 <body>
-<header>Utsushi test fonts, not a release. Each section sets the Latin input first and its ported CJK after it in the font stack.</header>
+<header>Byeonhwa test fonts, not a release. Each section sets the Latin input first and its ported CJK after it in the font stack.</header>
 {chr(10).join(sections)}
 </body>
 </html>

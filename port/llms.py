@@ -25,31 +25,31 @@ HOWTO = {
     "question": "How do I make a CJK version of my font?",
     "steps": [
         "Open the converter at /convert and drop a .ttf, .otf, .woff or .woff2 file of up to 30 MB.",
-        "Utsushi measures the stems, serifs, terminals and curves of the font's H, E, the letters a to z and the period.",
+        "Byeonhwa measures the stems, serifs, terminals and curves of the font's H, E, the letters a to z and the period.",
         "Web Workers on your device draw about 4,000 glyphs in that style. They cover the kana, the 2,350 common "
         "Hangul syllables and the 1,000 most frequent hanzi, with Japanese forms for Japanese text.",
         "You download a TTF. Your font never leaves your device.",
     ],
     "limits": [
-        "The font must be an upright Latin font with those letters. Utsushi refuses italic fonts, symbol fonts "
+        "The font must be an upright Latin font with those letters. Byeonhwa refuses italic fonts, symbol fonts "
         "and files over 30 MB, and it measures a variable font at its default instance.",
-        "The strokes come from Noto Sans CJK, so every font Utsushi writes is licensed under the SIL Open Font "
+        "The strokes come from Noto Sans CJK, so every font Byeonhwa writes is licensed under the SIL Open Font "
         "License 1.1. You need the right to make fonts from the font you drop, which many commercial licenses forbid.",
     ],
 }
 
-# The converter's failure messages, as site/lib/utsushi/PORTING.md lists them.
+# The converter's failure messages, as site/lib/byeonhwa/PORTING.md lists them.
 FAILURES = [
-    ("a file over 30 MB", "This file is 31 MB. Utsushi reads Latin fonts up to 30 MB, and a font this large is usually a CJK font already."),
-    ("a file it cannot read", "not-a-font.ttf is not a font Utsushi can read. It reads .ttf, .otf, .woff and .woff2 files."),
-    ("an italic", "Katagami Sans is italic. Utsushi measures upright letters, so drop the upright style of this family."),
+    ("a file over 30 MB", "This file is 31 MB. Byeonhwa reads Latin fonts up to 30 MB, and a font this large is usually a CJK font already."),
+    ("a file it cannot read", "not-a-font.ttf is not a font Byeonhwa can read. It reads .ttf, .otf, .woff and .woff2 files."),
+    ("an italic", "Katagami Sans is italic. Byeonhwa measures upright letters, so drop the upright style of this family."),
     ("a symbol font", "Webdings is a symbol font: it draws pictures where the letters would be, so it has no Latin to measure."),
-    ("fewer than 20 of A to Z and a to z", "The font has no Latin letters to measure, so it may be a symbol font. Utsushi measures H, E, the letters a to z and the period."),
-    ("a font missing a letter it measures", "Arvo has no j and x, which Utsushi measures."),
+    ("fewer than 20 of A to Z and a to z", "The font has no Latin letters to measure, so it may be a symbol font. Byeonhwa measures H, E, the letters a to z and the period."),
+    ("a font missing a letter it measures", "Arvo has no j and x, which Byeonhwa measures."),
     ("a font it cannot measure", "The font cannot be measured: its v does not show two strokes at 40% and 62% of the x-height."),
 ]
 
-LICENSE = ("The code is licensed under the MIT License. Every font Utsushi writes, on the site or in the "
+LICENSE = ("The code is licensed under the MIT License. Every font Byeonhwa writes, on the site or in the "
            "browser, is licensed under the SIL Open Font License 1.1, because its strokes come from Noto Sans CJK.")
 FONTS = COPY["fonts"].rsplit(" These paragraphs", 1)[0]
 
@@ -80,7 +80,7 @@ def short() -> str:
         "",
         "## Links",
         "",
-        f"- [Utsushi]({URL}): the scroll story and hello in every script",
+        f"- [Byeonhwa]({URL}): the scroll story and hello in every script",
         f"- [Port a font]({CONVERT}): the converter",
         f"- [Full text]({URL}/llms-full.txt): every word on the site, with the converter's messages",
         f"- [Source and README]({REPO})",
@@ -106,7 +106,7 @@ def full() -> str:
                   if next(x for x in stories[i["id"]]["finale"] if x["name"] == r["name"])["status"] == s]
               for s in ("source", "ported")}
         parts = ([f"the input's own letters in {names(by['source'])}"] if by["source"] else []) + \
-                ([f"ported by Utsushi in {names(by['ported'])}"] if by["ported"] else [])
+                ([f"ported by Byeonhwa in {names(by['ported'])}"] if by["ported"] else [])
         rows.append(f"- {r['name']}: " + "; ".join(parts) + ".")
     inputs = ", ".join(i["name"] for i in data["inputs"][:-1]) + " and " + data["inputs"][-1]["name"]
     return "\n".join([
@@ -118,7 +118,7 @@ def full() -> str:
         f"Converter: {CONVERT}",
         f"Source and README: {REPO}",
         "",
-        "## How Utsushi draws",
+        "## How Byeonhwa draws",
         "",
         *[f"- {s}" for s in COPY["stages"]],
         "",
@@ -129,13 +129,13 @@ def full() -> str:
         "",
         *[f"{i}. {c}" for i, c in enumerate(first["captions"][:n], 1)],
         "",
-        "After the stroke morph, 永 multiplies into a cloud of Utsushi's own glyphs that grows in waves:",
+        "After the stroke morph, 永 multiplies into a cloud of Byeonhwa's own glyphs that grows in waves:",
         "",
         *[f"- {w['caption']}" for w in first["cloud"]["waves"]],
         "",
         "## Hello in every script",
         "",
-        "The page ends on hello in every script, each row marked as the input's own letters or as ported by Utsushi:",
+        "The page ends on hello in every script, each row marked as the input's own letters or as ported by Byeonhwa:",
         "",
         *rows,
         "",
@@ -145,7 +145,7 @@ def full() -> str:
         "",
         "## Port a font",
         "",
-        f"{CONVERT} runs Utsushi in the browser. A measuring worker reads the font, drawing workers redraw "
+        f"{CONVERT} runs Byeonhwa in the browser. A measuring worker reads the font, drawing workers redraw "
         "the strokes, and the page writes the font file. Nothing is uploaded.",
         "",
         f"### {HOWTO['question']}",

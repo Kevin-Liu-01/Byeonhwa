@@ -5,12 +5,12 @@
 Outlines are simplified so they hold no overlaps and fill the same even-odd or not.
 Every glyph on a stage is also held as strokes, each a piece of its drawn outline with
 the stroke's median (port/pieces.py), so the page can carry one stroke into another and
-every frame is drawn from real Utsushi strokes. The pieces of a glyph fill exactly its
+every frame is drawn from real Byeonhwa strokes. The pieces of a glyph fill exactly its
 outline, which the page shows while a stage holds still. port/check_morph.mjs then runs
 the page's own motion over every move and fails the build on a stroke that thins to a
 neck on its way or a landing that is not the glyph itself.
 
-The stages: the Latin line, the strokes Utsushi measures in it, 永 built from them (each
+The stages: the Latin line, the strokes Byeonhwa measures in it, 永 built from them (each
 stroke from the letter the pipeline says it borrows from), hanzi, kana, Hangul as jamo and
 then as syllables, and Traditional Chinese with Hebrew. Links say which stroke of one stage
 becomes which stroke of the next. The finale sets "hello" in every script, each marked
@@ -64,12 +64,12 @@ OUT = ROOT / "site/public/story"
 WIDE, NARROW = (1600, 900), (900, 1600)
 
 CAPTIONS = [
-    "Utsushi reads a Latin typeface and draws Chinese, Japanese and Korean with its strokes.",
+    "Byeonhwa reads a Latin typeface and draws Chinese, Japanese and Korean with its strokes.",
     "It measures each stroke of the Latin: the stem, the bar, the bowl, the diagonal, the terminal, the tail and the dot.",
     "Each stroke of 永 takes its width and its ends from the letter it borrows from.",
 ]
 
-# the cloud: 永 multiplies into Utsushi's own glyphs, one wave of scripts after another.
+# the cloud: 永 multiplies into Byeonhwa's own glyphs, one wave of scripts after another.
 # Each wave is (key, caption, source, characters, language)
 WAVES = [
     ("hanzi", "Hanzi are drawn from the same strokes.", "sc", "你好人大天木水火山文学中国日月心道我和书字生年家时会说爱", None),
@@ -218,7 +218,7 @@ class Glyphs:
             self.table[gid]["s"] = drawn_pieces(drawn, parts)
 
     def ported(self, key: str, meds, s, rep: str, adv: float, source: skia.Path | None = None) -> str:
-        """A glyph drawn by Utsushi. CJK sits in the face (its advance and size from the
+        """A glyph drawn by Byeonhwa. CJK sits in the face (its advance and size from the
         Latin); other scripts keep the source's scale and advance, and with the source's
         outline keep its counters."""
         if key in self.table:
@@ -293,7 +293,7 @@ class Medians:
 
 
 def port_word(G: Glyphs, M: Medians, s, label: str, src: str, text: str, lang=None):
-    """A word drawn by Utsushi: (gid, x offset, y offset, advance) per glyph."""
+    """A word drawn by Byeonhwa: (gid, x offset, y offset, advance) per glyph."""
     out = []
     reg = M.regular(src)
     for g, xo, yo, adv in shaped(FONTS[src], text, lang):
@@ -623,10 +623,10 @@ def build(label: str, path, G: Glyphs, M: Medians, src_m, cw, holds: dict) -> di
             status, note = "source", f"From {NAMES[label][1]}"
         elif src == "latin":
             word = letters_word(G, M, latin, measure(latin), label, text)
-            status, note = "ported", "Ported by Utsushi"
+            status, note = "ported", "Ported by Byeonhwa"
             if not word:  # a letter fails: the row shows Noto Sans's own
                 word = source_word(G, M, "ns", text)
-                status, note = "source", f"From {SOURCE_NAMES['ns']}: Utsushi's port does not hold at this size"
+                status, note = "source", f"From {SOURCE_NAMES['ns']}: Byeonhwa's port does not hold at this size"
         else:
             lang = {"jp": "ja", "tc": "zh-Hant"}.get(src)
             bad = word_faults(M, s, label, src, text, lang)
@@ -634,10 +634,10 @@ def build(label: str, path, G: Glyphs, M: Medians, src_m, cw, holds: dict) -> di
             if bad:
                 print(f"  {label} {name}: " + "; ".join(bad))
                 word = source_word(G, M, src, text, lang)
-                status, note = "source", f"From {SOURCE_NAMES[src]}: Utsushi's port does not hold at this size"
+                status, note = "source", f"From {SOURCE_NAMES[src]}: Byeonhwa's port does not hold at this size"
             else:
                 word = port_word(G, M, s, label, src, text, lang)
-                status, note = "ported", "Ported by Utsushi"
+                status, note = "ported", "Ported by Byeonhwa"
         if word:
             row = line(word, 1000, 0, 0)
             finale.append({"name": name, "status": status, "note": note, "inst": row,
@@ -679,7 +679,7 @@ def read_rows(G: Glyphs, M: Medians, s, label: str, latin: Font, finale: list, h
         holds["ko" if name == "Korean" else key] = False
         lang = {"jp": "ja", "tc": "zh-Hant"}.get(key)
         word = source_word(G, M, key, text, lang)
-        finale[i] = {"name": name, "status": "source", "note": f"From {SOURCE_NAMES[key]}: Utsushi's port does not hold at this size",
+        finale[i] = {"name": name, "status": "source", "note": f"From {SOURCE_NAMES[key]}: Byeonhwa's port does not hold at this size",
                      "inst": line(word, 1000, 0, 0), "width": round(sum(a for *_, a in word), 1), "rtl": key in ("he", "ar")}
 
 
@@ -706,7 +706,7 @@ def compact_d(path: skia.Path) -> tuple[str, list[int]]:
 
 def cloud(label: str, latin: Font, s, M: Medians, holds: dict) -> dict:
     """The glyphs 永 multiplies into, wave by wave, as compact outlines in this input's
-    style. Every glyph is Utsushi's and passes the finale's gate (port/legible.py); one that
+    style. Every glyph is Byeonhwa's and passes the finale's gate (port/legible.py); one that
     fails is left out and counted. The other scripts come only where their finale row holds
     in this input, Greek and Cyrillic only for an input without them, each passing
     letter_faults. Seeds and layout are the page's."""
@@ -813,12 +813,12 @@ def yong_labels(s, M: Medians, inst):
     return out
 
 
-# the seven kinds of stroke Utsushi measures, each with the letters that show it, best first
+# the seven kinds of stroke Byeonhwa measures, each with the letters that show it, best first
 KINDS = {"bar": "H", "stem": "l", "bowl": "o", "diagonal": "vy", "terminal": "c", "tail": "jy", "dot": "i"}
 
 
 def part_labels(G: Glyphs, inst, chars, off):
-    """Names for the strokes Utsushi measures, each beside the first letter in the line that
+    """Names for the strokes Byeonhwa measures, each beside the first letter in the line that
     shows it, alternately above and below the line."""
     found = []
     for order, (kind, letters) in enumerate(KINDS.items()):

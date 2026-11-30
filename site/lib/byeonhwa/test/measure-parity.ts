@@ -1,7 +1,7 @@
 // Measure parity: measure() of the four inputs at their default instance against what Python's
 // measure() wrote to build/web/measure-<label>.json. Run from site/:
 //
-//   pnpm tsx lib/utsushi/test/measure-parity.ts
+//   pnpm tsx lib/byeonhwa/test/measure-parity.ts
 //
 // It prints every numeric field that differs by more than 0.5% relative and 0.5 units absolute,
 // every non-numeric field that differs, and then every smaller numeric difference too. It exits

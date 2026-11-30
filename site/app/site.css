@@ -1,5 +1,6 @@
 /* Tokens and base type follow the Katagami site: paper, ink, one red for what is lit,
-   solid blocks and no borders or hairlines. The paper has a grain, and the glyphs sit on a
+   solid blocks and no borders or hairlines. The one bordered thing is a seal: Byeonhwa's
+   seals carry their own rules and rings, cut as a stone is cut. The paper has a grain, and the glyphs sit on a
    copybook's ruling: the Latin's x-height band, and a square in quarters for each CJK glyph. */
 :root {
   --sheet: #f1f2ef;
@@ -125,7 +126,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .row { display: grid; grid-template-rows: auto auto 1fr; gap: 4px; padding: 18px 20px 12px; background: var(--panel); overflow: hidden; }
 .row-name { font-weight: 600; }
 .row-note { color: var(--ink-2); font-size: 0.875rem; }
-.row.ported .row-note::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; background: var(--cut); vertical-align: 1px; }
+/* Byeonhwa's seals (components/Seal.tsx): the page's one bordered mark, in the red. A stamps
+   each row Byeonhwa ports, C closes the Hangul caption, B signs the converter's finished font
+   as a seal ends a piece of calligraphy. */
+svg.seal { display: inline-block; fill: var(--cut); width: auto; }
+.row-note .stamp { height: 1.35em; margin-right: 8px; vertical-align: -0.35em; }
+.caption .caption-seal, .stills .caption-seal { height: 1.5em; margin-left: 0.4em; vertical-align: -0.4em; }
+.samples .signed { display: block; height: 132px; margin: 4px 0 0 auto; transform: rotate(-2deg); }
 .row-word { display: block; width: 100%; height: clamp(72px, 12vw, 150px); }
 .row-word { overflow: visible; }
 .row-word path { fill: var(--ink); fill-rule: evenodd; }

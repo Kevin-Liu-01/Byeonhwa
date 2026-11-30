@@ -11,7 +11,7 @@ is the piece itself.
 Latin letters are cut along their measured strokes: each stem, bar, bowl, diagonal or
 tail is one stroke through the junctions it crosses, serifs belong to the stroke they
 finish, and a stroke takes the ink of its own width before the shorter strokes that meet
-it. A glyph Utsushi drew is cut along the strokes it was drawn from.
+it. A glyph Byeonhwa drew is cut along the strokes it was drawn from.
 """
 
 from __future__ import annotations
@@ -652,7 +652,7 @@ def merged(sts: list[Stroke], stem: float) -> list[Stroke]:
 
 
 def latin_strokes(font, g: str, stem: float) -> list[Stroke]:
-    """The strokes Utsushi measures in a Latin letter, whole: thinning's spurs shorter than
+    """The strokes Byeonhwa measures in a Latin letter, whole: thinning's spurs shorter than
     2 stems (serifs, the nubs of a junction) are pruned, and halves are joined."""
     try:
         sts = strokes(font, g, 2.0 * stem / 0.9)
@@ -739,7 +739,7 @@ def latin_pieces(font, g: str, stem: float) -> list[dict]:
 
 
 def drawn_pieces(drawn: skia.Path, parts: list[tuple[skia.Path, np.ndarray, bool]]) -> list[dict]:
-    """A glyph Utsushi drew, cut along the strokes it was drawn from: each stroke's own
+    """A glyph Byeonhwa drew, cut along the strokes it was drawn from: each stroke's own
     drawing clipped to the glyph's outline. Strokes overlap where they cross."""
     regions = [grow(p, 1.5) for p, _, _ in parts]
     pieces = partition(drawn, regions, exclusive=False)

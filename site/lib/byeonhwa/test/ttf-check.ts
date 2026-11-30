@@ -2,7 +2,7 @@
 // three ways: fontTools and HarfBuzz read it (and it matches what FontBuilder builds from the
 // same glyphs), Chrome loads it through FontFace (OTS), and CoreText accepts it.
 //
-//   pnpm tsx lib/utsushi/test/ttf-check.ts      (from site/)
+//   pnpm tsx lib/byeonhwa/test/ttf-check.ts      (from site/)
 
 import { execFileSync } from "child_process";
 import { mkdirSync, writeFileSync } from "fs";
@@ -376,13 +376,13 @@ async function main() {
     if (glyph.contours.length !== contours) throw new Error(`${glyph.name}: ttContours gave ${glyph.contours.length} contours, expected ${contours}`);
   }
   const spec: TTFSpec = {
-    family: "Utsushi TTF Check",
+    family: "Byeonhwa TTF Check",
     style: "Regular",
-    psName: "UtsushiTTFCheck-Regular",
+    psName: "ByeonhwaTTFCheck-Regular",
     version: "Version 0.100; test build, not a release",
-    uniqueId: "UtsushiTTFCheck-Regular;0.100;test",
+    uniqueId: "ByeonhwaTTFCheck-Regular;0.100;test",
     copyright: "Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. Test shapes drawn by ttf-check.ts.",
-    description: "A test font for Utsushi's TrueType writer.",
+    description: "A test font for Byeonhwa's TrueType writer.",
     license: "This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://openfontlicense.org",
     licenseURL: "https://openfontlicense.org",
     glyphs: tests.map((t) => t.glyph),

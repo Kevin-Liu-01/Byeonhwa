@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Seal } from "./Seal";
 
-// Drop a Latin font, see what Utsushi measures, watch the CJK redraw, download a TTF.
+// Drop a Latin font, see what Byeonhwa measures, watch the CJK redraw, download a TTF.
 // Everything runs on this device: a measuring worker reads the font, drawing workers
 // redraw the strokes, and the page writes the font file. Nothing is uploaded.
 
@@ -51,12 +52,12 @@ export default function Converter({ samples }: { samples: { zh: string; ja: stri
     setDownload(null);
     setCount({ done: 0, total: 0 });
     if (file.size > MAX_BYTES) {
-      return fail(`This file is ${(file.size / 1048576).toFixed(0)} MB. Utsushi reads Latin fonts up to 30 MB, and a font this large is usually a CJK font already.`);
+      return fail(`This file is ${(file.size / 1048576).toFixed(0)} MB. Byeonhwa reads Latin fonts up to 30 MB, and a font this large is usually a CJK font already.`);
     }
     setPhase("measuring");
     const bytes = await file.arrayBuffer();
     const t0 = performance.now();
-    const spawn = () => new Worker(new URL("../lib/utsushi/worker.ts", import.meta.url), { type: "module" });
+    const spawn = () => new Worker(new URL("../lib/byeonhwa/worker.ts", import.meta.url), { type: "module" });
     const head = spawn();
     workers.current = [head];
     const m = await new Promise<Measured | Failed>((resolve) => {
@@ -122,7 +123,7 @@ export default function Converter({ samples }: { samples: { zh: string; ja: stri
         setDownload({ url, file: msg.file, face });
         setPhase("done");
         pool.slice(1).forEach((w) => w.terminate());
-      }, () => fail("The browser refused the font Utsushi wrote. This is a bug in Utsushi, not in your font."));
+      }, () => fail("The browser refused the font Byeonhwa wrote. This is a bug in Byeonhwa, not in your font."));
     };
     head.postMessage({ type: "write", glyphs: [...glyphs.values()], measured: m });
   }, []);
@@ -149,7 +150,7 @@ export default function Converter({ samples }: { samples: { zh: string; ja: stri
     <section className="convert">
       <h1>Port a font</h1>
       <p className="rights">
-        The Chinese, Japanese and Korean that Utsushi draws are licensed under the SIL Open Font License because they are built
+        The Chinese, Japanese and Korean that Byeonhwa draws are licensed under the SIL Open Font License because they are built
         from Noto Sans CJK, and you need the right to make fonts from the font you drop, which many commercial licenses forbid.
       </p>
       <p className="local">Your font never leaves this device.</p>
@@ -216,6 +217,7 @@ export default function Converter({ samples }: { samples: { zh: string; ja: stri
               <p lang="zh-Hans">{samples.zh}</p>
               <p lang="ja">{samples.ja}</p>
               <p lang="ko">{samples.ko}</p>
+              <Seal id="b" className="signed" />
             </div>
           </>
         ) : null}

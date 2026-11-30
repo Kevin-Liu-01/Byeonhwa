@@ -31,9 +31,12 @@ from skeleton import rdp  # noqa: E402
 from testset import ROOT, SOURCE  # noqa: E402
 from texts import LATIN, TEXTS  # noqa: E402
 
-NAME = "Utsushi"
-REPO = "https://github.com/Kevin-Liu-01/Utsushi"
-URL = "https://utsushi.kevinliu.studio"
+NAME = "Byeonhwa"
+REPO = "https://github.com/Kevin-Liu-01/Byeonhwa"
+URL = "https://byeonhwa.kevinliu.studio"  # the one host; every link, card and feed reads it
+# the site's other names, each answering 308 to the same path on URL (site/next.config.ts):
+# bianhua, the Chinese reading, and the address the site had as Utsushi
+ALIASES = ["bianhua.kevinliu.studio", "utsushi.kevinliu.studio"]
 SITE = ROOT / "site"
 CHAR = "永"
 ROW = "永国学道心のかカ한글"
@@ -65,7 +68,7 @@ characters the page sets.
 
 | Files | Source | License |
 | --- | --- | --- |
-| `port-*.woff2` | the Utsushi test fonts, drawn from Noto Sans CJK's strokes | `OFL-Noto-Sans-CJK.txt` (Reserved Font Name "Source") |
+| `port-*.woff2` | the Byeonhwa test fonts, drawn from Noto Sans CJK's strokes | `OFL-Noto-Sans-CJK.txt` (Reserved Font Name "Source") |
 | `ui-sans.woff2`, `ui-mono.woff2`, `latin-ksans.woff2`, `latin-kserif.woff2` | Katagami Sans, Mono and Serif | `OFL-Katagami.txt` |
 | `latin-arvo.woff2` | Arvo | `OFL-Arvo.txt` (Reserved Font Name "Arvo") |
 | `latin-garamond.woff2` | EB Garamond | `OFL-EB-Garamond.txt` |
@@ -239,7 +242,7 @@ def main():
     for (label, path, _), i in zip(INPUTS, inputs):
         names = "".join(x["name"] for x in inputs)
         sizes[f"latin-{i['id']}"] = cut_font(path, fonts / f"latin-{i['id']}.woff2", ascii_ + LATIN + names, wght=400)
-        sizes[f"port-{i['id']}"] = cut_font(ROOT / f"build/fonts/UtsushiTest-{label}.ttf",
+        sizes[f"port-{i['id']}"] = cut_font(ROOT / f"build/fonts/ByeonhwaTest-{label}.ttf",
                                             fonts / f"port-{i['id']}.woff2", cjk)
     # every font the page serves is OFL; its license goes beside it
     for src, name in ((ROOT / "vendor/noto-cjk-sc-vf/LICENSE", "OFL-Noto-Sans-CJK.txt"),
@@ -248,7 +251,7 @@ def main():
                       (ROOT / "vendor/eb-garamond/OFL.txt", "OFL-EB-Garamond.txt")):
         (fonts / name).write_bytes(src.read_bytes())
     (fonts / "README.md").write_text(FONT_LICENSES)
-    data = {"name": NAME, "repo": REPO, "url": URL, **COPY, "letters": LETTERS, "row": ROW,
+    data = {"name": NAME, "repo": REPO, "url": URL, "aliases": ALIASES, **COPY, "letters": LETTERS, "row": ROW,
             "ui": {"sans": "/fonts/ui-sans.woff2", "mono": "/fonts/ui-mono.woff2"},
             "source": source_stages(med), "inputs": inputs,
             "texts": {"latin": LATIN, "zh": TEXTS["zh"], "ja": TEXTS["ja"], "ko": TEXTS["ko"]}}

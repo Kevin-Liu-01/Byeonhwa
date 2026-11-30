@@ -12,7 +12,7 @@
 // sixteenth). The references also hold the finale's CJK; one the porter has no medians for
 // (囉) brings its strokes.
 //
-//   pnpm tsx lib/utsushi/test/render-parity.ts [label ...]
+//   pnpm tsx lib/byeonhwa/test/render-parity.ts [label ...]
 
 import { readFileSync } from "fs";
 import { fileURLToPath } from "url";

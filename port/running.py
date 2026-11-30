@@ -99,14 +99,14 @@ def paragraph(c, text, latin, cjk, x, y, size, width, lead, lang=None) -> float:
 def main():
     for label_, path, _ in INPUTS:
         latin = Face(path)
-        cjk = Face(ROOT / f"build/fonts/UtsushiTest-{label_}.ttf", None)
+        cjk = Face(ROOT / f"build/fonts/ByeonhwaTest-{label_}.ttf", None)
         W, H = 1500 * DPR, 2600 * DPR
         surf = skia.Surface(W, H)
         c = surf.getCanvas()
         c.clear(PAPER)
         c.scale(DPR, DPR)
         x, y = 40, 30
-        label(c, f"{latin.font.family} to CJK: running text in the built test font (Utsushi Test {label_})", x, y + 10, 15, MUTED)
+        label(c, f"{latin.font.family} to CJK: running text in the built test font (Byeonhwa Test {label_})", x, y + 10, 15, MUTED)
         y = paragraph(c, LATIN, latin, cjk, x, y + 10, 32, 1400, 1.4)
         for size, width in ((16, 680), (32, 1400)):
             for key, name in (("zh", "Chinese"), ("ja", "Japanese"), ("ko", "Korean")):  # key is the language

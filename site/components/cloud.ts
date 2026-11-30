@@ -1,4 +1,4 @@
-// The cloud 永 multiplies into: Utsushi's own glyphs, wave by wave of scripts, budding from
+// The cloud 永 multiplies into: Byeonhwa's own glyphs, wave by wave of scripts, budding from
 // each other as the reader scrolls. Everything here is a pure function of the scroll
 // position, so the page draws only when the reader moves.
 

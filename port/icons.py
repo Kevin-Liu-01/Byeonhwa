@@ -1,12 +1,12 @@
-"""Draw the site's icons from the logo's seal (port/logo.py).
+"""Draw the site's icons from the logo, seal A (port/logo.py).
 
     python port/icons.py      # site/public/favicon.svg, favicon.ico, apple-touch-icon.png, icon-*.png
 
-favicon.svg is the seal in the light or dark theme's red, with 写 cut through to the tab;
-favicon.ico holds it at 16 and 32 pixels. apple-touch-icon.png (180) and the web
-manifest's icon-192.png and icon-512.png are the seal to their edges, its 写 in the paper
-colour, because a home screen fills no transparency. icon-maskable-512.png is all red with
-写 inside the middle 80% that a launcher's mask never cuts.
+favicon.svg is the seal in the light or dark theme's red, its carving cut through to the tab;
+favicon.ico holds it at 16 and 32 pixels. apple-touch-icon.png (180) and the web manifest's
+icon-192.png and icon-512.png are the seal to their edges on the paper colour, because a
+home screen fills no transparency. icon-maskable-512.png is the seal on paper inside the
+middle 80% that a launcher's mask never cuts.
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ sys.path.insert(0, __file__.rsplit("/", 1)[0])  # -I drops the script folder; it
 
 import skia  # noqa: E402
 
-from logo import kanji, seal  # noqa: E402
-from site_data import svg_d  # noqa: E402
+from logo import seal  # noqa: E402
+from seal import compact_d  # noqa: E402
 from testset import ROOT  # noqa: E402
 
 PUBLIC = ROOT / "site/public"
@@ -29,8 +29,8 @@ PAPER = COLORS["paper"][0]
 
 
 def mark() -> list[tuple[skia.Path, str]]:
-    """The mark as paths, y up, each with its colour's token name: the seal."""
-    return [(seal(), "cut")]
+    """The mark as paths, y up, each with its colour's token name: seal A, even-odd."""
+    return [(seal("a")[0], "cut")]
 
 
 def fit(parts, side: float, fill: float) -> tuple[float, float, float]:
@@ -44,14 +44,14 @@ def fit(parts, side: float, fill: float) -> tuple[float, float, float]:
 
 
 def svg(parts) -> str:
-    """The mark on no ground, in the theme's colours, to the edges of its box."""
-    k, tx, ty = fit(parts, 1000, 1)
+    """The mark on no ground, in the theme's colours, to the edges of the seal's box, in
+    the compact data the page draws (half units)."""
+    _, W, H = seal("a")
     style = "".join(f".{n}{{fill:{c[0]}}}" for n, c in COLORS.items())
     dark = "".join(f".{n}{{fill:{c[1]}}}" for n, c in COLORS.items())
-    paths = "".join(f'<path class="{role}" d="{svg_d(p)}"/>' for p, role in parts)
-    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">'
-            f"<style>{style}@media (prefers-color-scheme:dark){{{dark}}}</style>"
-            f'<g transform="matrix({k:.4f} 0 0 {k:.4f} {tx:.1f} {ty:.1f})">{paths}</g></svg>')
+    paths = "".join(f'<path class="{role}" fill-rule="evenodd" d="{compact_d(p)}"/>' for p, role in parts)
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 {-2 * H:g} {2 * W:g} {2 * H:g}">'
+            f"<style>{style}@media (prefers-color-scheme:dark){{{dark}}}</style>{paths}</svg>")
 
 
 def png(parts, side: int, fill: float, ground: str | None = PAPER) -> bytes:
@@ -86,11 +86,8 @@ def main():
     (PUBLIC / "apple-touch-icon.png").write_bytes(png(parts, 180, 1))
     for side in (192, 512):
         (PUBLIC / f"icon-{side}.png").write_bytes(png(parts, side, 1))
-    # a launcher's mask keeps a circle of 80% of the side: 写's ink box's diagonal stays inside it
-    g = [(kanji(), "paper")]
-    b = g[0][0].computeTightBounds()
-    diag = (b.width() ** 2 + b.height() ** 2) ** 0.5 / max(b.width(), b.height())
-    (PUBLIC / "icon-maskable-512.png").write_bytes(png(g, 512, 0.78 / diag, COLORS["cut"][0]))
+    # a launcher's mask keeps a circle of 80% of the side: the seal's square stays inside it
+    (PUBLIC / "icon-maskable-512.png").write_bytes(png(parts, 512, 0.8 / 2**0.5))
     for name in ("favicon.svg", "favicon.ico", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"):
         print(PUBLIC / name, (PUBLIC / name).stat().st_size)
 

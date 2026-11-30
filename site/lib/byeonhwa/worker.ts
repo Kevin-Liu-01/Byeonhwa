@@ -39,25 +39,25 @@ async function onMeasure(bytes: ArrayBuffer, fileName: string) {
   try {
     font = Font.fromBytes(new Uint8Array(bytes));
   } catch {
-    throw new Error(`${fileName} is not a font Utsushi can read. It reads .ttf, .otf, .woff and .woff2 files.`);
+    throw new Error(`${fileName} is not a font Byeonhwa can read. It reads .ttf, .otf, .woff and .woff2 files.`);
   }
   const notes: string[] = [];
-  if (font.variable) notes.push("This is a variable font, so Utsushi measured its default instance.");
+  if (font.variable) notes.push("This is a variable font, so Byeonhwa measured its default instance.");
   if (font.italic) {
-    throw new Error(`${font.family} is italic. Utsushi measures upright letters, so drop the upright style of this family.`);
+    throw new Error(`${font.family} is italic. Byeonhwa measures upright letters, so drop the upright style of this family.`);
   }
   if (font.symbol) {
     throw new Error(`${font.family} is a symbol font: it draws pictures where the letters would be, so it has no Latin to measure.`);
   }
   if (font.latinCount < 20) {
-    throw new Error(`${font.family} has no Latin letters to measure, so it may be a symbol font. Utsushi measures H, E, the letters a to z and the period.`);
+    throw new Error(`${font.family} has no Latin letters to measure, so it may be a symbol font. Byeonhwa measures H, E, the letters a to z and the period.`);
   }
   const m = measure(font);
   const style = styleFrom(m, source.measure, source.cjk);
   const stress = Math.round(m.stress_deg) || 0;
   const numbers = `stem ${m.stem.toFixed(0)} · contrast ${m.contrast_straight.toFixed(2)} · stress ${stress}° · corner ${m.corner_radius.toFixed(2)} stems · face ${style.sx.toFixed(2)} × ${style.sy.toFixed(2)}`;
   const tag = hash(numbers).slice(0, 6);
-  return { type: "measured", family: font.family, numbers, notes, style, name: `Utsushi Port ${tag}`, psName: `UtsushiPort-${tag}` };
+  return { type: "measured", family: font.family, numbers, notes, style, name: `Byeonhwa Port ${tag}`, psName: `ByeonhwaPort-${tag}` };
 }
 
 function hash(s: string) {
@@ -98,16 +98,16 @@ async function onWrite(glyphs: GlyphOut[], measured: { family: string; name: str
     family: measured.name,
     style: "Regular",
     psName: measured.psName,
-    version: "Version 0.100; drawn by Utsushi in the browser",
-    copyright: `${source.copyright} Strokes traced from Noto Sans CJK SC and redrawn by Utsushi, styled from measurements of ${measured.family}.`,
-    description: `CJK drawn by Utsushi from Noto Sans CJK, styled from measurements of ${measured.family}.`,
+    version: "Version 0.100; drawn by Byeonhwa in the browser",
+    copyright: `${source.copyright} Strokes traced from Noto Sans CJK SC and redrawn by Byeonhwa, styled from measurements of ${measured.family}.`,
+    description: `CJK drawn by Byeonhwa from Noto Sans CJK, styled from measurements of ${measured.family}.`,
     license: source.license,
     licenseURL: "https://openfontlicense.org",
     glyphs: out,
     jpSubstitutions: jp,
   });
   const slug = measured.family.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "font";
-  postMessage({ type: "font", bytes, file: `utsushi-port-${slug}.ttf`, psName: measured.psName }, [bytes.buffer]);
+  postMessage({ type: "font", bytes, file: `byeonhwa-port-${slug}.ttf`, psName: measured.psName }, [bytes.buffer]);
 }
 
 self.onmessage = async (e: MessageEvent) => {

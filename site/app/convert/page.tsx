@@ -7,9 +7,9 @@ import { pageMeta } from "@/lib/meta";
 export const metadata = pageMeta({
   path: "/convert",
   title: `Port a font · ${data.name}`,
-  description: "Drop a Latin font and Utsushi draws Chinese, Japanese and Korean with its strokes on your device, then writes a font you can download.",
+  description: "Drop a Latin font and Byeonhwa draws Chinese, Japanese and Korean with its strokes on your device, then writes a font you can download.",
   card: "/og-convert.png",
-  alt: "The words Port a font over 永 and ten more glyphs that Utsushi drew from Arvo.",
+  alt: "The words Port a font over 永 and ten more glyphs that Byeonhwa drew from Arvo.",
 });
 
 export default function Page() {
