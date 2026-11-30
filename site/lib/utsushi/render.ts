@@ -766,7 +766,8 @@ function snap(pts0: Pt[], closed: boolean, short: number): Pt[] {
       const a = pts[(i - 1 + n) % n], b = pts[i % n], c = pts[(i + 1) % n], d = pts[(i + 2) % n];
       if (dist(b, c) > short) continue;
       const t1 = turn(sub(b, a), sub(c, b)), t2 = turn(sub(c, b), sub(d, c));
-      if (t1 * t2 > 0 && Math.abs(t1) > 12 && Math.abs(t2) > 12 && Math.abs(t1 + t2) > 50) {
+      // a V sharper than 40 degrees inside keeps its cut: the lines meet far past it
+      if (t1 * t2 > 0 && Math.abs(t1) > 12 && Math.abs(t2) > 12 && 50 < Math.abs(t1 + t2) && Math.abs(t1 + t2) <= 140) {
         const u = sub(b, a), v = sub(d, c);
         const den = u[0] * v[1] - u[1] * v[0];
         if (Math.abs(den) < 1e-9) continue;
@@ -1009,7 +1010,29 @@ function findHook(pts: Pt[], k: number): [Pt[], Hook] | null {
   // stem resumes within a fifth of the arm's length past the arm (1.04 to 1.13 on the
   // test set's hooks), where a kana's sweep turns over a long stretch (1.31 to 1.71)
   if (bow > 22 || back > 1.2 * arm) return null;
-  return [stemCut(q, C, i, k), { C, T, a, mode: "wedge", kind }];
+  // where the source turns on a curve (か's bowl) rather than at a corner its skeleton
+  // rounds, the stem's line runs on past the source's outer edge: the corner is held half
+  // a source stroke from the median, so the hook's outer corner reaches no farther past
+  // the source than half the port's own stroke
+  const ft = foot(C, q);
+  const off = dist(C, ft);
+  const Ch = off > HOOK_CORNER * SOURCE_STEM ? add(ft, mul(sub(C, ft), (HOOK_CORNER * SOURCE_STEM) / off)) : C;
+  return [stemCut(q, Ch, i, k), { C: Ch, T, a, mode: "wedge", kind }];
+}
+
+/** The point of a polyline nearest to P. */
+function foot(P: Pt, line: Pt[]): Pt {
+  let best = Infinity, ft: Pt = line[0];
+  for (let i = 0; i + 1 < line.length; i++) {
+    const a = line[i], ab = sub(line[i + 1], a);
+    const t = Math.min(1, Math.max(0, dot(sub(P, a), ab) / Math.max(dot(ab, ab), 1e-9)));
+    const q = add(a, mul(ab, t));
+    if (dist(P, q) < best) {
+      best = dist(P, q);
+      ft = q;
+    }
+  }
+  return ft;
 }
 
 /** The arm points up rather than back to the left. */
@@ -1041,17 +1064,19 @@ function stemCut(q: Pt[], C: Pt, i: number, k: number): Pt[] {
 }
 
 export const RISING = ["斜钩", "卧钩", "竖弯钩"];
+export const HOOK_THROAT = 0.5; // how far a hook's throat bows toward the stem's inner corner, from the chord
+export const HOOK_ROOT = 0.9; // strokes: the highest a hook's throat leaves the stem, above its corner
+export const HOOK_CORNER = 0.5; // source strokes: the farthest a hook's corner sits from the median
 
-/** A hook as a wedge: from the stem's outer corner (half a stroke past C) its underside
- * runs to the tip; its top leaves the stem's inner edge a stroke above C and curves into
- * the tip. The tip is cut like the Latin j's tail and as thick as it, scaled. */
+/** A hook as a wedge: from the stem's outer corner, rounded about C, its underside runs
+ * to the tip; its top leaves the stem's inner edge up to HOOK_ROOT strokes above C and bows
+ * into the tip. The tip is cut like the Latin j's tail and as thick as it, scaled. */
 function hookWedge(C: Pt, T: Pt, a: Pt, w: number, s: Style, kind = "竖钩"): Pt[] {
   const b = unit(sub(T, C));
   const n = unit(sub(b, mul(a, dot(b, a)))); // across the stem, toward the hook
   const L = dist(C, T);
-  const h = 0.9 * w + 0.2 * L;
+  const h = Math.min(0.9 * w + 0.2 * L, HOOK_ROOT * w); // a long arm (月's) does not heap its root higher
   const inner = sub(add(C, mul(n, w / 2)), mul(a, h));
-  const outer = sub(add(C, mul(a, w / 2)), mul(n, w / 2));
   const edge = sub(C, mul(n, w / 2));
   const [tipShare, tipCut] = RISING.includes(kind) ? [s.rise_tip, s.rise_cut] : [s.hook_tip, s.hook_cut];
   const tip = Math.max(1.0, tipShare * w);
@@ -1065,14 +1090,17 @@ function hookWedge(C: Pt, T: Pt, a: Pt, w: number, s: Style, kind = "竖钩"): P
   const t2: Pt = [T[0] - (cut[0] * tip) / 2, T[1] - (cut[1] * tip) / 2];
   const [top, bot] = dot(sub(t1, T), neg(a)) > dot(sub(t2, T), neg(a)) ? [t1, t2] : [t2, t1];
   const mid: Pt = [(inner[0] + top[0]) / 2, (inner[1] + top[1]) / 2];
-  const ctl = add(mid, mul(sub(add(C, mul(n, w / 2)), mid), 0.25)); // a shallow throat
+  const ctl = add(mid, mul(sub(add(C, mul(n, w / 2)), mid), HOOK_THROAT));
   const throat = linspace(0, 1, 12).map(
     (u): Pt => [
       (1 - u) ** 2 * inner[0] + 2 * (1 - u) * u * ctl[0] + u * u * top[0],
       (1 - u) ** 2 * inner[1] + 2 * (1 - u) * u * ctl[1] + u * u * top[1],
     ],
   );
-  return [...throat, bot, outer, edge, sub(edge, mul(a, w))]; // up the stem past a rounded corner
+  // the outer corner turns on a quarter circle about C, as the source's does, so the
+  // hook's root is as heavy as the source's and no heavier (月's 横折钩)
+  const arc = linspace(Math.PI / 2, 0, 7).map((f): Pt => add(C, mul(add(mul(n, -Math.cos(f)), mul(a, Math.sin(f))), w / 2)));
+  return [...throat, bot, ...arc, sub(edge, mul(a, w))]; // up the stem past the rounded corner
 }
 
 /** A dot (点): a short straight stroke, touching at most one other. It falls to the right
@@ -1098,12 +1126,34 @@ function isDot(st: Stroke, pts: Pt[], script = "han"): boolean {
 
 export const DOT_LEN = 2.4; // the longest a dot is drawn, in dot widths (the Latin i dot's, scaled)
 
+/** A dot is straight, along the line that best fits its median (the principal axis of
+ * points spaced evenly along it), from where its first end falls on that line to where its
+ * last does: a line from end to end would follow the median's end curls (心's left dot ends
+ * in a flick to the left) off the dot's middle. */
+function axis(pts: Pt[], n = 12): Pt[] {
+  const sl = runLengths(pts);
+  const L = last(sl);
+  if (pts.length < 3 || L < 1e-6) return linspacePts(pts[0], last(pts), n);
+  const q = linspace(0, L, 40).map((x) => at(pts, sl, x));
+  const m: Pt = [q.reduce((a, p) => a + p[0], 0) / q.length, q.reduce((a, p) => a + p[1], 0) / q.length];
+  let sxx = 0, sxy = 0, syy = 0;
+  for (const p of q) {
+    const dx = p[0] - m[0], dy = p[1] - m[1];
+    sxx += dx * dx;
+    sxy += dx * dy;
+    syy += dy * dy;
+  }
+  const th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  const d: Pt = [Math.cos(th), Math.sin(th)];
+  return linspacePts(add(m, mul(d, dot(sub(pts[0], m), d))), add(m, mul(d, dot(sub(last(pts), m), d))), n);
+}
+
 /** A dot as a teardrop, drawn straight from end to end: light where the brush lands, as
  * the Latin's contrast is (Garamond's taper, Katagami Sans's near even weight), and its
  * lower end as heavy as the Latin dot and shaped like it, round or square. */
 function drawDot(pts: Pt[], s: Style, punct = false): Path {
   if (pts[0][1] < last(pts)[1]) pts = reversed(pts); // top first: the heavy end is the lower one
-  let c = linspacePts(pts[0], last(pts), 12); // a dot is straight; the median's end curls are not
+  let c = axis(pts);
   const [D, rnd] = punct ? [s.dot_width_punct, s.dot_round_punct] : [s.dot_width, s.dot_round];
   let sl = runLengths(c);
   let L = last(sl);
@@ -1146,13 +1196,14 @@ function drawDot(pts: Pt[], s: Style, punct = false): Path {
   return out;
 }
 
-export const MITER = 1.0; // widths: an acute corner's miter is cut square to its point this far from the corner
+export const MITER = 0.75; // widths: an acute corner's miter is cut square to its point this far from the corner
 
 /** The piece that fills a sharp corner: from the corner to the end of each segment's
  * outer edge and out to where those edges meet, or straight across past a miter of
  * three widths. An acute corner (幺's foot, where two strokes meet at 25 degrees) would
  * run out to a spike two widths long, which the source never draws: its point is cut
- * square to the corner's bisector MITER widths from the corner, as Noto blunts it. */
+ * square to the corner's bisector MITER widths from the corner, and half a width for a V
+ * sharper than 40 degrees inside, as Noto blunts it. */
 function miter(Ca: Pt, ua: Pt, wa: number, Cb: Pt, ub: Pt, wb: number): Pt[] {
   const left = ua[0] * ub[1] - ua[1] * ub[0] < 0; // a right turn puts the outer side on the left
   const na = mul([-ua[1], ua[0]], left ? 1 : -1);
@@ -1164,7 +1215,8 @@ function miter(Ca: Pt, ua: Pt, wa: number, Cb: Pt, ub: Pt, wb: number): Pt[] {
     const BA = sub(B, A);
     const s_ = (BA[0] * ub[1] - BA[1] * ub[0]) / den;
     const M = add(A, mul(ua, s_));
-    const reach = MITER * Math.max(wa, wb);
+    // a V sharper than 40 degrees inside (会's 厶) is cut half a stroke from its corner
+    const reach = (Math.abs(turn(ua, ub)) < 140 ? MITER : 0.5) * Math.max(wa, wb);
     if (s_ > 0 && dist(M, C) < 3 * Math.max(wa, wb)) {
       if (dist(M, C) <= reach) return [C, A, M, B];
       const bis = unit(sub(M, C));
@@ -1268,6 +1320,7 @@ function through(strokes: Stroke[]): Stroke[] {
 }
 
 export const FLATTEST = 40.0; // degrees: the least angle a cut end makes with its stroke
+export const ENTRY_SPUR = 33.0; // degrees: a stroke's start turning less is the source's slanted entry cut; more, its own curl
 export const WOBBLE = 4.5; // face units: a segment whose median strays less than this from its chord is straight
 export const JOIN_REACH = 45.0; // source units: about half of Noto's stem, past which a median's end bends
 
@@ -1563,14 +1616,26 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
       }
     }
   }
+  // a stroke whose start (its upper end) turns as it starts, from 20 degrees within its first
+  // stretch, curls there in the source (こ's lower stroke) or carries the spur of a slanted
+  // entry cut: that start takes no entry serif or beak
+  const turned = new Set<number>();
+  if (!st.closed && pts.length >= 3) {
+    const k = pts[0][1] >= last(pts)[1] ? 0 : 1;
+    const n = pts.length;
+    const [e, p1, p2] = k === 0 ? [pts[0], pts[1], pts[2]] : [pts[n - 1], pts[n - 2], pts[n - 3]];
+    const tt = Math.abs(turn(unit(sub(p1, p2)), unit(sub(e, p1))));
+    if (st.ends[k] === "free" && !hooks.has(k) && Math.hypot(e[0] - p1[0], e[1] - p1[1]) < 0.6 * SOURCE_STEM && 20 <= tt && tt < 75) turned.add(k);
+  }
   if (!st.closed) {
     // thinning bends a stroke that sweeps down to the left (好's 撇, ん's foot, 세's ㅅ)
     // into a short spur toward the lower corner of the source's slanted cut: a last segment
     // under 0.6 of a stem that turns 30 to 75 degrees further left. It is dropped, so the
     // stroke ends on its own line. A 捺's flat foot turns right and stays; a hook is found first.
-    // A stroke's upper end, where the brush lands, takes the same spur from the source's
-    // slanted entry whichever way it turns, from 20 degrees (に's rising tick, cut aslant
-    // at its top): it runs on along its line instead, as far as the spur went
+    // A stroke's upper end, where the brush lands, turns too: under ENTRY_SPUR degrees it is
+    // the same spur from the source's slanted entry (に's rising tick, cut aslant at its
+    // top), and it runs on along its line instead, as far as the spur went; from there it is
+    // the stroke's own curl (こ's lower stroke), which stays
     const upper = pts[0][1] >= last(pts)[1] ? 0 : 1;
     for (const k of [0, 1]) {
       if (st.ends[k] === "free" && !hooks.has(k) && pts.length >= 3) {
@@ -1581,7 +1646,7 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
         const short = Math.hypot(e[0] - p1[0], e[1] - p1[1]) < 0.6 * SOURCE_STEM;
         if (short && 30 < tt && tt < 75 && d[0] < -0.2 && d[1] < -0.2 && sp[0] < 0 && Math.abs(sp[1]) < Math.abs(d[1])) {
           pts = k === 0 ? pts.slice(1) : pts.slice(0, -1);
-        } else if (short && k === upper && 20 < tt && tt < 75) {
+        } else if (short && k === upper && 20 < tt && tt < ENTRY_SPUR) {
           const end = add(p1, mul(d, Math.max(dot(sub(e, p1), d), 0.0)));
           pts = k === 0 ? [end, ...pts.slice(1)] : [...pts.slice(0, -1), end];
         }
@@ -1710,7 +1775,7 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
       // arms and leaves curves to their terminals; a stroke under three stems long
       // (a tick) gets none either
       const nearTurn = totalTurn(near);
-      const plain = nearTurn > 12 || length < 3 * s.stem;
+      const plain = nearTurn > 12 || length < 3 * s.stem || turned.has(k);
       let angle: number | null = null; // cut line, degrees from horizontal; null keeps the square end
       let sf: Pt[] | null = null;
       if (kind === "v_top" || kind === "v_bottom") {
