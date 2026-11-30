@@ -2,16 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BUCKETS, buildAtlas, countAt, layout, placeAt, zoomAt, type Atlas, type CloudData, type Layout } from "./cloud";
+import { K, move, Places, rest, warm, type Emit, type Rec } from "./morph";
 
 // The scroll story. A Latin line comes apart into its strokes and they become 永; then 永
 // multiplies into a cloud of Utsushi's own glyphs, wave by wave of scripts, that grows
-// until it dissolves into the page. Each glyph on a stage is held as Utsushi strokes: N
-// points along a median with the drawn width at each. Between stages, links carry each
-// stroke into the next stage's stroke; while a stage holds, the glyph's own drawn outline
-// shows. All of it comes from port/story.py. Native scroll drives it: nothing is captured.
+// until it dissolves into the page. Each glyph on a stage is held as Utsushi strokes, each
+// a piece of its drawn outline with the stroke's median. Between stages, links carry each
+// stroke into the next stage's stroke (./morph); while a stage holds, the glyph's own drawn
+// outline shows, and a move starts and ends on exactly that outline. All of it comes from
+// port/story.py. Native scroll drives it: nothing is captured.
 
-type Rec = { p: number[]; c: number };
-type Glyph = { d: string; a: number; s: Rec[] };
+type Glyph = { d: string; a: number; s?: Rec[] };
 type Inst = [string, number, number, number];
 type Stage = {
   key: string;
@@ -29,12 +30,12 @@ type Data = {
   glyphs: Record<string, Glyph>;
   finale: Row[];
   cloud: CloudData;
+  thin: number; // the Latin's thinnest stroke, in its em: no stroke of a move gets thinner
 };
 type Input = { id: string; name: string; numbers: string };
 // the first input's captions and finale rows, set in the server HTML before the strokes load
 export type StoryText = { captions: string[]; finale: Pick<Row, "name" | "note" | "status">[] };
 
-const N = 16;
 const BOX = { wide: [1600, 900], narrow: [900, 1600] } as const;
 const SEED = { wide: 600, narrow: 760 } as const; // 永's em on its stage, in box units
 const FIRST_HOLD = 0.3; // screens of scroll
@@ -73,71 +74,35 @@ function cloudAt(u: number, n: number) {
 }
 
 const clamp = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
-const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
-type Pts = { x: Float32Array; y: Float32Array; w: Float32Array; c: number; cx: number; cy: number };
-
-function strokeAt(data: Data, st: Stage, ii: number, k: number, rev = false): Pts {
-  const [gid, X, Y, K] = st.inst[ii];
-  const r = data.glyphs[gid].s[k];
-  const o = st.off?.[ii]?.[k] ?? [0, 0];
-  const x = new Float32Array(N), y = new Float32Array(N), w = new Float32Array(N);
-  let cx = 0, cy = 0;
-  for (let j = 0; j < N; j++) {
-    const s = rev ? N - 1 - j : j;
-    x[j] = X + r.p[3 * s] * K + o[0];
-    y[j] = Y + r.p[3 * s + 1] * K + o[1];
-    w[j] = r.p[3 * s + 2] * K;
-    cx += x[j];
-    cy += y[j];
-  }
-  return { x, y, w, c: r.c, cx: cx / N, cy: cy / N };
+/** A stroke's polygon onto the canvas, in the colour between ink and cut its red asks for. */
+function painter(ctx: CanvasRenderingContext2D, ink: string, cut: string): Emit {
+  const mix = mixer(ctx, ink, cut);
+  return (px, py, alpha, red) => {
+    if (alpha <= 0.002) return;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = mix(red);
+    ctx.beginPath();
+    ctx.moveTo(px[0], py[0]);
+    for (let i = 1; i < K; i++) ctx.lineTo(px[i], py[i]);
+    ctx.closePath();
+    ctx.fill();
+  };
 }
 
-function collapsed(p: Pts): Pts {
-  return { x: new Float32Array(N).fill(p.cx), y: new Float32Array(N).fill(p.cy), w: new Float32Array(N), c: p.c, cx: p.cx, cy: p.cy };
-}
-
-// a stroke as a filled ribbon: both edges, round ends; a closed stroke as a ring
-function ribbon(ctx: CanvasRenderingContext2D, x: ArrayLike<number>, y: ArrayLike<number>, w: ArrayLike<number>, closed: boolean) {
-  const n = x.length;
-  const nx = new Float32Array(n), ny = new Float32Array(n);
-  for (let j = 0; j < n; j++) {
-    const a = closed ? (j - 1 + n - 1) % (n - 1) : Math.max(0, j - 1);
-    const b = closed ? (j + 1) % (n - 1) : Math.min(n - 1, j + 1);
-    let tx = x[b] - x[a], ty = y[b] - y[a];
-    const l = Math.hypot(tx, ty) || 1;
-    tx /= l;
-    ty /= l;
-    nx[j] = -ty;
-    ny[j] = tx;
-  }
-  ctx.beginPath();
-  if (closed) {
-    for (let j = 0; j < n; j++) {
-      const px = x[j] + nx[j] * w[j] / 2, py = y[j] + ny[j] * w[j] / 2;
-      j ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
-    }
-    ctx.closePath();
-    for (let j = n - 1; j >= 0; j--) {
-      const px = x[j] - nx[j] * w[j] / 2, py = y[j] - ny[j] * w[j] / 2;
-      j === n - 1 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.fill("evenodd");
-    return;
-  }
-  for (let j = 0; j < n; j++) {
-    const px = x[j] + nx[j] * w[j] / 2, py = y[j] + ny[j] * w[j] / 2;
-    j ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
-  }
-  const e = n - 1, ae = Math.atan2(ny[e], nx[e]);
-  if (w[e] > 0.5) ctx.arc(x[e], y[e], w[e] / 2, ae, ae - Math.PI, true);
-  for (let j = n - 1; j >= 0; j--) ctx.lineTo(x[j] - nx[j] * w[j] / 2, y[j] - ny[j] * w[j] / 2);
-  const as = Math.atan2(ny[0], nx[0]);
-  if (w[0] > 0.5) ctx.arc(x[0], y[0], w[0] / 2, as + Math.PI, as, true);
-  ctx.closePath();
-  ctx.fill();
+function mixer(ctx: CanvasRenderingContext2D, ink: string, cut: string) {
+  const rgb = (c: string) => {
+    ctx.fillStyle = c;
+    const h = String(ctx.fillStyle);
+    return h.startsWith("#") ? [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) : null;
+  };
+  const a = rgb(ink), b = rgb(cut);
+  ctx.fillStyle = ink; // a held outline is drawn in ink
+  return (t: number) => {
+    if (t <= 0.004 || !a || !b) return t > 0.5 ? cut : ink;
+    if (t >= 0.996) return cut;
+    return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(",")})`;
+  };
 }
 
 const paths = new Map<string, Path2D>();
@@ -150,16 +115,8 @@ function outline(d: string) {
   return p;
 }
 
-function drawRest(ctx: CanvasRenderingContext2D, data: Data, st: Stage) {
-  if (st.off) {
-    st.inst.forEach((_, ii) =>
-      data.glyphs[st.inst[ii][0]].s.forEach((_, k) => {
-        const p = strokeAt(data, st, ii, k);
-        ribbon(ctx, p.x, p.y, p.w, !!p.c);
-      }),
-    );
-    return;
-  }
+function drawRest(ctx: CanvasRenderingContext2D, data: Data, P: Places, st: Stage, paint: Emit) {
+  if (st.off) return rest(P, st, data.glyphs, paint); // the measured strokes, pulled apart
   for (const [gid, X, Y, K] of st.inst) {
     ctx.save();
     ctx.translate(X, Y);
@@ -167,31 +124,6 @@ function drawRest(ctx: CanvasRenderingContext2D, data: Data, st: Stage) {
     ctx.fill(outline(data.glyphs[gid].d), "evenodd");
     ctx.restore();
   }
-}
-
-function drawMorph(ctx: CanvasRenderingContext2D, data: Data, A: Stage, B: Stage, t: number, W: number, ink: string, cut: string) {
-  const x = new Float32Array(N), y = new Float32Array(N), w = new Float32Array(N);
-  const borrow = B.key === "yong"; // the strokes 永 borrows travel in red and settle to ink
-  const alpha = ctx.globalAlpha;
-  for (const [ia, ka, ib, kb, rev] of B.link ?? []) {
-    const a = ia >= 0 ? strokeAt(data, A, ia, ka) : null;
-    const b = ib >= 0 ? strokeAt(data, B, ib, kb, !!rev) : null;
-    const s = a ?? collapsed(b!), d = b ?? collapsed(a!);
-    const lead = (b ?? a)!.cx / W; // strokes leave left to right
-    const tl = ease(clamp((t - 0.3 * lead) / 0.7));
-    const dx = d.cx - s.cx, dy = d.cy - s.cy;
-    const lift = Math.sin(Math.PI * tl) * 0.18; // a curved path, not a straight slide
-    for (let j = 0; j < N; j++) {
-      x[j] = s.x[j] + (d.x[j] - s.x[j]) * tl - dy * lift;
-      y[j] = s.y[j] + (d.y[j] - s.y[j]) * tl + dx * lift;
-      w[j] = s.w[j] + (d.w[j] - s.w[j]) * tl;
-    }
-    ctx.fillStyle = borrow && a && b ? (tl > 0.02 && tl < 0.9 ? cut : ink) : ink;
-    ctx.globalAlpha = alpha * (b ? 1 : 1 - tl); // a stroke with nowhere to go fades as it shrinks
-    ribbon(ctx, x, y, w, tl < 0.5 ? !!s.c : !!d.c);
-  }
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = ink;
 }
 
 type View = { k: number; ox: number; oy: number; dpr: number; cw: number; ch: number };
@@ -317,6 +249,7 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
     const el = stage.current!, cv = canvas.current!;
     story.current = el.parentElement;
     const ctx = cv.getContext("2d")!;
+    const places = new Places(data.glyphs);
     let raf = 0, live = false, last = "", ink = "", ink2 = "", cut = "";
     // the cloud's sprites are drawn in idle time, smallest first; until one is ready its
     // glyphs are filled paths
@@ -325,6 +258,8 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
     const w = window as unknown as { requestIdleCallback?: (f: () => void) => number; cancelIdleCallback?: (h: number) => void };
     const later = (f: () => void) => (w.requestIdleCallback ? w.requestIdleCallback(f) : globalThis.setTimeout(f, 60) as unknown as number);
     const unlater = (h: number) => (w.cancelIdleCallback ? w.cancelIdleCallback(h) : globalThis.clearTimeout(h));
+    // every stroke placed in idle time, so the first frame of a move does not wait on it
+    const warming = later(() => (["wide", "narrow"] as const).forEach((lay) => warm(places, data.stages[lay], data.glyphs)));
     const sprites = () => {
       unlater(idle);
       atlases = [];
@@ -392,23 +327,10 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
       if (cl.on) {
         drawCloud(ctx, data, L, atlases, lay, cl.v, cl.f, { k, ox: (cw - W * k) / 2, oy: (ch - H * k) / 2, dpr, cw, ch });
         ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * (cw - W * k) / 2, dpr * (ch - H * k) / 2);
-      } else if (at.a === at.b) drawRest(ctx, data, A);
-      else {
-        // the held outline dissolves into strokes as the move starts, and back as it ends
-        const fin = at.t < 0.07 && !A.off ? 1 - at.t / 0.07 : 0;
-        const fout = at.t > 0.93 && !B.off ? (at.t - 0.93) / 0.07 : 0;
-        if (fin) {
-          ctx.globalAlpha = fin;
-          drawRest(ctx, data, A);
-        }
-        if (fout) {
-          ctx.globalAlpha = fout;
-          drawRest(ctx, data, B);
-        }
-        ctx.globalAlpha = 1 - Math.max(fin, fout);
-        drawMorph(ctx, data, A, B, at.t, W, ink, cut);
-        ctx.globalAlpha = 1;
-      }
+      } else if (at.a === at.b) drawRest(ctx, data, places, A, painter(ctx, ink, cut));
+      else move(places, A, B, at.t, W, painter(ctx, ink, cut), data.thin); // from one outline's strokes exactly onto the next
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = ink;
       // labels: the measured strokes' names, then the letters 永 borrows from
       stages.forEach((st, i) => {
         const v = cl.on ? (i === n - 1 ? 1 - clamp(cl.v / 0.04) : 0) : vis(i, at);
@@ -445,6 +367,7 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
       io.disconnect();
       cancelAnimationFrame(raf);
       unlater(idle);
+      unlater(warming);
       dark.removeEventListener("change", theme);
     };
   }, [data, reduced]);
@@ -474,20 +397,16 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
 
 // ---- reduced motion: a designed still for each stage --------------------------------------
 
-function ribbonD(p: Pts) {
-  const n = N, nx: number[] = [], ny: number[] = [];
-  for (let j = 0; j < n; j++) {
-    const a = Math.max(0, j - 1), b = Math.min(n - 1, j + 1);
-    let tx = p.x[b] - p.x[a], ty = p.y[b] - p.y[a];
-    const l = Math.hypot(tx, ty) || 1;
-    tx /= l;
-    ty /= l;
-    nx.push(-ty);
-    ny.push(tx);
-  }
-  const L = Array.from({ length: n }, (_, j) => `${(p.x[j] + nx[j] * p.w[j] / 2).toFixed(1)} ${(p.y[j] + ny[j] * p.w[j] / 2).toFixed(1)}`);
-  const R = Array.from({ length: n }, (_, j) => `${(p.x[j] - nx[j] * p.w[j] / 2).toFixed(1)} ${(p.y[j] - ny[j] * p.w[j] / 2).toFixed(1)}`).reverse();
-  return `M${L.join("L")}L${R.join("L")}Z`;
+function polyD(px: Float32Array, py: Float32Array) {
+  let d = `M${px[0].toFixed(1)} ${py[0].toFixed(1)}`;
+  for (let i = 1; i < K; i++) d += `L${px[i].toFixed(1)} ${py[i].toFixed(1)}`;
+  return d + "Z";
+}
+
+function stageStrokes(data: Data, st: Stage) {
+  const out: string[] = [];
+  rest(new Places(data.glyphs), st, data.glyphs, (px, py) => out.push(polyD(px, py)));
+  return out;
 }
 
 function StageSvg({ data, st, lay }: { data: Data; st: Stage; lay: "wide" | "narrow" }) {
@@ -495,7 +414,7 @@ function StageSvg({ data, st, lay }: { data: Data; st: Stage; lay: "wide" | "nar
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className={`still-svg ${lay}`} role="img" aria-label={st.key}>
       {st.off
-        ? st.inst.flatMap((_, ii) => data.glyphs[st.inst[ii][0]].s.map((_, k) => <path key={`${ii}-${k}`} d={ribbonD(strokeAt(data, st, ii, k))} />))
+        ? stageStrokes(data, st).map((d, i) => <path key={i} d={d} />)
         : st.inst.map(([gid, X, Y, K], i) => <path key={i} d={data.glyphs[gid].d} transform={`translate(${X} ${Y}) scale(${K})`} />)}
       {st.labels.map(([t, x, y], i) => (
         <text key={i} x={x} y={y} className={st.key === "yong" ? "still-letter" : "still-label"}>
