@@ -1,6 +1,6 @@
 """Write the site's data and web fonts from the pipeline itself.
 
-    python port/site_data.py      # site/data/port.json, site/public/fonts/*.woff2, site/public/llms.txt
+    python port/site_data.py      # site/data/port.json, site/public/fonts/*.woff2
 
 Every drawing on the page comes from here: Noto's outlines of 永, its medians, and for each
 input the ported 永 with each stroke's path and the Latin letters it borrows from. The
@@ -248,10 +248,6 @@ def main():
                       (ROOT / "vendor/eb-garamond/OFL.txt", "OFL-EB-Garamond.txt")):
         (fonts / name).write_bytes(src.read_bytes())
     (fonts / "README.md").write_text(FONT_LICENSES)
-    (SITE / "public/llms.txt").write_text(
-        f"# {NAME}\n\n> {COPY['description']}\n\n" + "\n".join(f"- {s}" for s in COPY["stages"])
-        + f"\n\n{COPY['fonts']}\n\n- Source and README: {REPO}\n- Site: {URL}\n- License: MIT for the code, "
-        "SIL Open Font License 1.1 for every font it outputs.\n")
     data = {"name": NAME, "repo": REPO, "url": URL, **COPY, "letters": LETTERS, "row": ROW,
             "ui": {"sans": "/fonts/ui-sans.woff2", "mono": "/fonts/ui-mono.woff2"},
             "source": source_stages(med), "inputs": inputs,

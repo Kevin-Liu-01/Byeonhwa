@@ -1,0 +1,82 @@
+# Utsushi
+
+> Utsushi reads a Latin typeface and draws Chinese, Japanese and Korean characters with its stems, serifs, terminals and curves.
+
+Site: https://utsushi.kevinliu.studio
+Converter: https://utsushi.kevinliu.studio/convert
+Source and README: https://github.com/Kevin-Liu-01/Utsushi
+
+## How Utsushi draws
+
+- Noto Sans CJK draws most strokes of a character as their own overlapping outline.
+- Each outline is thinned to a line, and each end is marked free or joined to another stroke.
+- Each stroke takes its width and its ends from the Latin letters set beside it.
+- Every stroke is drawn again with the shapes measured from those letters.
+
+## The story
+
+The home page is a scroll story, drawn on a canvas in the style of the input chosen from Katagami Sans, Katagami Serif, Arvo and EB Garamond. Its captions, in order:
+
+1. Utsushi reads a Latin typeface and draws Chinese, Japanese and Korean with its strokes.
+2. It measures each stroke of the Latin: the stem, the bar, the bowl, the diagonal, the terminal, the tail and the dot.
+3. Each stroke of 永 takes its width and its ends from the letter it borrows from.
+
+After the stroke morph, 永 multiplies into a cloud of Utsushi's own glyphs that grows in waves:
+
+- Hanzi are drawn from the same strokes.
+- Kana keep their curves.
+- Hangul syllables are built from jamo.
+- Traditional Chinese, Hebrew, Arabic, Thai and Devanagari port the same way.
+
+## Hello in every script
+
+The page ends on hello in every script, each row marked as the input's own letters or as ported by Utsushi:
+
+- Latin: the input's own letters in every input.
+- Greek: the input's own letters in Katagami Sans, Katagami Serif and EB Garamond; ported by Utsushi in Arvo.
+- Cyrillic: the input's own letters in Katagami Sans, Katagami Serif and EB Garamond; ported by Utsushi in Arvo.
+- Chinese, simplified: ported by Utsushi in every input.
+- Chinese, traditional: ported by Utsushi in every input.
+- Japanese: ported by Utsushi in every input.
+- Korean: ported by Utsushi in every input.
+- Hebrew: ported by Utsushi in every input.
+- Arabic: ported by Utsushi in every input.
+- Thai: ported by Utsushi in every input.
+- Devanagari: ported by Utsushi in every input.
+
+## Test fonts
+
+Each input becomes an installable test font of about 4,000 glyphs. It covers the kana, the 2,350 common Hangul syllables and the 1,000 most frequent hanzi, with Japanese forms for Japanese text.
+
+## Port a font
+
+https://utsushi.kevinliu.studio/convert runs Utsushi in the browser. A measuring worker reads the font, drawing workers redraw the strokes, and the page writes the font file. Nothing is uploaded.
+
+### How do I make a CJK version of my font?
+
+1. Open the converter at https://utsushi.kevinliu.studio/convert and drop a .ttf, .otf, .woff or .woff2 file of up to 30 MB.
+2. Utsushi measures the stems, serifs, terminals and curves of its H, E, the letters a to z and the period.
+3. Web Workers on your device draw about 4,000 glyphs in that style. They cover the kana, the 2,350 common Hangul syllables and the 1,000 most frequent hanzi, with Japanese forms for Japanese text.
+4. You download a TTF. Your font never leaves your device.
+
+The font must be an upright Latin font with those letters. Utsushi refuses italic fonts, symbol fonts and files over 30 MB, and it measures a variable font at its default instance.
+
+The strokes come from Noto Sans CJK, so every font Utsushi writes is licensed under the SIL Open Font License 1.1. You need the right to make fonts from the font you drop, which many commercial licenses forbid.
+
+### Messages
+
+Every failure ends the run with one message. These are the messages, for the example fonts named in them:
+
+- For a file over 30 MB: "This file is 31 MB. Utsushi reads Latin fonts up to 30 MB, and a font this large is usually a CJK font already."
+- For a file it cannot read: "not-a-font.ttf is not a font Utsushi can read. It reads .ttf, .otf, .woff and .woff2 files."
+- For an italic: "Katagami Sans is italic. Utsushi measures upright letters, so drop the upright style of this family."
+- For a symbol font: "Webdings is a symbol font: it draws pictures where the letters would be, so it has no Latin to measure."
+- For fewer than 20 of A to Z and a to z: "The font has no Latin letters to measure, so it may be a symbol font. Utsushi measures H, E, the letters a to z and the period."
+- For a font missing a letter it measures: "Arvo has no j and x, which Utsushi measures."
+- For a font it cannot measure: "The font cannot be measured: its v does not show two strokes at 40% and 62% of the x-height."
+
+## License
+
+The code is licensed under the MIT License. Every font Utsushi writes, on the site or in the browser, is licensed under the SIL Open Font License 1.1, because its strokes come from Noto Sans CJK.
+
+Utsushi is by Kevin Liu. The test fonts are licensed under the SIL Open Font License 1.1, and their strokes come from Noto Sans CJK.
