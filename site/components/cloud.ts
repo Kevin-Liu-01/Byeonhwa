@@ -6,6 +6,8 @@ export type CloudGlyph = { d: string; b: [number, number, number, number] };
 export type CloudData = { waves: { key: string; caption: string; mark?: string[]; gids: string[] }[]; glyphs: Record<string, CloudGlyph> };
 
 export const NMAX = { wide: 640, narrow: 380 } as const;
+export const BOX = { wide: [1600, 900], narrow: [900, 1600] } as const; // the stage, in box units
+export const SEED = { wide: 600, narrow: 760 } as const; // 永's em on its stage, in box units
 const WAVE_ENDS = [18, 46, 90, 150]; // glyphs in the cloud when each wave of scripts is complete
 const WAVE_V = [0.3, 0.47, 0.62, 0.76]; // where in the cloud's scroll each wave completes
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
@@ -15,6 +17,15 @@ const ZOOM = 0.36; // the camera pulls back as the cloud's count to this power
 const GAP = 0.06; // em of paper kept between two glyphs' ink at rest
 const FLOOR = 0.4; // em: no glyph is shrunk below this to clear its neighbours
 const SEED_INK = 0.47; // half of 永's ink box, in its em (0.41 to 0.465 across the inputs)
+// From the second wave on, a wave's glyphs bud where the ring has grown past the screen's edge.
+// So each later wave sends heralds: its first glyphs bud from 永 into the middle at the size
+// the Hanzi wave had, hold there in the red while the wave's caption shows, then settle to
+// their own places. Meanwhile the waves before it step back, so the red stands out.
+const HERALDS = { wide: [0, 6, 6, 6], narrow: [0, 5, 5, 5] }; // per wave; the last wave's take its five scripts in turn
+const HERALD_REF = 0.165; // cloud scroll at which the Hanzi wave's glyphs have the heralds' size
+const SETTLE = 0.05; // share of the cloud's scroll in which heralds fly to their places
+const BACK = 0.7; // how far the earlier waves fade back while a later wave buds
+const BACK_IN = 0.03, BACK_OUT = 0.05; // the step back's ramp in, and its release after the last wave
 
 export type Layout = {
   n: number;
@@ -27,6 +38,10 @@ export type Layout = {
   phi: Float32Array; // order of dissolving, 0 first
   wave: Int8Array; // the wave each glyph comes with, or -1 for 永 and the glyphs after the last wave
   anchors: [number, number][]; // (cloud scroll, count)
+  hx: Float32Array; // a herald's spot in the middle, in the em of zRef (NaN if not a herald)
+  hy: Float32Array;
+  hs: Float32Array;
+  zRef: number;
 };
 
 function rng(seed: number) {
@@ -74,7 +89,7 @@ export function layout(cloud: CloudData, lay: "wide" | "narrow", aspect: number)
   const gid: string[] = new Array(n).fill("");
   const fx = Math.sqrt(aspect); // an ellipse as wide as the screen, at the same density
   const all = waves.flatMap((w) => w.gids);
-  const order = waves.map((w) => w.gids.slice());
+  const order = waves.map((w, k) => (k === waves.length - 1 && k > 0 ? byScript(w.gids) : w.gids.slice()));
   const hw = new Float32Array(n), hh = new Float32Array(n); // half the ink box per em of size
   s[0] = 1;
   phi[0] = 1;
@@ -141,7 +156,92 @@ export function layout(cloud: CloudData, lay: "wide" | "narrow", aspect: number)
       }
     }
   }
-  return { n, x, y, s, parent, gid, birth, phi, wave, anchors };
+  // heralds: each later wave's first glyphs, on spots spread over the part of the screen the
+  // stage shows (an ellipse inside it, clear of the edges and of the caption at the foot), at
+  // the Hanzi wave's size as near as they fit. A second generator, so the cloud is unchanged
+  const zRef = Math.pow(1 + countAt(anchors, HERALD_REF), -ZOOM);
+  const [W, H] = BOX[lay];
+  const unit = SEED[lay] * zRef; // box units to the em at zRef
+  const across = aspect >= W / H; // the screen is wider than the stage: its height bounds it
+  const vw = across ? H * aspect : W, vh = across ? H : W / aspect;
+  // spots' centres stay on the screen and above the caption; a herald may run past the edge
+  // as the Hanzi wave's glyphs do
+  const ax = Math.max(0.4, vw / 2 / unit - 0.3), up = Math.max(0.4, vh / 2 / unit - 0.45), down = Math.max(0.4, vh / 2 / unit - 0.9);
+  const hx = new Float32Array(n).fill(NaN), hy = new Float32Array(n).fill(NaN), hs = new Float32Array(n).fill(NaN);
+  const rh = rng(lay === "wide" ? 777 : 778);
+  for (let w = 1; w < ends.length; w++) {
+    const start = ends[w - 1] + 1, K = Math.min(HERALDS[lay][w] ?? 0, n - start);
+    const xs: number[] = [], ys: number[] = [], ss: number[] = [];
+    for (let k = 0; k < K; k++) {
+      const i = start + k;
+      const t = Math.sqrt((k + 0.6) / K) * (1 + (rh() - 0.5) * 0.08);
+      const th = k * GOLDEN + w * 0.9;
+      xs.push(ax * t * Math.cos(th));
+      ys.push((Math.sin(th) > 0 ? down : up) * t * Math.sin(th));
+      const ink = Math.min(1.15, Math.max(0.85, 820 / Math.max(hw[i] * 2000, hh[i] * 2000, 1)));
+      ss.push(Math.min(0.92, (0.76 + 0.12 * rh()) * ink));
+    }
+    // push apart any two whose ink would touch, then back inside the ellipse
+    for (let it = 0; it < 80; it++) {
+      for (let a = 0; a < K; a++)
+        for (let b = a + 1; b < K; b++) {
+          const dx = xs[b] - xs[a], dy = ys[b] - ys[a], d = Math.hypot(dx, dy) || 1e-6;
+          const need = 0.45 * (ss[a] + ss[b]) + GAP;
+          if (d >= need) continue;
+          const m = (need - d) / 2;
+          xs[a] -= (dx / d) * m; ys[a] -= (dy / d) * m;
+          xs[b] += (dx / d) * m; ys[b] += (dy / d) * m;
+        }
+      for (let a = 0; a < K; a++) {
+        const ry = ys[a] > 0 ? down : up, q = Math.hypot(xs[a] / ax, ys[a] / ry);
+        if (q > 1) { xs[a] /= q; ys[a] /= q; }
+      }
+    }
+    for (let k = 0; k < K; k++) {
+      hx[start + k] = xs[k];
+      hy[start + k] = ys[k];
+      hs[start + k] = ss[k];
+    }
+  }
+  return { n, x, y, s, parent, gid, birth, phi, wave, anchors, hx, hy, hs, zRef };
+}
+
+/** A wave's glyph ids with its scripts taken in turn (P:<input>:<script>:<glyph>), so the
+ * first glyphs of a wave of several scripts show each of them. */
+function byScript(gids: string[]) {
+  const groups = new Map<string, string[]>();
+  for (const g of gids) {
+    const key = g.split(":")[1] ?? ""; // C:<script>:<glyph>
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(g);
+  }
+  const lists = [...groups.values()];
+  const out: string[] = [];
+  for (let k = 0; out.length < gids.length; k++) for (const l of lists) if (k < l.length) out.push(l[k]);
+  return out;
+}
+
+/** The wave whose glyphs are budding at cloud scroll v, or -1 before the first and after the last. */
+function waveAt(L: Layout, v: number) {
+  const waves = L.anchors.length - 2;
+  for (let w = 0; w < waves; w++) if (v >= L.anchors[w][0] && v < L.anchors[w + 1][0]) return w;
+  return -1;
+}
+
+/** How far glyph i has stepped back at cloud scroll v (0 none, 1 all the way): while a later
+ * wave buds, 永 and the glyphs of the waves before it fade back. */
+export function backAt(L: Layout, i: number, v: number) {
+  const waves = L.anchors.length - 2;
+  const first = L.anchors[1][0], last = L.anchors[waves][0];
+  if (v < first || v > last + BACK_OUT) return 0;
+  const w = i === 0 ? -1 : L.wave[i];
+  // a glyph steps back once a later wave than its own is budding
+  const from = i === 0 || w < 0 ? first : w + 1 < waves ? L.anchors[w + 1][0] : Infinity;
+  if (w >= 0 && w + 1 >= waves) return 0;
+  if (i > 0 && w < 0) return 0; // the glyphs after the last wave come once the waves are done
+  const into = smooth((v - from) / BACK_IN);
+  const out = 1 - smooth((v - last) / BACK_OUT);
+  return into * out;
 }
 
 /** How red glyph i is at cloud scroll v. A wave's glyphs bud in the red while its caption
@@ -166,14 +266,26 @@ export const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 *
 /** Where glyph i is (em from 永's centre), its size and its opacity at cloud scroll v and
  * dissolve f. Opacity 0 means it is not there yet or is gone. */
 export function placeAt(L: Layout, i: number, v: number, f: number): [number, number, number, number] {
-  if (i === 0) return [0, 0, 1, 1 - smooth(f * 1.7 - 0.7)];
+  const back = backAt(L, i, v);
+  if (i === 0) return [0, 0, 1 - 0.06 * back, (1 - smooth(f * 1.7 - 0.7)) * (1 - BACK * back)];
   const tau = (v - L.birth[i]) / BUD;
   if (tau <= 0) return [0, 0, 0, 0];
   const e = easeOut(Math.min(1, tau));
+  const a = Math.min(1, e * 1.6) * (1 - smooth(f * 1.7 - L.phi[i] * 0.7)) * (1 - BACK * back);
+  if (!Number.isNaN(L.hx[i])) {
+    // a herald: from 永 to its spot in the middle (fixed on the screen as the camera pulls
+    // back), held there in the red, then to its own place as its wave ends
+    const k = L.zRef / zoomAt(L, v);
+    const sx = L.hx[i] * k, sy = L.hy[i] * k, ss = L.hs[i] * k;
+    const end = L.anchors[L.wave[i] + 1][0];
+    const u = smooth((v - (end - SETTLE)) / SETTLE);
+    const x = sx * e + (L.x[i] - sx * e) * u, y = sy * e + (L.y[i] - sy * e) * u;
+    const size = ss * (0.25 + 0.75 * e);
+    return [x, y, size + (L.s[i] - size) * u, a];
+  }
   const p = L.parent[i];
   const x = L.x[p] + (L.x[i] - L.x[p]) * e, y = L.y[p] + (L.y[i] - L.y[p]) * e;
-  const a = Math.min(1, e * 1.6) * (1 - smooth(f * 1.7 - L.phi[i] * 0.7));
-  return [x, y, L.s[i] * (0.25 + 0.75 * e), a];
+  return [x, y, L.s[i] * (0.25 + 0.75 * e) * (1 - 0.06 * back), a];
 }
 
 /** Sprite atlases: every cloud glyph drawn once at an em of B device pixels, for each B. */

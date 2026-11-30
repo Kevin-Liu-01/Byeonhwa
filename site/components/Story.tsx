@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { BUCKETS, buildAtlas, countAt, layout, placeAt, redAt, zoomAt, type Atlas, type CloudData, type Layout } from "./cloud";
+import { BOX, BUCKETS, buildAtlas, countAt, layout, placeAt, redAt, SEED, zoomAt, type Atlas, type CloudData, type Layout } from "./cloud";
 import { ease, K, move, Places, rest, warm, type Emit, type Rec } from "./morph";
 import { Seal } from "./Seal";
 
@@ -40,8 +40,6 @@ type Input = { id: string; name: string; numbers: string };
 // the first input's captions and finale rows, set in the server HTML before the strokes load
 export type StoryText = { captions: string[]; finale: Pick<Row, "name" | "note" | "status">[] };
 
-const BOX = { wide: [1600, 900], narrow: [900, 1600] } as const;
-const SEED = { wide: 600, narrow: 760 } as const; // 永's em on its stage, in box units
 const FIRST_HOLD = 0.3; // screens of scroll
 const HOLD = 0.55;
 const MOVE = 1.15;

@@ -933,6 +933,7 @@ def main():
             first["guides"] = data["guides"]
     (ROOT / "site/data/story-first.json").write_text(json.dumps(first, ensure_ascii=False, separators=(",", ":")))
     subprocess.run(["node", str(ROOT / "port/check_morph.mjs")], check=True)
+    subprocess.run(["node", str(ROOT / "port/check_waves.mjs")], check=True)
 
 
 if __name__ == "__main__":
