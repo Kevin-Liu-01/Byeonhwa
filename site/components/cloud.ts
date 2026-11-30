@@ -26,6 +26,10 @@ const HERALD_REF = 0.165; // cloud scroll at which the Hanzi wave's glyphs have 
 const SETTLE = 0.05; // share of the cloud's scroll in which heralds fly to their places
 const BACK = 0.7; // how far the earlier waves fade back while a later wave buds
 const BACK_IN = 0.03, BACK_OUT = 0.05; // the step back's ramp in, and its release after the last wave
+const CLEAR = 0.85; // how far a stepped-back glyph under a red herald fades further, so the herald stands clear
+// a herald is a whole letter: these first, where the wave has them (a dotless or joining form,
+// a vowel sign or a half form would read as something else)
+const HERALD_FIRST: Record<string, string> = { ar: "مبنت", de: "नमकत", he: "שםאב", th: "สกดม" };
 
 export type Layout = {
   n: number;
@@ -42,6 +46,10 @@ export type Layout = {
   hy: Float32Array;
   hs: Float32Array;
   zRef: number;
+  hw: Float32Array; // half the ink box per em of size
+  hh: Float32Array;
+  heralds: number[][]; // per wave, its heralds
+  memo: { v: number; boxes: [number, number, number, number][] }; // the current heralds' ink boxes at v
 };
 
 function rng(seed: number) {
@@ -203,7 +211,21 @@ export function layout(cloud: CloudData, lay: "wide" | "narrow", aspect: number)
       hs[start + k] = ss[k];
     }
   }
-  return { n, x, y, s, parent, gid, birth, phi, wave, anchors, hx, hy, hs, zRef };
+  const heralds = ends.map((_, w) => {
+    const out: number[] = [];
+    for (let i = 0; i < n; i++) if (wave[i] === w && !Number.isNaN(hx[i])) out.push(i);
+    return out;
+  });
+  return { n, x, y, s, parent, gid, birth, phi, wave, anchors, hx, hy, hs, zRef, hw, hh, heralds, memo: { v: NaN, boxes: [] } };
+}
+
+/** Whether a cloud glyph is one whole letter: a single code point (no joining, ligature or
+ * half form in its name) that is a letter, not a mark. */
+export function wholeLetter(id: string) {
+  const m = /^C:[^:]+:uni([0-9A-F]{4})$/.exec(id);
+  if (!m) return false;
+  const ch = String.fromCodePoint(parseInt(m[1], 16));
+  return /\p{L}/u.test(ch) && !/\p{M}/u.test(ch);
 }
 
 /** A wave's glyph ids with its scripts taken in turn (P:<input>:<script>:<glyph>), so the
@@ -215,7 +237,13 @@ function byScript(gids: string[]) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(g);
   }
-  const lists = [...groups.values()];
+  // each script's whole letters first, its preferred ones before the rest
+  const rank = (g: string) => {
+    const key = g.split(":")[1] ?? "", m = /uni([0-9A-F]{4})$/.exec(g);
+    const at = m ? (HERALD_FIRST[key] ?? "").indexOf(String.fromCodePoint(parseInt(m[1], 16))) : -1;
+    return (wholeLetter(g) ? 0 : 100) + (at >= 0 ? at : 50);
+  };
+  const lists = [...groups.values()].map((l) => l.map((g, k) => [rank(g), k, g] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((e) => e[2]));
   const out: string[] = [];
   for (let k = 0; out.length < gids.length; k++) for (const l of lists) if (k < l.length) out.push(l[k]);
   return out;
@@ -267,11 +295,12 @@ export const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 *
  * dissolve f. Opacity 0 means it is not there yet or is gone. */
 export function placeAt(L: Layout, i: number, v: number, f: number): [number, number, number, number] {
   const back = backAt(L, i, v);
-  if (i === 0) return [0, 0, 1 - 0.06 * back, (1 - smooth(f * 1.7 - 0.7)) * (1 - BACK * back)];
+  if (i === 0) return [0, 0, 1 - 0.06 * back, (1 - smooth(f * 1.7 - 0.7)) * (1 - BACK * back) * (back > 0 ? 1 - CLEAR * back * under(L, 0, 0, SEED_INK, SEED_INK, v) : 1)];
   const tau = (v - L.birth[i]) / BUD;
   if (tau <= 0) return [0, 0, 0, 0];
   const e = easeOut(Math.min(1, tau));
-  const a = Math.min(1, e * 1.6) * (1 - smooth(f * 1.7 - L.phi[i] * 0.7)) * (1 - BACK * back);
+  let a = Math.min(1, e * 1.6) * (1 - smooth(f * 1.7 - L.phi[i] * 0.7)) * (1 - BACK * back);
+  if (back > 0) a *= 1 - CLEAR * back * under(L, L.x[i], L.y[i], L.s[i] * L.hw[i], L.s[i] * L.hh[i], v);
   if (!Number.isNaN(L.hx[i])) {
     // a herald: from 永 to its spot in the middle (fixed on the screen as the camera pulls
     // back), held there in the red, then to its own place as its wave ends
@@ -286,6 +315,26 @@ export function placeAt(L: Layout, i: number, v: number, f: number): [number, nu
   const p = L.parent[i];
   const x = L.x[p] + (L.x[i] - L.x[p]) * e, y = L.y[p] + (L.y[i] - L.y[p]) * e;
   return [x, y, L.s[i] * (0.25 + 0.75 * e) * (1 - 0.06 * back), a];
+}
+
+/** The ink boxes of the heralds of the wave budding at v (x, y, half width, half height). */
+function heraldBoxes(L: Layout, v: number) {
+  if (L.memo.v === v) return L.memo.boxes;
+  const w = waveAt(L, v), boxes: [number, number, number, number][] = [];
+  for (const h of w >= 0 ? L.heralds[w] : []) {
+    if (L.birth[h] >= v) continue;
+    const [x, y, s, a] = placeAt(L, h, v, 0);
+    if (a > 0.05) boxes.push([x, y, s * L.hw[h], s * L.hh[h]]);
+  }
+  L.memo = { v, boxes };
+  return boxes;
+}
+
+/** 1 if an ink box (centre x, y, half extents in em) meets a red herald's, with GAP between,
+ * else 0. */
+function under(L: Layout, x: number, y: number, bw: number, bh: number, v: number) {
+  for (const [hx, hy, hw, hh] of heraldBoxes(L, v)) if (Math.abs(x - hx) < bw + hw + GAP && Math.abs(y - hy) < bh + hh + GAP) return 1;
+  return 0;
 }
 
 /** Sprite atlases: every cloud glyph drawn once at an em of B device pixels, for each B. */

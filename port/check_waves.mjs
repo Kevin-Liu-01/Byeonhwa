@@ -3,13 +3,15 @@
 // wave's caption hold, it sums the red ink of that wave's glyphs on the screen (each glyph's
 // own ink, at its size and opacity, clipped to the screen) and fails a wave whose red is under
 // the Hanzi wave's. It runs the page's own cloud (site/components/cloud.ts), laid out for the
-// screen's aspect as Story.tsx lays it out.
+// screen's aspect as Story.tsx lays it out. A later wave's heralds must each be one whole
+// letter (no mark, vowel sign, half form or joining form) and stand clear: no glyph of an
+// earlier wave that can still be seen (over 10% opacity) may meet a herald's ink box.
 //
 //   node port/check_waves.mjs [site/public/story]     prints one line per wave
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { backAt, BOX, layout, placeAt, redAt, SEED, zoomAt } from "../site/components/cloud.ts";
+import { backAt, BOX, layout, placeAt, redAt, SEED, wholeLetter, zoomAt } from "../site/components/cloud.ts";
 import { Raster } from "./check_morph.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -59,6 +61,29 @@ function inkShares(glyphs) {
   return out;
 }
 
+/** At cloud scroll v: wave w's heralds as letters, any that is not a whole letter, and how
+ * many glyphs of earlier waves that can still be seen meet a herald's ink box. */
+function heraldsAt(L, cloud, w, v) {
+  const GAP = 0.06, boxes = [];
+  const letters = [], parts = [];
+  for (const h of L.heralds[w] ?? []) {
+    const id = L.gid[h], m = /uni([0-9A-F]{4,8})/.exec(id);
+    letters.push(m ? String.fromCodePoint(parseInt(m[1].slice(0, 4), 16)) : id);
+    if (!wholeLetter(id)) parts.push(id);
+    const [x, y, s, a] = placeAt(L, h, v, 0);
+    if (a > 0.05 && L.birth[h] < v) boxes.push([x, y, s * L.hw[h], s * L.hh[h]]);
+  }
+  let touching = 0;
+  for (let i = 0; i < L.n && L.birth[i] < v; i++) {
+    if (i > 0 && (L.wave[i] < 0 || L.wave[i] >= w)) continue;
+    const [x, y, s, a] = placeAt(L, i, v, 0);
+    if (a <= 0.1) continue;
+    const bw = i === 0 ? 0.47 : s * L.hw[i], bh = i === 0 ? 0.47 : s * L.hh[i];
+    if (boxes.some(([hx, hy, hw, hh]) => Math.abs(x - hx) < bw + hw + GAP && Math.abs(y - hy) < bh + hh + GAP)) touching++;
+  }
+  return { letters: letters.join(" "), parts, touching };
+}
+
 /** The middle of wave w's caption hold, in cloud scroll (Story.tsx's caption opacity). */
 function holdOf(L, w) {
   const s0 = L.anchors[w][0], s1 = L.anchors[w + 1][0];
@@ -103,10 +128,10 @@ export function measure(data) {
     const per = [];
     for (let w = 0; w < waves; w++) {
       const v = holdOf(L, w);
-      per.push({ w, key: data.cloud.waves[w]?.key ?? String(w), v, ...redOn(L, data.cloud, ink, lay, cw, ch, w, v) });
+      per.push({ w, key: data.cloud.waves[w]?.key ?? String(w), v, ...redOn(L, data.cloud, ink, lay, cw, ch, w, v), ...heraldsAt(L, data.cloud, w, v) });
     }
     const floor = per[0].red;
-    for (const p of per) rows.push({ lay, screen: `${cw}x${ch}`, ...p, floor, ok: p.w === 0 || p.red >= floor });
+    for (const p of per) rows.push({ lay, screen: `${cw}x${ch}`, ...p, floor, ok: p.w === 0 || (p.red >= floor && !p.parts.length && !p.touching) });
   }
   return rows;
 }
@@ -119,11 +144,12 @@ function main() {
     for (const r of measure(data)) {
       bad += r.ok ? 0 : 1;
       console.log(`${r.ok ? "ok  " : "FAIL"} ${f.padEnd(14)} ${r.screen.padEnd(8)} ${r.key.padEnd(7)} at ${r.v.toFixed(3)}  red ${(r.red * 100).toFixed(2)}% of the screen` +
-        (r.w ? `  (Hanzi ${(r.floor * 100).toFixed(2)}%)  earlier waves back ${(r.back * 100).toFixed(0)}%` : ""));
+        (r.w ? `  (Hanzi ${(r.floor * 100).toFixed(2)}%)  earlier waves back ${(r.back * 100).toFixed(0)}%  heralds ${r.letters}` +
+          (r.parts.length ? `  not whole: ${r.parts.join(", ")}` : "") + (r.touching ? `  ${r.touching} seen glyph${r.touching > 1 ? "s" : ""} touching` : "") : ""));
     }
   }
   if (bad) {
-    console.error(`check_waves: ${bad} wave${bad > 1 ? "s" : ""} under the Hanzi wave's red`);
+    console.error(`check_waves: ${bad} wave${bad > 1 ? "s" : ""} failed (red under the Hanzi wave's, a herald not a whole letter, or a seen glyph touching a herald)`);
     process.exit(1);
   }
 }
