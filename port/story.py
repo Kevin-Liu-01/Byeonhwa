@@ -3,10 +3,12 @@
     python port/story.py      # site/public/story/<input>.json and site/data/story-first.json
 
 Outlines are simplified so they hold no overlaps and fill the same even-odd or not.
-Every glyph on a stage is held as strokes: a median resampled to N points and the width
-of the drawn stroke along it, so the page can carry one stroke into another and every
-frame is drawn from real Utsushi strokes. Each glyph also keeps its drawn outline, which
-the page shows while a stage holds still.
+Every glyph on a stage is also held as strokes, each a piece of its drawn outline with
+the stroke's median (port/pieces.py), so the page can carry one stroke into another and
+every frame is drawn from real Utsushi strokes. The pieces of a glyph fill exactly its
+outline, which the page shows while a stage holds still. port/check_morph.mjs then runs
+the page's own motion over every move and fails the build on a stroke that thins to a
+neck on its way or a landing that is not the glyph itself.
 
 The stages: the Latin line, the strokes Utsushi measures in it, 永 built from them (each
 stroke from the letter the pipeline says it borrows from), hanzi, kana, Hangul as jamo and
@@ -23,6 +25,7 @@ from __future__ import annotations
 import json
 import math
 import pickle
+import subprocess
 import sys
 from dataclasses import replace
 
@@ -36,13 +39,13 @@ import uharfbuzz as hb  # noqa: E402
 from build_font import contours  # noqa: E402
 from glyphs import Font  # noqa: E402
 from inputs import INPUTS  # noqa: E402
-from measure import _seg_dist, cjk_widths, measure  # noqa: E402
+from measure import cjk_widths, measure  # noqa: E402
+from pieces import drawn_pieces, latin_pieces  # noqa: E402
 from render import CENTER, draw_glyph, face_advance, glyph_parts, script_of, style_from  # noqa: E402
 from site_data import NAMES, borrowed, svg_d  # noqa: E402
 from skeleton import HEAVY_WGHT, heavy_widths, strokes  # noqa: E402
 from testset import ROOT, SOURCE, SOURCE_JP  # noqa: E402
 
-N = 16  # points per stroke
 V = ROOT / "vendor"
 FONTS = {"sc": SOURCE, "jp": SOURCE_JP, "tc": V / "noto-cjk-tc-vf/NotoSansCJKtc-VF.otf",
          "he": V / "noto-hebrew/NotoSansHebrew[wdth,wght].ttf", "ar": V / "noto-arabic/NotoSansArabic[wdth,wght].ttf",
@@ -83,24 +86,6 @@ TRY_PORT = ("he", "ar", "th", "de")  # scripts beyond CJK, kept only where they 
 
 
 # ---- geometry ------------------------------------------------------------------------------
-
-def resample(pts: np.ndarray, closed: bool) -> np.ndarray:
-    p = np.vstack([pts, pts[:1]]) if closed and not np.allclose(pts[0], pts[-1]) else pts
-    sl = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
-    if sl[-1] < 1e-6:
-        return np.repeat(p[:1], N, axis=0)
-    t = np.linspace(0, sl[-1], N)
-    return np.stack([np.interp(t, sl, p[:, 0]), np.interp(t, sl, p[:, 1])], 1)
-
-
-def record(pts: np.ndarray, polys, closed: bool) -> dict:
-    """A stroke as N points (y down) with the drawn width at each, from the outline."""
-    q = resample(pts, closed)
-    w = 2 * _seg_dist(q, polys) if polys else np.full(N, 40.0)
-    w = np.clip(w, 6, 400)
-    flat = np.column_stack([q[:, 0], -q[:, 1], w]).round(1).ravel().tolist()
-    return {"p": flat, "c": int(closed)}
-
 
 def holes(path: skia.Path, px: int = 160) -> int:
     """Counters in an outline, read from a raster: the background regions that the
@@ -198,22 +183,34 @@ def shaped(path, text: str, lang: str | None = None, wght: float = 400):
 
 
 class Glyphs:
+    """Every glyph the story sets, as its outline and advance. A glyph on a stage of the
+    morph also gets its strokes ("s"), from what drew it."""
+
     def __init__(self):
         self.table = {}
+        self.how = {}
 
     def latin(self, font: Font, g: str) -> str:
         gid = "L:" + g
         if gid not in self.table:
             path = font.skpath(g)
-            polys = font.polys(g, 16) if font.glyph(g) else []
-            sts = []
-            try:
-                sts = strokes(font, g, 60) if polys else []
-            except Exception:  # noqa: BLE001 - a space or a glyph the thinning cannot read
-                sts = []
-            self.table[gid] = {"d": svg_d(skia.Simplify(path) or path), "a": round(font.advance(g), 1),
-                               "s": [record(st.pts, polys, st.closed) for st in sts]}
+            self.table[gid] = {"d": svg_d(skia.Simplify(path) or path), "a": round(font.advance(g), 1)}
+            self.how[gid] = ("latin", font, g)
         return gid
+
+    def staged(self, gid: str, stem: float) -> None:
+        """Cut a glyph on a stage into its strokes. `stem` is the Latin input's stem."""
+        if "s" in self.table[gid]:
+            return
+        how = self.how.get(gid)
+        if how is None:
+            self.table[gid]["s"] = []
+        elif how[0] == "latin":
+            _, font, g = how
+            self.table[gid]["s"] = latin_pieces(font, g, stem) if font.glyph(g) else []
+        else:
+            _, drawn, parts = how
+            self.table[gid]["s"] = drawn_pieces(drawn, parts)
 
     def ported(self, key: str, meds, s, rep: str, adv: float, source: skia.Path | None = None) -> str:
         """A glyph drawn by Utsushi. CJK sits in the face (its advance and size from the
@@ -227,16 +224,19 @@ class Glyphs:
         out = (face_advance(adv, s) - 1000) / 2 if dx else 0.0
         cx, cy = CENTER
         fx, fy = (1.0, 1.0) if native else (s.sx, s.sy)
-        recs = []
-        for path, _, st in glyph_parts(shifted, s, rep, source):
-            polys, _ = contours(path, 1.0)
-            pts = np.array([(cx + (x - cx) * fx, cy + (y - cy) * fy) for x, y in st.pts])
-            r = record(pts, polys, st.closed)
-            r["p"] = [v + out if i % 3 == 0 else v for i, v in enumerate(r["p"])]
-            recs.append(r)
         drawn = draw_glyph(meds, s, rep, adv, source)
         self.table[key] = {"d": svg_d(skia.Simplify(drawn) or drawn),
-                           "a": round(adv if native else face_advance(adv, s), 1), "s": recs}
+                           "a": round(adv if native else face_advance(adv, s), 1)}
+
+        def parts():  # each stroke as glyph_parts draws it, moved as draw_glyph moves the glyph
+            out_ = []
+            for path, _, st in glyph_parts(shifted, s, rep, source):
+                path = skia.Path(path)
+                path.offset(out, 0)
+                pts = np.array([(cx + (x - cx) * fx + out, cy + (y - cy) * fy) for x, y in st.pts])
+                out_.append((path, pts, st.closed))
+            return out_
+        self.how[key] = ("ported", drawn, _Lazy(parts))
         return key
 
     def source(self, font: Font, g: str, tag: str) -> str:
@@ -245,6 +245,20 @@ class Glyphs:
             path = font.skpath(g)
             self.table[gid] = {"d": svg_d(skia.Simplify(path) or path), "a": round(font.advance(g), 1), "s": []}
         return gid
+
+
+class _Lazy(list):
+    """A list made only when first read: most glyphs are never on a stage."""
+
+    def __init__(self, make):
+        super().__init__()
+        self.make, self.done = make, False
+
+    def __iter__(self):
+        if not self.done:
+            self.extend(self.make())
+            self.done = True
+        return super().__iter__()
 
 
 class Medians:
@@ -386,12 +400,17 @@ def split(word, *counts):
 
 # ---- links between stages ---------------------------------------------------------------------
 
+def med(r: dict) -> np.ndarray:
+    """A stroke's median, y down."""
+    return np.array(r["m"]).reshape(-1, 2)
+
+
 def world(G: Glyphs, inst, off=None):
     """Every stroke of a stage in world units: (instance, stroke, points, length, closed)."""
     out = []
     for ii, (gid, x, y, k) in enumerate(inst):
         for si, r in enumerate(G.table[gid]["s"]):
-            p = np.array(r["p"]).reshape(-1, 3)[:, :2] * k + (x, y)
+            p = med(r) * k + (x, y)
             if off and off[ii]:
                 p = p + off[ii][si]
             out.append((ii, si, p, float(np.hypot(*np.diff(p, axis=0).T).sum()), r["c"]))
@@ -420,6 +439,16 @@ def match(A, B, diag: float):
     links += [[A[a][0], A[a][1], -1, -1, 0] for a in range(len(A)) if a not in used_a]
     links += [[-1, -1, B[b][0], B[b][1], 0] for b in range(len(B)) if b not in used_b]
     return links
+
+
+def facing(pa, la, pb, lb) -> int:
+    """1 when stroke b runs the other way to stroke a: their ends' directions disagree, so a
+    j's hook goes to a hook and its top to the top. A stroke that nearly closes on itself
+    has no direction to read, and then the nearer ends pair."""
+    ca, cb = pa[-1] - pa[0], pb[-1] - pb[0]
+    if np.hypot(*ca) > 0.3 * la and np.hypot(*cb) > 0.3 * lb:
+        return int(np.dot(ca, cb) < 0)
+    return int(math.dist(pa[0], pb[-1]) + math.dist(pa[-1], pb[0]) < math.dist(pa[0], pb[0]) + math.dist(pa[-1], pb[-1]))
 
 
 def identity(G: Glyphs, inst):
@@ -453,9 +482,7 @@ def borrow_links(G: Glyphs, latin_inst, latin_word_glyphs, yong_inst, yong_borro
 
         a = min(cands, key=fit)
         used.add(a)
-        pa = A[a][2]
-        rev = int(math.dist(pa[0], pb[-1]) + math.dist(pa[-1], pb[0]) < math.dist(pa[0], pb[0]) + math.dist(pa[-1], pb[-1]))
-        links.append([A[a][0], A[a][1], bi, bk, rev])
+        links.append([A[a][0], A[a][1], bi, bk, facing(A[a][2], A[a][3], pb, lb)])
     links += [[A[a][0], A[a][1], -1, -1, 0] for a in range(len(A)) if a not in used]
     return links
 
@@ -468,7 +495,7 @@ def explode(G: Glyphs, inst, amount: float):
         if not recs:
             out.append(None)
             continue
-        cents = [np.array(r["p"]).reshape(-1, 3)[:, :2].mean(0) * k for r in recs]
+        cents = [med(r).mean(0) * k for r in recs]
         mid = np.mean(cents, axis=0)
         offs = []
         for c in cents:
@@ -488,6 +515,9 @@ def build(label: str, path, G: Glyphs, M: Medians, src_m, cw, holds: dict) -> di
     chars = [c for c in LATIN_LINE]
     lw_chars = chars[:len(lw)] if len(lw) == len(chars) else [""] * len(lw)
     yong = port_word(G, M, s, label, "sc", "永")
+    m = measure(latin)
+    for gid, *_ in lw + yong:
+        G.staged(gid, m["stem"])
 
     stages = {"wide": [], "narrow": []}
     for lay, (W, H) in (("wide", WIDE), ("narrow", NARROW)):
@@ -537,8 +567,10 @@ def build(label: str, path, G: Glyphs, M: Medians, src_m, cw, holds: dict) -> di
             finale.append({"name": name, "status": status, "note": note, "inst": [], "width": 0, "rtl": False})
     cl = cloud(label, latin, s, M, holds)
     captions = CAPTIONS + [w["caption"] for w in cl["waves"]]
+    # the thinnest stroke of the Latin, which no stroke of the morph may thin below
+    thin = min(m[k] for k in ("stem", "bar", "o_top", "o_bottom", "o_side"))
     return {"input": NAMES[label][0], "name": NAMES[label][1], "captions": captions,
-            "stages": stages, "finale": finale, "cloud": cl}
+            "stages": stages, "finale": finale, "cloud": cl, "thin": round(float(thin), 1)}
 
 
 # ---- the cloud ------------------------------------------------------------------------------
@@ -675,7 +707,7 @@ def part_labels(G: Glyphs, inst, chars, off):
             continue
         seen.add(ch)
         recs = G.table[gid]["s"]
-        pts = [np.array(r["p"]).reshape(-1, 3)[:, :2] for r in recs]
+        pts = [med(r) for r in recs]
         length = [np.hypot(*np.diff(q, axis=0).T).sum() for q in pts]
         if ch == "i":
             pick = int(np.argmin(length))  # the dot
@@ -683,7 +715,7 @@ def part_labels(G: Glyphs, inst, chars, off):
             pick = int(np.argmax([abs(q[-1, 0] - q[0, 0]) - abs(q[-1, 1] - q[0, 1]) for q in pts]))  # the bar
         else:
             pick = int(np.argmax(length))
-        p = np.array(recs[pick]["p"]).reshape(-1, 3)[:, :2] * k + (x, y) + (off[ii][pick] if off and off[ii] else 0)
+        p = med(recs[pick]) * k + (x, y) + (off[ii][pick] if off and off[ii] else 0)
         top = len(out) % 2 == 0
         c = p.mean(0)
         out.append([NAMED[ch], round(float(c[0]), 1), round(float(p[:, 1].min() - 75 if top else p[:, 1].max() + 90), 1)])
@@ -731,6 +763,7 @@ def main():
             first["n"] = len(data["stages"]["wide"])
             first["caption"] = data["captions"][0]
     (ROOT / "site/data/story-first.json").write_text(json.dumps(first, ensure_ascii=False, separators=(",", ":")))
+    subprocess.run(["node", str(ROOT / "port/check_morph.mjs")], check=True)
 
 
 if __name__ == "__main__":
