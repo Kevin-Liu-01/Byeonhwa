@@ -530,20 +530,25 @@ def borrow_links(G: Glyphs, latin_inst, latin_word_glyphs, yong_inst, yong_borro
     A = world(G, latin_inst, off)
     B = world(G, yong_inst)
     used, links = set(), []
-    for b, (bi, bk, pb, lb, _) in enumerate(B):
+    for b, (bi, bk, pb, lb, closed) in enumerate(B):
         # the first letter in PRIORITY that this stroke borrows from and that still has a free
-        # stroke in the line: its own, or the stand-in's one stroke that shows the wanted part
+        # stroke in the line: its own, or the stand-in's one stroke that shows the wanted part.
+        # An open stroke never takes a closed one (o's bowl): a ring cannot open into a bent
+        # stroke without thinning on the way.
+        fits = lambda a: a not in used and (closed or not A[a][4])
         want, cands = None, []
         for ch in PRIORITY:
             if ch not in yong_borrow[bk]:
                 continue
             if ch in letters:
-                cands = [a for a, (ai, *_) in enumerate(A) if ai in letters[ch] and a not in used]
+                cands = [a for a, (ai, *_) in enumerate(A) if ai in letters[ch] and fits(a)]
+                if ch == "H" and cands:  # H lends its bar, as the parts stage names it
+                    cands = [max(cands, key=lambda a: abs(A[a][2][-1, 0] - A[a][2][0, 0]) - abs(A[a][2][-1, 1] - A[a][2][0, 1]))]
             elif STAND_IN.get(ch) in letters:
                 for ai in letters[STAND_IN[ch]]:
                     strokes = [a for a, (aj, *_) in enumerate(A) if aj == ai]
                     pick = strokes[stand_in_stroke([A[a][2] for a in strokes], ch)]
-                    cands = [pick] if pick not in used else []
+                    cands = [pick] if fits(pick) else []
                     if cands:
                         break
             if cands:

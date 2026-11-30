@@ -35,6 +35,8 @@ export type Placed = {
 export const clamp = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 export const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+const LANDED = 0.998; // a stroke this far through its move is drawn where it lands: the rest is
+// under a pixel, and drawing it would only set straight edges between pixels
 
 /** The median's direction at each point, read over two points each way, so the frame
  * turns smoothly round a sharp corner and a sample near it does not swing. */
@@ -364,7 +366,8 @@ export function move(P: Places, A: MoveStage, B: MoveStage, t: number, W: number
     const a = ia >= 0 ? P.get(A, ia, ka) : null;
     const b = ib >= 0 ? P.get(B, ib, kb, !!rev) : null;
     const lead = (b ?? a)!.cx / W;
-    const tl = ease(clamp((t - 0.3 * lead) / 0.7));
+    const e = ease(clamp((t - 0.3 * lead) / 0.7));
+    const tl = e > LANDED ? 1 : e;
     if (a && b && same(A, B, ia, ka, ib, kb, rev)) {
       slide(a, b, tl, PX, PY); // the same stroke, moved: it keeps its shape
       emit(PX, PY, 1, 0);
