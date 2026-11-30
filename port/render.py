@@ -531,7 +531,7 @@ def _miter(Ca, ua, wa, Cb, ub, wb) -> np.ndarray:
     return np.array([C, A, B])
 
 
-def _straighten(st: Stroke, reach: float) -> Stroke:
+def _straighten(st: Stroke, reach: float, long_joins: bool = False) -> Stroke:
     """A median bends over its last stretch: into a junction toward the junction's centre,
     and at a free end toward one corner of the source's slanted cut. A joined end would then
     be cut across the stroke it meets, and a free end would be classed by the bend. Each end
@@ -548,7 +548,16 @@ def _straighten(st: Stroke, reach: float) -> Stroke:
         sl = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(q, axis=0).T))])
         if sl[-1] < 4.5 * reach:
             continue
-        a, b = _at(q, sl, reach), _at(q, sl, 2.5 * reach)
+        r = reach
+        if long_joins and st.ends[k] != "free" and sl[-1] >= 4.5 * 1.6 * reach:
+            # a long stroke bends into what it meets over more (你's vertical), where it ran
+            # straight before the bend; 目's frame turns a corner within that stretch
+            a, b = _at(q, sl, 1.6 * reach), _at(q, sl, 4 * reach)
+            run = q[(sl > 1.6 * reach) & (sl < 4 * reach)]
+            n = np.array([-(a - b)[1], (a - b)[0]]) / max(np.hypot(*(a - b)), 1e-9)
+            if not len(run) or np.abs((run - b) @ n).max() < 2 * WOBBLE:
+                r = 1.6 * reach
+        a, b = _at(q, sl, r), _at(q, sl, 2.5 * r)
         d = _unit(a - b)
         bend = abs(_turn(d, _unit(q[0] - a)))  # degrees
         if bend < (12 if st.ends[k] == "free" else 1):  # a joined end hides inside what it meets
@@ -556,7 +565,7 @@ def _straighten(st: Stroke, reach: float) -> Stroke:
         if st.ends[k] == "free" and (k == finish or bend > 60
                                      or abs(_turn(_unit(b - _at(q, sl, 4 * reach)), d)) > 8):
             continue
-        q = np.vstack([a + d * reach, a, q[sl > reach]])
+        q = np.vstack([a + d * r, a, q[sl > r]])
         pts = q if k == 0 else q[::-1]
     return replace(st, pts=pts) if pts is not st.pts else st
 
@@ -612,11 +621,13 @@ def _reach(strokes: list[Stroke], drawn: list[tuple], s: Style) -> dict[int, Str
     return out
 
 
-def _corners(strokes: list[Stroke], drawn: list[tuple], s: Style) -> dict[int, skia.Path]:
+def _corners(strokes: list[Stroke], drawn: list[tuple], s: Style,
+             source: skia.Path | None = None) -> dict[int, skia.Path]:
     """Two joined ends that meet (子's 撇 and vertical) make a corner, as a 横折 does inside
     one stroke, and get the same miter: the outer edges run on until they meet. A free end
-    is left out, since its own cut does not follow the miter. Returns, per stroke, the piece
-    to add to its body."""
+    is left out, since its own cut does not follow the miter. With the source's outline, the
+    miter stops where the source's ink does (Ζ's foot). Returns, per stroke, the piece to
+    add to its body."""
     cx, cy = CENTER
     bodies = [d[0] for d in drawn]
     ends = []
@@ -643,7 +654,11 @@ def _corners(strokes: list[Stroke], drawn: list[tuple], s: Style) -> dict[int, s
             if not 25 <= turn < 170:
                 continue
             piece = skia.Path()
-            _poly(piece, _miter(Pi, ui, width(i, Pi, ui), Pj, -uj, width(j, Pj, uj)))
+            wi, wj = width(i, Pi, ui), width(j, Pj, uj)
+            _poly(piece, _miter(Pi, ui, wi, Pj, -uj, wj))
+            edges_ = _ink_edge(source, Pi, ui, -uj, max(wi, wj)) if source is not None else []
+            if edges_:
+                piece = _op(piece, _beyond(Pi, edges_, max(wi, wj)), skia.PathOp.kDifference_PathOp)
             out[i] = _op(out[i], piece, skia.PathOp.kUnion_PathOp) if i in out else piece
     return out
 
@@ -692,18 +707,40 @@ def _joins(strokes: list[Stroke], drawn: list[tuple], s: Style) -> dict[int, dic
 
 def _op(a: skia.Path, b: skia.Path, op) -> skia.Path:
     """skia's boolean op. It can fail on near-degenerate input, so it is tried again with b
-    moved by a hundredth of a unit, and a is kept as it was if that fails too."""
-    for dx, dy in ((0.0, 0.0), (0.013, 0.007), (-0.011, 0.017)):
+    moved by a hundredth of a unit, then with a simplified and b moved by a tenth (М's
+    point, where a miter meets its own segments), and a is kept as it was if all fail."""
+    tries = [(a, 0.0, 0.0), (a, 0.013, 0.007), (a, -0.011, 0.017)]
+    simple = skia.Simplify(a)
+    if simple is not None:
+        tries += [(simple, 0.0, 0.0), (simple, 0.13, 0.07), (simple, -0.11, 0.17)]
+    for aa, dx, dy in tries:
         bb = skia.Path(b)
         if dx:
             bb.offset(dx, dy)
         try:
-            out = skia.Op(a, bb, op)
+            out = skia.Op(aa, bb, op)
         except RuntimeError:
             continue
         if out is not None:
             return out
-    return a
+    # last, a rebuilt on an eighth-unit grid, which drops the slivers skia cannot order
+    polys, fill = _source_polys(a)
+    grid = skia.Path()
+    grid.setFillType(fill)
+    for q in polys:
+        q = np.round(np.asarray(q) * 8) / 8
+        q = q[np.r_[True, np.any(np.diff(q, axis=0) != 0, axis=1)]]
+        if len(q) < 3:
+            continue
+        grid.moveTo(*q[0])
+        for p in q[1:]:
+            grid.lineTo(*p)
+        grid.close()
+    try:
+        out = skia.Op(grid, b, op)
+    except RuntimeError:
+        out = None
+    return out if out is not None else a
 
 
 def _round_corner(source: skia.Path, P, ua, ub, turn: float) -> bool:
@@ -784,6 +821,129 @@ def _corner_serif(s: Style, P, ua, ub, wa, wb, la, lb):
                      np.array([0.0, 1.0 if top else -1.0]), np.array([1.0, 0.0]))
 
 
+def _unbend_tail(pts: np.ndarray, k: int, reach: float) -> np.ndarray:
+    """A free end whose last `reach` units bend more than 25 degrees off the stroke's line
+    (thinning heads for the corner of А's slanted foot) runs on along that line instead,
+    as far as the tail went."""
+    q = pts if k == 1 else pts[::-1]
+    j, arc = len(q) - 1, 0.0
+    while j > 1 and arc + math.dist(q[j], q[j - 1]) <= reach:
+        arc += math.dist(q[j], q[j - 1])
+        j -= 1
+    if j >= len(q) - 1:
+        return pts
+    d = _unit(q[j] - q[j - 1])
+    t = q[-1] - q[j]
+    if abs(_turn(d, t)) <= 25:
+        return pts
+    q = np.vstack([q[:j + 1], q[j] + d * max(float(np.dot(t, d)), 0.0)])
+    return q if k == 1 else q[::-1]
+
+
+def _ink_edge(source: skia.Path, P, ua, ub, w: float) -> list:
+    """Where the source's ink stops beyond a sharp corner at P, along the axis nearest the
+    corner's outer bisector and, for a corner that points aslant (Σ's foot), along the
+    other axis too: [(axis, coordinate, sign)], axis 1 for y, nearest axis first. The
+    median's corner can sit just past the ink (thinning runs И's to the baseline), so each
+    edge is found from either side. Empty when no ink is near enough to measure."""
+    out = _unit(np.asarray(ua, float) - np.asarray(ub, float))
+    first = 1 if abs(out[1]) >= abs(out[0]) else 0
+    axes = [first] + ([1 - first] if abs(out[1 - first]) > math.sin(math.radians(20)) else [])
+    ink = lambda q: source.contains(float(q[0]), float(q[1]))
+    found = []
+    for axis in axes:
+        sign = 1.0 if out[axis] > 0 else -1.0
+        step = np.zeros(2)
+        step[axis] = sign
+        side = np.zeros(2)
+        side[1 - axis] = 1.0
+        edges = []
+        for off in (0.0, -w / 4, w / 4):
+            q = np.asarray(P, float) + side * off
+            inside = ink(q)
+            r = 0.0
+            while r < 3 * SOURCE_STEM and ink(q + step * (r + 2) * (1 if inside else -1)) == inside:
+                r += 2
+            if r < 3 * SOURCE_STEM:
+                edges.append(float(q[axis] + sign * (r if inside else -r)))
+        if edges:
+            found.append((axis, (max(edges) if sign > 0 else min(edges)), sign))
+    return found
+
+
+def _beyond(P, edges: list, w: float) -> skia.Path:
+    """The region past the source's ink edges (see _ink_edge) around a corner at P, as far
+    as a miter of width w can reach."""
+    R = 4 * w
+    box = skia.Path()
+    for axis, at, sign in edges:
+        if axis == 1:
+            box.addRect(skia.Rect.MakeLTRB(P[0] - R, min(at, at + sign * R), P[0] + R, max(at, at + sign * R)))
+        else:
+            box.addRect(skia.Rect.MakeLTRB(min(at, at + sign * R), P[1] - R, max(at, at + sign * R), P[1] + R))
+    return box
+
+
+def _crotch(Ca, ua, wa, Cb, ub, wb, edge):
+    """A sharp corner's block up to where the source's ink stops: N's foot is solid from
+    the baseline to where its diagonal leaves the stem. Cutting the two segments at that
+    edge would otherwise leave a slit between their inner edges and a notch where a
+    leaning end meets the edge. The block runs between the four edges' crossings of the
+    ink edge and up to the inner edges' meeting. None where the miter does not reach the
+    ink edge or the inner edges do not meet near the corner."""
+    axis, at, sign = edge
+    ua, ub = np.asarray(ua, float), np.asarray(ub, float)
+    if abs(ua[axis]) < 1e-3 or abs(ub[axis]) < 1e-3:
+        return None
+    left = (ua[0] * ub[1] - ua[1] * ub[0]) < 0
+    na = np.array([-ua[1], ua[0]]) * (1 if left else -1)
+    nb = np.array([-ub[1], ub[0]]) * (1 if left else -1)
+    den = ua[0] * ub[1] - ua[1] * ub[0]
+    if abs(den) < 1e-6:
+        return None
+
+    def meet(A, B):
+        s_ = ((B - A)[0] * ub[1] - (B - A)[1] * ub[0]) / den
+        return A + ua * s_
+
+    Ca, Cb = np.asarray(Ca, float), np.asarray(Cb, float)
+    ai, ao, bi, bo = Ca - na * wa / 2, Ca + na * wa / 2, Cb - nb * wb / 2, Cb + nb * wb / 2
+    inner, outer = meet(ai, bi), meet(ao, bo)
+    if (outer[axis] - at) * sign <= 0 or (inner[axis] - at) * sign > 0:
+        return None
+    if math.dist(inner, Ca) > 4 * max(wa, wb):
+        return None
+    on = lambda A, u: A + u * ((at - A[axis]) / u[axis])
+    pts = np.array([inner, on(ai, ua), on(ao, ua), on(bo, ub), on(bi, ub)])
+    if np.abs(pts - Ca).max() > 4 * max(wa, wb):
+        return None
+    c = pts.mean(axis=0)
+    return pts[np.argsort(np.arctan2(pts[:, 1] - c[1], pts[:, 0] - c[0]))]
+
+
+def _stem_head(s: Style, P, edge, ua, ub, wa, wb, la, lb):
+    """N's top left: where a stem meets a diagonal at the top, the stem's head serif runs
+    out on the side away from the diagonal (И's top right, M's tops). A bottom corner is
+    left flat, as N's and V's are."""
+    axis, at, sign = edge
+    if axis != 1 or sign < 0:
+        return None
+    upright = lambda u: abs(u[0]) < math.sin(math.radians(20))
+    level = lambda u: abs(u[1]) < math.sin(math.radians(20))
+    if upright(ua) and not upright(ub) and not level(ub):
+        v, d, wv, lv = -np.asarray(ua), np.asarray(ub), wa, la
+    elif upright(ub) and not upright(ua) and not level(ua):
+        v, d, wv, lv = np.asarray(ub), -np.asarray(ua), wb, lb
+    else:
+        return None
+    if v[1] > 0 or lv < 2.5 * s.stem or not s.head:
+        return None
+    reach = s.head["reach_left"]
+    left, right = (reach, 0.0) if d[0] > 0 else (0.0, reach)
+    return _to_world(_serif(wv, s.stem, left, right, s.head["depth"], s.head["tip"]),
+                     np.array([float(P[0]), at]), np.array([0.0, 1.0]), np.array([1.0, 0.0]))
+
+
 def _terminal(s: Style, u) -> tuple:
     """The Latin curved terminal that points the way this stroke end does."""
     ang = math.degrees(math.atan2(u[1], u[0]))
@@ -815,6 +975,18 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
                 if found:
                     pts = found[0]
                     hooks[k] = found[1:]
+    if not st.closed and script not in ("other", "latin"):
+        # the same spur on a CJK stroke that sweeps down to the left (好's 撇, ん's foot, 세's
+        # ㅅ): a last segment under 0.6 of a stem that turns 30 to 75 degrees further left,
+        # toward the lower corner of the source's slanted cut. It is dropped, so the stroke
+        # ends on its own line. A 捺's flat foot turns right and stays; a hook is found first
+        for k in (0, 1):
+            if st.ends[k] == "free" and k not in hooks and len(pts) >= 3:
+                e, p1, p2 = (pts[0], pts[1], pts[2]) if k == 0 else (pts[-1], pts[-2], pts[-3])
+                d, sp = _unit(p1 - p2), _unit(e - p1)
+                if (math.dist(e, p1) < 0.6 * SOURCE_STEM and 30 < abs(_turn(d, sp)) < 75
+                        and d[0] < -0.2 and d[1] < -0.2 and sp[0] < 0 and abs(sp[1]) < abs(d[1])):
+                    pts = pts[1:] if k == 0 else pts[:-1]
     if not st.closed and script in ("other", "latin"):
         # thinning bends a slanted end cut (ส's tail) into a short spur: the stroke ends where
         # its line does, and the port's own terminal finishes it
@@ -823,6 +995,8 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
                 e, p1, p2 = (pts[0], pts[1], pts[2]) if k == 0 else (pts[-1], pts[-2], pts[-3])
                 if math.dist(e, p1) < 0.9 * SOURCE_STEM and abs(_turn(p1 - p2, e - p1)) > 35:
                     pts = pts[1:] if k == 0 else pts[:-1]
+                elif len(pts) >= 4:
+                    pts = _unbend_tail(pts, k, 0.45 * SOURCE_STEM)
     pts = _snap(pts, st.closed, short=0.75 * s.stem)
     segs, turns, loop = _split(pts, st.closed, close=0.45 * s.stem)
     if st.closed and not loop and len(segs) == 1:  # a ring (ㅇ, ゜) has no corner: close it smoothly
@@ -870,7 +1044,7 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
         widths[i] = widths[i] * (ramp if k == 0 else ramp[::-1])
     # corners: each segment runs half the other's width past the corner, squaring it. A turn
     # past 100 degrees (横撇) gets a miter instead: the outer edges run on until they meet
-    miters, rounds, corner_serifs = [], [], []
+    miters, rounds, corner_serifs, flats = [], [], [], []
     for i in range(len(curves) - 1):
         a, b = curves[i], curves[i + 1]
         ua, ub = _unit(a[-1] - a[-2]), _unit(b[1] - b[0])
@@ -887,6 +1061,15 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
             widths[i + 1] = np.insert(widths[i + 1], 0, wb)
         elif abs(turns[i]) < 170:
             miters.append(_miter(a[-1], ua, wa, b[0], ub, wb))
+            edges_ = _ink_edge(source, a[-1], ua, ub, max(wa, wb)) if source is not None else []
+            if edges_:
+                flats.append((a[-1], edges_, max(wa, wb)))
+                crotch = _crotch(a[-1], ua, wa, b[0], ub, wb, edges_[0])
+                if crotch is not None:
+                    miters.append(crotch)
+                if script == "latin":
+                    la, lb = (np.hypot(*np.diff(v, axis=0).T).sum() for v in (a, b))
+                    corner_serifs.append(_stem_head(s, a[-1], edges_[0], ua, ub, wa, wb, la, lb))
     if loop is False and st.closed and len(curves) > 1:
         a, b = curves[-1], curves[0]
         ua, ub = _unit(a[-1] - a[-2]), _unit(b[1] - b[0])
@@ -1018,40 +1201,82 @@ def draw_stroke(st: Stroke, s: Style, glyph_mid_y: float, script: str = "han",
     # back within the cutter's reach, and a stroke's two ends can sit close (ด's bowl and
     # foot): so each end piece is drawn apart and cut by its own cutter, and the rest of the
     # stroke is left whole
-    reach = {k: r for k, _, r in cuts}
+    # The reach runs back across segments: a stroke whose last segment is shorter than the
+    # reach (好's 撇 after its tip) has the segment before it cut too, or that segment's
+    # squared corner would stand out past the cut
+    radius = {k: r for k, _, r in cuts}
+    lens = [float(np.hypot(*np.diff(c, axis=0).T).sum()) for c in curves]
+    if len(radius) == 2:
+        radius = {k: min(r, sum(lens) / 2) for k, r in radius.items()}
+    reach = {}
+    for k in radius:
+        reach[k] = skia.Path()
+        reach[k].setFillType(skia.PathFillType.kWinding)
     pieces = []
     for i, (c, w) in enumerate(zip(curves, widths)):
         s0 = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(c, axis=0).T))])
-        s1 = s0[-1] - s0
-        lim = {k: r for k, r in reach.items() if i == (0 if k == 0 else len(curves) - 1)}
-        if len(lim) == 2:
-            lim = {k: min(r, s0[-1] / 2) for k, r in lim.items()}
+        d = {0: s0 + sum(lens[:i]), 1: s0[-1] - s0 + sum(lens[i + 1:])}
         keep = np.ones(len(c), bool)
-        for k, r in lim.items():
-            keep &= (s0 if k == 0 else s1) > r
+        for k, r in radius.items():
+            keep &= d[k] > r
         pieces.append((c[keep], w[keep]))
-        for k, r in lim.items():
-            near = (s0 if k == 0 else s1) <= r + 3 * STEP
-            near[[0] if k == 0 else [-1]] = True
-            end_ = skia.Path()
-            end_.setFillType(skia.PathFillType.kWinding)
+        for k, r in radius.items():
+            near = d[k] <= r + 3 * STEP
+            if i == (0 if k == 0 else len(curves) - 1):
+                near[[0] if k == 0 else [-1]] = True
             if near.sum() >= 2:
-                _ribbon(end_, c[near], w[near], closed=False)
-            reach[k] = end_
+                _ribbon(reach[k], c[near], w[near], closed=False)
+    # a sharp corner stops where the source's ink does: И's stems meet its diagonal on the
+    # baseline and the x-height, as N's do, where a miter would run on past them in a spike.
+    # Each piece is cut on its own, as skia cannot always order the joined outline
+    beyond = None
+    if flats:
+        beyond = skia.Path()
+        for P, edge_, w in flats:
+            beyond.addPath(_beyond(P, edge_, w))
+
+    def trim(p: skia.Path) -> skia.Path:
+        return _op(p, beyond, skia.PathOp.kDifference_PathOp) if beyond is not None else p
+
+    cut_pieces = []  # pieces cut at an ink edge come back from skia wound either way: unioned
     for c, w in pieces:
         if len(c) >= 2:
-            _ribbon(path, c, w, closed=loop)
+            if beyond is None:
+                _ribbon(path, c, w, closed=loop)
+            else:
+                rib = skia.Path()
+                rib.setFillType(skia.PathFillType.kWinding)
+                _ribbon(rib, c, w, closed=loop)
+                cut_pieces.append(trim(skia.Simplify(rib) or rib))
+    # a miter fills a corner the source has ink in: past that ink (б's near U-turn, where
+    # the outer edges meet far off) it is cut back to the source grown by a quarter stem
+    held = None
+    if source is not None and miters:
+        rim = skia.Path()
+        skia.Paint(Style=skia.Paint.kStroke_Style, StrokeWidth=0.5 * s.stem,
+                   StrokeJoin=skia.Paint.kRound_Join).getFillPath(source, rim)
+        held = _op(source, rim, skia.PathOp.kUnion_PathOp)
     for m in miters:
-        _poly(path, m)
+        if beyond is None and held is None:
+            _poly(path, m)
+        else:
+            mp = skia.Path()
+            _poly(mp, m)
+            if held is not None:
+                mp = _op(mp, held, skia.PathOp.kIntersect_PathOp)
+            cut_pieces.append(trim(mp))
     for P, r in rounds:
         path.addCircle(P[0], P[1], r)
     path = skia.Simplify(path) or path
+    for piece in cut_pieces:
+        if not piece.isEmpty():
+            path = _op(path, piece, skia.PathOp.kUnion_PathOp) if not path.isEmpty() else piece
     for k, cut, _ in cuts:
         cp = skia.Path()
         _poly(cp, cut)
         piece = skia.Simplify(reach[k]) or reach[k]
         if not piece.isEmpty():
-            piece = _op(piece, cp, skia.PathOp.kDifference_PathOp)
+            piece = trim(_op(piece, cp, skia.PathOp.kDifference_PathOp))
             path = _op(path, piece, skia.PathOp.kUnion_PathOp) if not path.isEmpty() else piece
     extras += [("poly", q) for q in corner_serifs if q is not None]
     sharp = skia.Path()
@@ -1295,10 +1520,15 @@ def _keep_counters(out: skia.Path, source: skia.Path, s: Style, body: skia.Path 
     src = _holes(source)
     marks = [_interior(h) for h in src]
 
+    # the source's ink, grown to the port's weight: what lies in a counter's outline but is
+    # ink in the source (Θ's bar, an island) is not cut away with the counter
+    grow = max(0.0, s.stem - SOURCE_STEM) / 2 + 3
+    held = _op(source, band(source, 2 * grow), skia.PathOp.kUnion_PathOp)
+
     def cut(path, h, c, f):
         p = skia.Path()
         _poly(p, c + (h - c) * f)
-        return _op(path, p, skia.PathOp.kDifference_PathOp)
+        return _op(path, _op(p, held, skia.PathOp.kDifference_PathOp), skia.PathOp.kDifference_PathOp)
 
     def carve(path, sealed=True):
         if sealed:
@@ -1424,10 +1654,58 @@ def _knots(source: skia.Path, s: Style) -> skia.Path:
 SOURCE_STEM = 78.4  # Noto Sans CJK's vertical at wght 400, the width the source strokes are drawn at
 
 
+def _through(strokes: list[Stroke]) -> list[Stroke]:
+    """Thinning splits a stroke where another leaves it: に's left stem is two strokes
+    meeting where its hook turns off. Two junction ends that meet (within 0.45 of a stem)
+    and run on in one line (within 25 degrees) are one stroke again, so it is drawn
+    through the junction without a notch. The straightest pairs join first."""
+    def heading(st, k):  # out of the stroke at end k, over its last stretch
+        q = st.pts if k == 1 else st.pts[::-1]
+        sl = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(q[::-1], axis=0).T))])
+        back = _at(q[::-1], sl, min(1.5 * JOIN_REACH, sl[-1]))
+        return _unit(q[-1] - back)
+
+    ends = [(i, k) for i, st in enumerate(strokes) if not st.closed and len(st.pts) >= 2
+            for k in (0, 1) if st.ends[k] == "junction"]
+    pairs = []
+    for x in range(len(ends)):
+        for y in range(x + 1, len(ends)):
+            (i, ki), (j, kj) = ends[x], ends[y]
+            if i == j:
+                continue
+            Pi = strokes[i].pts[0 if ki == 0 else -1]
+            Pj = strokes[j].pts[0 if kj == 0 else -1]
+            if math.dist(Pi, Pj) > 0.45 * SOURCE_STEM:
+                continue
+            turn = abs(_turn(heading(strokes[i], ki), -heading(strokes[j], kj)))
+            if turn <= 25:
+                pairs.append((turn, i, ki, j, kj))
+    used, merged, gone = set(), [], set()
+    for turn, i, ki, j, kj in sorted(pairs):
+        if i in used or j in used:
+            continue
+        used |= {i, j}
+        a, b = strokes[i], strokes[j]
+        qa = a.pts if ki == 1 else a.pts[::-1]  # runs into the junction
+        qb = b.pts if kj == 0 else b.pts[::-1]  # runs out of it
+        mid = (qa[-1] + qb[0]) / 2
+        la = np.hypot(*np.diff(qa, axis=0).T).sum()
+        lb = np.hypot(*np.diff(qb, axis=0).T).sum()
+        merged.append(Stroke(np.vstack([qa[:-1], mid, qb[1:]]), False,
+                             [a.ends[1 - ki], b.ends[1 - kj]], a.heavy if la >= lb else b.heavy))
+        gone |= {i, j}
+    if not merged:
+        return strokes
+    return [st for n, st in enumerate(strokes) if n not in gone] + merged
+
+
 def _drawn(strokes: list[Stroke], s: Style, ch: str, source: skia.Path | None = None) -> list[tuple[Stroke, tuple]]:
     """Each stroke with draw_stroke's (body, sharp parts, end kinds), its joined ends put
     back on their lines and, where one sticks out of the stroke it meets, tapered into it."""
-    strokes = [_straighten(st, JOIN_REACH) for st in strokes]
+    cjk = script_of(ch) not in ("other", "latin")
+    strokes = [_straighten(st, JOIN_REACH, long_joins=cjk) for st in strokes]
+    if cjk:  # letters keep the strokes thinning gives
+        strokes = _through(strokes)
     if source is not None and script_of(ch) in ("other", "latin"):
         strokes = _landed(strokes)
     if source is not None and _devanagari(ch):
@@ -1443,9 +1721,26 @@ def _drawn(strokes: list[Stroke], s: Style, ch: str, source: skia.Path | None = 
     for i, st in _reach(strokes, drawn, s).items():
         strokes[i] = st
         drawn[i] = draw_stroke(st, s, mid, script, punct, edge=edges.get(i), source=src)
-    for i, taper in _joins(strokes, drawn, s).items():
+    tapers = _joins(strokes, drawn, s)
+    for i, taper in tapers.items():
         drawn[i] = draw_stroke(strokes[i], s, mid, script, punct, taper, edge=edges.get(i), source=src)
-    for i, piece in _corners(strokes, drawn, s).items():
+    if s.beak:
+        # a beak that hangs into the next stroke (隹's bars, 85 units apart, under Arvo's beak
+        # of 1.3 stems) closes the cell between them: that stroke goes without its beak
+        for i, (body, sharp, kinds) in enumerate(drawn):
+            if sharp.isEmpty() or not any(kd == "beak" for _, kd in kinds):
+                continue
+            others = _union([d[0] for j, d in enumerate(drawn) if j != i])
+            if others.isEmpty():
+                continue
+            near = skia.Path()
+            skia.Paint(Style=skia.Paint.kStroke_Style, StrokeWidth=0.4 * s.stem).getFillPath(others, near)
+            near = _op(others, near, skia.PathOp.kUnion_PathOp)
+            if not _op(sharp, near, skia.PathOp.kIntersect_PathOp).isEmpty():
+                plain = draw_stroke(strokes[i], replace(s, beak=0.0), mid, script, punct, tapers.get(i),
+                                    edge=edges.get(i), source=src)
+                drawn[i] = (body, plain[1], plain[2])
+    for i, piece in _corners(strokes, drawn, s, src).items():
         drawn[i] = (_op(drawn[i][0], piece, skia.PathOp.kUnion_PathOp),) + tuple(drawn[i][1:])
     return list(zip(strokes, drawn))
 

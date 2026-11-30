@@ -98,7 +98,8 @@ def record(pts: np.ndarray, polys, closed: bool) -> dict:
 def holes(path: skia.Path, px: int = 160) -> int:
     """Counters in an outline, read from a raster: the background regions that the
     background around the glyph cannot reach. A counter thinner than a pixel at this
-    size does not count."""
+    size does not count, nor one under 4 pixels, which is the raster closing an acute
+    crotch (И's stem and diagonal) at some sizes and not others."""
     b = path.computeTightBounds()
     k = (px - 8) / max(b.width(), b.height(), 1)
     surf = skia.Surface(px, px)
@@ -113,18 +114,62 @@ def holes(path: skia.Path, px: int = 160) -> int:
     for sy, sx in [(0, 0)] + [tuple(q) for q in np.argwhere(~ink)]:
         if seen[sy, sx]:
             continue
-        stack, touches = [(sy, sx)], False
+        stack, touches, area = [(sy, sx)], False, 0
         seen[sy, sx] = True
         while stack:
             y, x = stack.pop()
+            area += 1
             if y in (0, px - 1) or x in (0, px - 1):
                 touches = True
             for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
                 if 0 <= ny < px and 0 <= nx < px and not seen[ny, nx]:
                     seen[ny, nx] = True
                     stack.append((ny, nx))
-        count += not touches
+        count += not touches and area >= 4
     return count
+
+
+def crossings(path: skia.Path, y: float, least: float = 8.0) -> int:
+    """How many strokes a level line at y crosses. A run or a gap under `least` units does
+    not count."""
+    b = path.computeTightBounds()
+    xs = np.arange(b.left() - 4, b.right() + 6, 2.0)
+    runs, start = [], None
+    for x in xs:
+        on = path.contains(float(x), y)
+        if on and start is None:
+            start = x
+        elif not on and start is not None:
+            if runs and start - runs[-1][1] < least:
+                runs[-1] = (runs[-1][0], x)
+            else:
+                runs.append((start, x))
+            start = None
+    return sum(1 for a, z in runs if z - a >= least)
+
+
+def past(port: skia.Path, src: skia.Path) -> float:
+    """How far a port's ink runs past its source's on any side, in units: a miter that runs
+    on past the source's corner (И's foot below the baseline, Ζ's past its bar)."""
+    a, b = port.computeTightBounds(), src.computeTightBounds()
+    return max(b.left() - a.left(), a.right() - b.right(), b.top() - a.top(), a.bottom() - b.bottom())
+
+
+LINES = (0.25, 0.5, 0.75)  # of the x-height or cap height
+
+
+def stems_match(port: skia.Path, src: skia.Path, height: float) -> list[str]:
+    """Where a ported letter's strokes cross a level line a different number of times from
+    its source's: И's two stems and diagonal are three at each line, and a miter that runs
+    a stem into the diagonal makes two. A bar may sit a little higher or lower than the
+    source's (a twelfth of the height), so the source is read at three lines around each."""
+    bad = []
+    for f in LINES:
+        got = crossings(port, f * height)
+        near = {crossings(src, (f + d) * height) for d in (-1 / 12, 0.0, 1 / 12)}
+        if got not in near:
+            bad.append(f"{got} strokes at {f:.2f} for {crossings(src, f * height)}")
+    return bad
 
 
 # ---- glyphs -----------------------------------------------------------------------------------
@@ -255,6 +300,22 @@ def letter_scale(latin: Font, m: dict, ns: Font, m_ns: dict, ch: str) -> tuple[f
     return latin.advance(latin.glyph(ref)) / ns.advance(ns.glyph(ref)), sy
 
 
+def letter_faults(meds, s, ch: str, advance: float, src: skia.Path, height: float) -> list[str]:
+    """What keeps a ported letter out of the page: a counter lost or added, a stroke lost
+    or merged at a level line, or ink past the source's outline by more than 0.7 stems.
+    Strokes and extent are read without serifs and beaks, which the input adds on purpose."""
+    bad = []
+    got, want = holes(draw_glyph(meds, s, ch, advance, src)), holes(src)
+    if got != want:
+        bad.append(f"{got} counters for {want}")
+    plain = draw_glyph(meds, replace(s, head=None, foot=None, beak=0.0), ch, advance, src)
+    bad += stems_match(plain, src, height)
+    over = past(plain, src)
+    if over > 0.7 * s.stem:
+        bad.append(f"ink {over / s.stem:.2f} stems past the source")
+    return bad
+
+
 def letters_word(G: Glyphs, M: Medians, latin: Font, m: dict, label: str, text: str):
     """Greek or Cyrillic for an input that has none. A letter the script shares with Latin
     is the input's own (Р is its P); every other letter is drawn from Noto Sans's strokes in
@@ -273,9 +334,9 @@ def letters_word(G: Glyphs, M: Medians, latin: Font, m: dict, label: str, text: 
         meds = [replace(st, pts=st.pts * (sx, sy)) for st in M.get("ns", g)]
         src = skia.Path(ns.skpath(g))
         src.transform(skia.Matrix.Scale(sx, sy))
-        got, want = holes(draw_glyph(meds, s, ch, ns.advance(g) * sx, src)), holes(src)
-        if got != want:
-            print(f"  {label} {ch}: {got} counters for {want}")
+        bad = letter_faults(meds, s, ch, ns.advance(g) * sx, src, m["cap"] if ch.isupper() else m["xheight"])
+        if bad:
+            print(f"  {label} {ch}: " + "; ".join(bad))
             return None
         gid = G.ported(f"P:{label}:ns:{g}", meds, s, ch, ns.advance(g) * sx, src)
         out.append((gid, 0.0, 0.0, G.table[gid]["a"]))
