@@ -14,10 +14,12 @@ The stages: the Latin line, the strokes Utsushi measures in it, 永 built from t
 stroke from the letter the pipeline says it borrows from), hanzi, kana, Hangul as jamo and
 then as syllables, and Traditional Chinese with Hebrew. Links say which stroke of one stage
 becomes which stroke of the next. The finale sets "hello" in every script, each marked
-ported or source: a script is ported only where Utsushi keeps every counter of the source
-glyphs in all four inputs. Greek and Cyrillic come with the Latin input; an input without
-them takes the letters they share with Latin from its own Latin, and the rest are drawn
-from Noto Sans's strokes in its measures.
+ported or source: a row is ported in an input only where every glyph of it passes
+port/legible.py's gate at the size the finale shows on a phone, and otherwise shows its
+source. Greek and Cyrillic come with the Latin input; an input without them takes the
+letters they share with Latin from its own Latin, and the rest are drawn from Noto Sans's
+strokes in its measures. The cloud's glyphs pass the same gate, and one that fails is
+left out.
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ import uharfbuzz as hb  # noqa: E402
 from build_font import contours  # noqa: E402
 from glyphs import Font  # noqa: E402
 from inputs import INPUTS  # noqa: E402
+from legible import VISION, check, finale_glyphs, medians_in_face, plain_style, same, source_in_face, vision, word_parts  # noqa: E402
 from measure import cjk_widths, measure  # noqa: E402
 from pieces import drawn_pieces, latin_pieces  # noqa: E402
 from render import CENTER, draw_glyph, face_advance, glyph_parts, script_of, style_from  # noqa: E402
@@ -51,8 +54,9 @@ FONTS = {"sc": SOURCE, "jp": SOURCE_JP, "tc": V / "noto-cjk-tc-vf/NotoSansCJKtc-
          "he": V / "noto-hebrew/NotoSansHebrew[wdth,wght].ttf", "ar": V / "noto-arabic/NotoSansArabic[wdth,wght].ttf",
          "th": V / "noto-thai/NotoSansThai[wdth,wght].ttf", "de": V / "noto-devanagari/NotoSansDevanagari[wdth,wght].ttf",
          "ns": V / "noto-sans/NotoSans[wdth,wght].ttf"}
-SOURCE_NAMES = {"tc": "Noto Sans CJK TC", "he": "Noto Sans Hebrew", "ar": "Noto Sans Arabic",
-                "th": "Noto Sans Thai", "de": "Noto Sans Devanagari", "ns": "Noto Sans"}
+SOURCE_NAMES = {"sc": "Noto Sans CJK SC", "jp": "Noto Sans CJK JP", "tc": "Noto Sans CJK TC",
+                "he": "Noto Sans Hebrew", "ar": "Noto Sans Arabic", "th": "Noto Sans Thai",
+                "de": "Noto Sans Devanagari", "ns": "Noto Sans"}
 # Greek and Cyrillic letters drawn like Latin ones: an input without them takes these from its own Latin
 SHARED = dict(zip("АВЕКМНОРСТХаеорсухΑΒΕΖΗΙΚΜΝΟΡΤΥΧο", "ABEKMHOPCTXaeopcyxABEZHIKMNOPTYXo"))
 LATIN_LINE = "Hello, jovial scripts"
@@ -83,7 +87,7 @@ FINALE = [("Latin", "latin", "Hello"), ("Greek", "latin", "Γειά σας"), ("
           ("Chinese, simplified", "sc", "你好"), ("Chinese, traditional", "tc", "哈囉"), ("Japanese", "jp", "こんにちは"),
           ("Korean", "sc", "안녕하세요"), ("Hebrew", "he", "שלום"), ("Arabic", "ar", "مرحبا"),
           ("Thai", "th", "สวัสดี"), ("Devanagari", "de", "नमस्ते")]
-TRY_PORT = ("he", "ar", "th", "de")  # scripts beyond CJK, kept only where they hold up; TC is the CJK pipeline itself
+TRY_PORT = ("he", "ar", "th", "de")  # scripts beyond CJK, drawn from their Noto sources' medians
 
 
 # ---- geometry ------------------------------------------------------------------------------
@@ -304,6 +308,32 @@ def port_word(G: Glyphs, M: Medians, s, label: str, src: str, text: str, lang=No
     return out
 
 
+def legible(M: Medians, s, src: str, g: str, ch: str | None, rep: str, label: str) -> list[str]:
+    """The gate's faults for one ported glyph (port/legible.py), or none."""
+    reg = M.regular(src)
+    meds = M.get(src, g, ch)
+    other = script_of(rep) == "other"
+    sp, adv = reg.skpath(g), reg.advance(g)
+    drawn = draw_glyph(meds, s, rep, adv, sp if other else None)
+    plain = draw_glyph(meds, plain_style(s), rep, adv, sp if other else None)
+    v = check(drawn, plain, source_in_face(sp, s, rep, adv), s, medians_in_face(meds, s, rep, adv))
+    return v.faults()
+
+
+def word_faults(M: Medians, s, label: str, src: str, text: str, lang=None) -> list[str]:
+    """Every glyph of a finale word that fails the gate, as "glyph: faults"."""
+    reg = M.regular(src)
+    out = []
+    for g, *_ in shaped(FONTS[src], text, lang):
+        ch = next((c for c in text if reg.glyph(c) == g), None)
+        if not M.get(src, g, ch):
+            continue
+        bad = legible(M, s, src, g, ch, ch or text[0], label)
+        if bad:
+            out.append(f"{g}: " + ", ".join(bad))
+    return out
+
+
 def letters_style(m: dict, m_ns: dict):
     """The input's own Latin measures, for letters drawn from Noto Sans: style_from keeps
     how a source pairs with its own Latin, and Noto Sans's Greek and Cyrillic are its Latin."""
@@ -335,6 +365,7 @@ def letter_faults(meds, s, ch: str, advance: float, src: skia.Path, height: floa
     over = past(plain, src)
     if over > 0.7 * s.stem:
         bad.append(f"ink {over / s.stem:.2f} stems past the source")
+    bad += check(draw_glyph(meds, s, ch, advance, src), plain, src, s, medians_in_face(meds, s, ch, advance)).faults()
     return bad
 
 
@@ -365,9 +396,9 @@ def letters_word(G: Glyphs, M: Medians, latin: Font, m: dict, label: str, text: 
     return out
 
 
-def source_word(G: Glyphs, M: Medians, src: str, text: str):
+def source_word(G: Glyphs, M: Medians, src: str, text: str, lang=None):
     reg = M.regular(src)
-    return [(G.source(reg, g, src), xo, yo, adv) for g, xo, yo, adv in shaped(FONTS[src], text)]
+    return [(G.source(reg, g, src), xo, yo, adv) for g, xo, yo, adv in shaped(FONTS[src], text, lang)]
 
 
 def latin_word(G: Glyphs, font: Font, path, text: str):
@@ -559,26 +590,64 @@ def build(label: str, path, G: Glyphs, M: Medians, src_m, cw, holds: dict) -> di
             status, note = "source", f"From {NAMES[label][1]}"
         elif src == "latin":
             word = letters_word(G, M, latin, measure(latin), label, text)
-            status = "ported" if word else "missing"
-            note = "Ported by Utsushi" if word else f"{NAMES[label][1]} has no {name}"
-        elif src in ("sc", "jp", "tc") or holds.get(src):
-            word = port_word(G, M, s, label, src, text, {"jp": "ja", "tc": "zh-Hant"}.get(src))
             status, note = "ported", "Ported by Utsushi"
+            if not word:  # a letter fails: the row shows Noto Sans's own
+                word = source_word(G, M, "ns", text)
+                status, note = "source", f"From {SOURCE_NAMES['ns']}: Utsushi's port does not hold at this size"
         else:
-            word = source_word(G, M, src, text)
-            status, note = "source", f"From {SOURCE_NAMES[src]}: Utsushi loses its counters"
+            lang = {"jp": "ja", "tc": "zh-Hant"}.get(src)
+            bad = word_faults(M, s, label, src, text, lang)
+            holds["ko" if name == "Korean" else src] = not bad
+            if bad:
+                print(f"  {label} {name}: " + "; ".join(bad))
+                word = source_word(G, M, src, text, lang)
+                status, note = "source", f"From {SOURCE_NAMES[src]}: Utsushi's port does not hold at this size"
+            else:
+                word = port_word(G, M, s, label, src, text, lang)
+                status, note = "ported", "Ported by Utsushi"
         if word:
             row = line(word, 1000, 0, 0)
             finale.append({"name": name, "status": status, "note": note, "inst": row,
                            "width": round(sum(a for *_, a in word), 1), "rtl": src in ("he", "ar")})
         else:
             finale.append({"name": name, "status": status, "note": note, "inst": [], "width": 0, "rtl": False})
+    read_rows(G, M, s, label, latin, finale, holds)
     cl = cloud(label, latin, s, M, holds)
     captions = CAPTIONS + [w["caption"] for w in cl["waves"]]
     # the thinnest stroke of the Latin, which no stroke of the morph may thin below
     thin = min(m[k] for k in ("stem", "bar", "o_top", "o_bottom", "o_side"))
     return {"input": NAMES[label][0], "name": NAMES[label][1], "captions": captions, "guides": guides(latin),
             "stages": stages, "finale": finale, "cloud": cl, "thin": round(float(thin), 1)}
+
+
+def read_rows(G: Glyphs, M: Medians, s, label: str, latin: Font, finale: list, holds: dict) -> None:
+    """The second check: macOS Vision reads each ported row of a script it reads, from the
+    source and from the port, at the finale's phone size (port/legible.py). A row whose port
+    Vision reads otherwise shows its source."""
+    m = measure(latin)
+    jobs, rows = {}, {}
+    for i, (name, src, text) in enumerate(FINALE):
+        if finale[i]["status"] != "ported":
+            continue
+        key = "ns" if src == "latin" else src
+        lang = VISION.get("cyrillic" if name == "Cyrillic" else "ko" if name == "Korean" else key)
+        if lang is None or name == "Greek":
+            continue
+        gl = finale_glyphs(M, s, key, text, latin, m)
+        jobs[(name, "source")] = (word_parts(gl, source=True), lang)
+        jobs[(name, "port")] = (word_parts(gl), lang)
+        rows[name] = (i, key, text)
+    got = vision(jobs, ROOT / f"proofs/legible/ocr-{label}")
+    for name, (i, key, text) in rows.items():
+        want, (read_, reads) = got[(name, "source")][0], got[(name, "port")]
+        if same(read_, want):
+            continue
+        print(f"  {label} {name}: Vision reads {reads} for {want!r}")
+        holds["ko" if name == "Korean" else key] = False
+        lang = {"jp": "ja", "tc": "zh-Hant"}.get(key)
+        word = source_word(G, M, key, text, lang)
+        finale[i] = {"name": name, "status": "source", "note": f"From {SOURCE_NAMES[key]}: Utsushi's port does not hold at this size",
+                     "inst": line(word, 1000, 0, 0), "width": round(sum(a for *_, a in word), 1), "rtl": key in ("he", "ar")}
 
 
 # ---- the cloud ------------------------------------------------------------------------------
@@ -604,10 +673,11 @@ def compact_d(path: skia.Path) -> tuple[str, list[int]]:
 
 def cloud(label: str, latin: Font, s, M: Medians, holds: dict) -> dict:
     """The glyphs 永 multiplies into, wave by wave, as compact outlines in this input's
-    style. Every glyph is Utsushi's: CJK from the pipeline, the other scripts only where
-    they hold (and each glyph keeps its source's counters here), Greek and Cyrillic only
-    for an input without them, each passing letter_faults. Seeds and layout are the page's."""
-    glyphs, waves = {}, []
+    style. Every glyph is Utsushi's and passes the finale's gate (port/legible.py); one that
+    fails is left out and counted. The other scripts come only where their finale row holds
+    in this input, Greek and Cyrillic only for an input without them, each passing
+    letter_faults. Seeds and layout are the page's."""
+    glyphs, waves, left = {}, [], []
 
     def keep(gid, path):
         d, b = compact_d(path)
@@ -616,13 +686,20 @@ def cloud(label: str, latin: Font, s, M: Medians, holds: dict) -> dict:
             return gid
         return None
 
+    def passes(src, g, ch, rep):
+        bad = legible(M, s, src, g, ch, rep, label)
+        if bad:
+            left.append(f"{src}:{ch or g}")
+            print(f"  cloud {label} {src} {ch or g}: " + ", ".join(bad) + ", left out")
+        return not bad
+
     for key, caption, src, chars, _lang in WAVES:
         reg = M.regular(src)
         gids = []
         for ch in chars:
             g = reg.glyph(ch)
             meds = M.get(src, g, ch) if g else None
-            if meds:
+            if meds and passes(src, g, ch, ch):
                 gids.append(keep(f"C:{src}:{g}", draw_glyph(meds, s, ch, reg.advance(g))))
         waves.append({"key": key, "caption": caption, "mark": [MARK[key]], "gids": [g for g in gids if g]})
 
@@ -648,9 +725,8 @@ def cloud(label: str, latin: Font, s, M: Medians, holds: dict) -> dict:
                     if b.height() < 250 or reg.advance(g) < 150:  # marks and joiners are not glyphs of their own
                         continue
                     path = draw_glyph(meds, s, word[0], reg.advance(g), sp)
-                    if holes(path) != holes(sp):
-                        print(f"  cloud {label} {src} {g}: counters differ, left out")
-                        continue
+                if not passes(src, g, ch, ch or word[0]):
+                    continue
                 gid = keep(f"C:{src}:{g}", path)
                 if gid:
                     more.append(gid)
@@ -672,6 +748,7 @@ def cloud(label: str, latin: Font, s, M: Medians, holds: dict) -> dict:
             sp.transform(skia.Matrix.Scale(sx, sy))
             bad = letter_faults(meds, ls, ch, ns.advance(g) * sx, sp, m["cap"] if ch.isupper() else m["xheight"])
             if bad:
+                left.append(f"ns:{ch}")
                 print(f"  cloud {label} {ch}: " + "; ".join(bad) + ", left out")
                 continue
             gid = keep(f"C:ns:{g}", draw_glyph(meds, ls, ch, ns.advance(g) * sx, sp))
@@ -683,7 +760,7 @@ def cloud(label: str, latin: Font, s, M: Medians, holds: dict) -> dict:
     if more:
         list_ = ", ".join(named[:-1]) + " and " + named[-1] if len(named) > 1 else named[0]
         waves.append({"key": "more", "caption": f"{list_} {'port' if len(named) > 1 else 'ports'} the same way.", "mark": named, "gids": more})
-    return {"waves": waves, "glyphs": glyphs}
+    return {"waves": waves, "glyphs": glyphs, "left": len(left)}
 
 
 def yong_letters(s, M: Medians):
@@ -734,34 +811,15 @@ def main():
     M = Medians()
     src = Font(SOURCE, 400)
     src_m, cw = measure(src), cjk_widths(src)
-    styles = {label: style_from(measure(Font(path, 400)), src_m, cw) for label, path, _ in INPUTS}
-    # which extra scripts hold up: every counter of the source kept, in every input
-    holds, report = {}, {}
-    words = {src: text for name, src, text in FINALE if src in TRY_PORT}
-    for src in TRY_PORT:
-        reg = M.regular(src)
-        ok = True
-        for g, *_ in shaped(FONTS[src], words[src]):
-            meds = M.get(src, g)
-            if not meds or not reg.glyph(g):
-                continue
-            want = holes(reg.skpath(g))
-            for label, s in styles.items():
-                got = holes(draw_glyph(meds, s, words[src][0], reg.advance(g), reg.skpath(g)))
-                if got != want:
-                    ok = False
-                    report.setdefault(src, []).append(f"{g} {label}: {got} counters for {want}")
-        holds[src] = ok
-    print("holds", holds)
-    for src, lines in report.items():
-        print(" ", src, "; ".join(lines[:6]))
     OUT.mkdir(parents=True, exist_ok=True)
     first = None
     for label, path, _ in INPUTS:
         G = Glyphs()
+        holds = {}  # per script, whether its finale row passes the gate in this input
         data = build(label, path, G, M, src_m, cw, holds)
         data["glyphs"] = G.table
         data["holds"] = holds
+        print(label, "holds", holds, "cloud left out", data["cloud"].pop("left"))
         (OUT / f"{data['input']}.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
         print(label, f"{(OUT / (data['input'] + '.json')).stat().st_size / 1024:.0f} KB")
         if first is None:  # the first paint: the Latin line of the default input, no strokes

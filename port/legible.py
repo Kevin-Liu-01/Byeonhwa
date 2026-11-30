@@ -1,0 +1,716 @@
+"""Whether a ported glyph reads as its source at the size the finale sets it on a phone.
+
+    python port/legible.py [--ocr] [--debug] [--out DIR] [--inputs A,B] [src ...]
+
+A port redraws each source median at the Latin's stroke width and ends. Where a feature of
+the source is smaller than the new stroke (a loop, a counter, a short hook, a dense stack of
+strokes) it can collapse into a ball, a spur or a clot. The gate compares the port with its
+source on a raster at the finale's size on a 390-wide phone, in device pixels at 3x:
+
+  - counters: every counter of the source is open in the port, with an area of at least
+    MIN_COUNTER CSS px² and COUNTER_SHARE of the source's, and the port closes none the
+    source leaves open. A counter the port keeps open without closing it is reported as a
+    leak, not a fault;
+  - ink outside: no port ink falls outside the source grown by half the port's stroke;
+  - undrawn: no stretch of a source median is left without port ink;
+  - gaps: across every gap between two source strokes, the port leaves a run of background
+    the eye sees;
+  - balls: no ink is thicker than any stroke or dot the input draws where the source is no
+    thicker than a stroke;
+  - spurs: no ink much thinner than the port's stroke stands a quarter stroke or more
+    outside the source, where the source is not thin itself.
+
+Ink outside, balls and spurs are read on the port drawn without the input's serifs and
+beaks, which the input adds on purpose. The second check reads each finale word with macOS
+Vision (port/ocr.swift), from the source and from every port, at five sizes around the
+phone's, for the scripts Vision reads; the most common read stands. port/story.py runs both
+on every finale row and the gate on every cloud glyph. Run alone, this script checks the
+finale rows of every input in about a minute, prints one line per script and input, and
+draws the rows into proofs/legible/ with gate.json beside them.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+sys.path.insert(0, __file__.rsplit("/", 1)[0])  # -I drops the script folder; it holds only our code
+
+import numpy as np  # noqa: E402
+import skia  # noqa: E402
+
+from render import CENTER, _source_polys, dist_to, face_advance, script_of  # noqa: E402
+
+# a finale row's em on a 390-wide phone, in CSS px: the row's svg is 72 px high for its
+# 1300-unit view box (site/app/site.css, .row-word), measured from the page with Playwright
+PHONE_EM = 55.4
+DPR = 3  # device pixels per CSS px on the phones the site is read on
+MIN_COUNTER = 2.0  # CSS px²: the smallest counter the eye finds at that size
+COUNTER_SHARE = 0.2  # of the source counter's area
+NEAR_SHUT = 1.0  # CSS px: a source gap narrower than this reads as shut, so a port that shuts it adds no counter
+OUTSIDE = 1.0  # CSS px²: ink outside the grown source over this fails
+BLOB = 1.0  # CSS px²: a ball or a spur over this fails
+THICK = 0.62  # a ball is ink where a disk of this many strokes across fits (a T junction fits 0.625)
+SOURCE_THICK = 0.55  # the source is thick where a disk this many of its strokes across fits: a join, a fillet, a knot
+THIN = 0.3  # a spur is ink where no disk of this many strokes across fits
+CLEAR = 0.6  # CSS px: across a gap between source strokes, the port leaves a run of background twice this
+COVER = 0.25  # a source median point is drawn when port ink lies within this many source strokes
+CLOSED = 1.0  # CSS px: a source gap closed along more than this fails
+GAP = 0.75  # source strokes: a longer stretch of median left undrawn fails
+SHORT = 1.5  # source strokes a stroke may be drawn shorter at a free end (a dot keeps a dot's length)
+
+
+# ---- rasters ------------------------------------------------------------------------------
+
+@dataclass
+class Frame:
+    """A raster frame in device pixels over a box in font units (y up)."""
+    left: float
+    top: float
+    k: float  # device pixels per unit
+    w: int
+    h: int
+
+    def draw(self, path: skia.Path) -> np.ndarray:
+        surf = skia.Surface(self.w, self.h)
+        c = surf.getCanvas()
+        c.clear(skia.ColorWHITE)
+        c.translate(-self.left * self.k, self.top * self.k)
+        c.scale(self.k, -self.k)
+        c.drawPath(path, skia.Paint(Color=skia.ColorBLACK, AntiAlias=True))
+        return np.array(surf.makeImageSnapshot().toarray())[:, :, 0] < 128  # half covered or more
+
+
+def frame(paths: list[skia.Path], em_px: float = PHONE_EM * DPR, pad: float = 160.0) -> Frame:
+    b = [p.computeTightBounds() for p in paths if not p.isEmpty()]
+    L, B = min(r.left() for r in b) - pad, min(r.top() for r in b) - pad
+    R, T = max(r.right() for r in b) + pad, max(r.bottom() for r in b) + pad
+    k = em_px / 1000
+    return Frame(L, T, k, int(math.ceil((R - L) * k)), int(math.ceil((T - B) * k)))
+
+
+def components(mask: np.ndarray) -> tuple[np.ndarray, int]:
+    """4-connected labels of a mask (0 is background), and how many."""
+    lab = np.zeros(mask.shape, dtype=np.int32)
+    n = 0
+    h, w = mask.shape
+    for sy, sx in np.argwhere(mask):
+        if lab[sy, sx]:
+            continue
+        n += 1
+        lab[sy, sx] = n
+        stack = [(sy, sx)]
+        while stack:
+            y, x = stack.pop()
+            for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not lab[ny, nx]:
+                    lab[ny, nx] = n
+                    stack.append((ny, nx))
+    return lab, n
+
+
+def counters(ink: np.ndarray) -> tuple[np.ndarray, int]:
+    """The background regions the background around the glyph cannot reach."""
+    lab, n = components(~ink)
+    edge = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
+    keep = np.zeros(n + 1, dtype=np.int32)
+    m = 0
+    for i in range(1, n + 1):
+        if i not in edge:
+            m += 1
+            keep[i] = m
+    return keep[lab], m
+
+
+def width(ink: np.ndarray, path: skia.Path, k: float) -> float:
+    """A glyph's typical stroke width in units: twice its area over its outline's length,
+    as a long stroke of width w has area w L and outline 2 L."""
+    polys, _ = _source_polys(skia.Simplify(path) or path)
+    length = sum(float(np.hypot(*np.diff(np.vstack([q, q[:1]]), axis=0).T).sum()) for q in polys)
+    return 2 * ink.sum() / k / k / max(length, 1e-6)
+
+
+def opening(ink: np.ndarray, r: float) -> np.ndarray:
+    """The ink a disk of radius r pixels can reach while staying inside it."""
+    inner = dist_to(~ink) >= r
+    return dist_to(inner) <= r if inner.any() else np.zeros_like(ink)
+
+
+# ---- the gate ----------------------------------------------------------------------------
+
+@dataclass
+class Verdict:
+    counters: str = ""  # "3/3 open"
+    lost: list = field(default_factory=list)  # (source area, port area) in CSS px² per counter not kept
+    leaks: int = 0  # source counters the port keeps open but does not close (合's bar, a hair short of its legs)
+    extra: int = 0
+    outside: float = 0.0  # CSS px², the largest blob
+    missing: float = 0.0  # source strokes: the longest stretch of a source median left undrawn
+    closed: float = 0.0  # CSS px: the longest stretch of a source gap the port closes
+    balls: float = 0.0
+    spurs: float = 0.0
+
+    @property
+    def ok(self) -> bool:
+        return (not self.lost and not self.extra and self.outside < OUTSIDE and self.missing < GAP
+                and self.balls < BLOB and self.spurs < BLOB and self.closed < CLOSED)
+
+    def faults(self) -> list[str]:
+        out = []
+        if self.lost:
+            out.append("counters " + self.counters)
+        if self.extra:
+            out.append(f"{self.extra} extra counter{'s' if self.extra > 1 else ''}")
+        if self.outside >= OUTSIDE:
+            out.append(f"ink outside {self.outside:.1f}px²")
+        if self.missing >= GAP:
+            out.append(f"{self.missing:.1f} strokes undrawn")
+        if self.closed >= CLOSED:
+            out.append(f"gap closed {self.closed:.1f}px")
+        if self.balls >= BLOB:
+            out.append(f"ball {self.balls:.1f}px²")
+        if self.spurs >= BLOB:
+            out.append(f"spur {self.spurs:.1f}px²")
+        return out
+
+
+def stroke_width(s) -> float:
+    """The port's widest stroke in units: its stem, bar, diagonals or o's curve."""
+    return max(max(w for _, w in s.widths), s.curve[0], s.curve[1])
+
+
+def mark_width(s) -> float:
+    """The widest mark the input draws on purpose: a stroke, the i's dot or a ball terminal."""
+    return max(stroke_width(s), s.dot_width, s.dot_width_punct, *[t[3] for t in s.terminals])
+
+
+def missing(medians, near: np.ndarray, f: Frame, ws: float) -> float:
+    """The longest stretch of a source median, in pixels, that the port leaves undrawn: a
+    point is drawn when port ink lies within COVER source strokes of it. A stretch inside a
+    stroke counts from its length; a stroke cut short at a free end counts only past
+    SHORT strokes, as a dot drawn shorter than the source's is meant."""
+    worst = 0.0
+    for pts, ends in medians:
+        q = np.asarray(pts, float) * f.k
+        q = np.c_[q[:, 0] - f.left * f.k, f.top * f.k - q[:, 1]]
+        seg = np.hypot(*np.diff(q, axis=0).T)
+        n = np.maximum(1, np.ceil(seg / 1.0)).astype(int)
+        dense = np.vstack([np.linspace(a, b, m, endpoint=False) for a, b, m in zip(q[:-1], q[1:], n)] + [q[-1:]])
+        iy = np.clip(dense[:, 1].astype(int), 0, near.shape[0] - 1)
+        ix = np.clip(dense[:, 0].astype(int), 0, near.shape[1] - 1)
+        off = near[iy, ix] > COVER * ws
+        step = np.r_[0, np.hypot(*np.diff(dense, axis=0).T)]
+        i = 0
+        while i < len(off):
+            if not off[i]:
+                i += 1
+                continue
+            j = i
+            while j + 1 < len(off) and off[j + 1]:
+                j += 1
+            run = step[i + 1:j + 1].sum()
+            at_free = (i == 0 and ends[0] == "free") or (j == len(off) - 1 and ends[1] == "free")
+            worst = max(worst, run - (SHORT * ws if at_free else 0.0))
+            i = j + 1
+    return max(worst, 0.0)
+
+
+def check(port: skia.Path, plain: skia.Path, source: skia.Path, s, medians=None,
+          em_px: float = PHONE_EM * DPR, debug: Path | None = None) -> Verdict:
+    """The gate for one glyph. `port` is the glyph as drawn in style `s`, `plain` the same
+    without the input's serifs and beaks, `source` the source's outline and `medians` its
+    medians as (points, ends), both in the port's frame."""
+    f = frame([port, plain, source], em_px)
+    css = (DPR * em_px / (PHONE_EM * DPR)) ** 2  # device pixels per CSS px², at this size
+    P, Q, S = f.draw(port), f.draw(plain), f.draw(source)
+    v = Verdict()
+    # counters: each source counter is matched by the port counter that covers most of it
+    sl, sn = counters(S)
+    pl, pn = counters(P)
+    # a counter the source closes only where two strokes touch, closer than NEAR_SHUT CSS px
+    # (合's bar to its legs), is not one the port must close: the source's ink thinned by
+    # half that leaves it open
+    ol, _ = counters(dist_to(~S) > NEAR_SHUT * DPR / 2)
+    matched = set()
+    kept = 0
+    for i in range(1, sn + 1):
+        area = (sl == i).sum() / css
+        if area < 0.5:  # a speck of anti-aliasing, not a counter the source draws
+            continue
+        if not (ol[sl == i] > 0).any():
+            continue
+        over = pl[(sl == i) & (pl > 0)]
+        if len(over):
+            j = int(np.bincount(over).argmax())
+            matched.add(j)
+            got = (pl == j).sum() / css
+        else:  # the port does not close it: what stays open of it is the background over it
+            got = ((sl == i) & ~P).sum() / css
+            v.leaks += 1
+        if got >= max(MIN_COUNTER, COUNTER_SHARE * area):
+            kept += 1
+        else:
+            v.lost.append((round(area, 1), round(got, 1)))
+    want = kept + len(v.lost)
+    v.counters = f"{kept}/{want} open"
+    # a counter the port closes is extra where the source leaves it open by a gap the eye
+    # sees: the source's own gaps under NEAR_SHUT CSS px count as shut
+    shut_s = dist_to(~(dist_to(S) <= NEAR_SHUT * DPR / 2)) > NEAR_SHUT * DPR / 2
+    cl, cn = counters(shut_s)
+    for i in range(1, cn + 1):
+        over = pl[(cl == i) & (pl > 0)]
+        if len(over):
+            matched.add(int(np.bincount(over).argmax()))
+    extra = [j for j in range(1, pn + 1) if j not in matched and (pl == j).sum() / css >= MIN_COUNTER]
+    v.extra = len(extra)
+    # stroke widths, in pixels
+    ws = width(S, source, f.k) * f.k
+    wp = stroke_width(s) * f.k
+    wm = mark_width(s) * f.k
+    near_s = dist_to(S)
+    out = Q & (near_s > wp / 2 + 1.0)
+    v.outside = _largest(out) / css
+    near_p = dist_to(P)
+    # gaps: across the middle of every gap between source strokes (up to two source strokes
+    # wide, and at least 1.5 times what the eye sees), the port leaves a run of background
+    # the eye sees, twice CLEAR
+    ridge = (near_s > 0) & (near_s <= ws) & _ridge(near_s) & (near_s >= 3 * CLEAR * DPR)
+    ridge, shut = _channel(ridge, near_s, S, P, 2 * CLEAR * DPR)
+    v.closed = _largest(_grow(shut, 2)) / DPR / 2.0 if shut.any() else 0.0
+    if medians:
+        v.missing = missing(medians, near_p, f, ws) / f.k / max(ws / f.k, 1e-6)
+    thick_p = opening(Q, THICK * wm)
+    thick_s = opening(S, SOURCE_THICK * ws)
+    v.balls = _largest(thick_p & (dist_to(thick_s) > wp / 2)) / css if thick_p.any() else 0.0
+    thin_p = Q & ~opening(Q, THIN * wp)
+    thin_s = S & ~opening(S, THIN * ws)
+    spur = thin_p & (dist_to(thin_s) > wp / 2) & (near_s > wp / 4) if thin_p.any() else np.zeros_like(Q)
+    v.spurs = _largest(spur) / css
+    if debug is not None:
+        ball = thick_p & (dist_to(thick_s) > wp / 2)
+        img = np.full(Q.shape + (3,), 255, np.uint8)
+        img[S] = (205, 205, 205)
+        img[P & ~Q] = (120, 80, 40)
+        img[Q] = (60, 60, 60)
+        img[Q & S] = (0, 0, 0)
+        img[out] = (230, 30, 30)
+        for pts, _ in medians or []:
+            for x, y in pts:
+                px, py = int((x - f.left) * f.k), int((f.top - y) * f.k)
+                if 0 <= py < f.h and 0 <= px < f.w:
+                    img[py, px] = (240, 160, 0) if near_p[py, px] > COVER * ws else (0, 160, 240)
+        img[ball] = (30, 90, 230)
+        img[spur] = (20, 170, 60)
+        img[ridge] = (180, 120, 230)
+        img[shut] = (255, 0, 200)
+        for j in extra:
+            img[pl == j] = (255, 220, 0)
+        for a, _ in v.lost:
+            pass
+        img = img.repeat(3, 0).repeat(3, 1)
+        sk = skia.Image.fromarray(np.dstack([img, np.full(img.shape[:2], 255, np.uint8)]), colorType=skia.kRGBA_8888_ColorType)
+        sk.save(str(debug))
+    return v
+
+
+def _ridge(d: np.ndarray) -> np.ndarray:
+    """Pixels where a distance field peaks across at least one axis: a gap's middle."""
+    p = np.pad(d, 1, mode="edge")
+    c = p[1:-1, 1:-1]
+    across = lambda a, b: (c >= a) & (c >= b) & ((c > a) | (c > b))
+    return (across(p[1:-1, :-2], p[1:-1, 2:]) | across(p[:-2, 1:-1], p[2:, 1:-1])
+            | across(p[:-2, :-2], p[2:, 2:]) | across(p[:-2, 2:], p[2:, :-2]))
+
+
+DIRS = [(0, 1), (1, 0), (1, 1), (1, -1)]
+
+
+def _channel(cand: np.ndarray, d: np.ndarray, ink: np.ndarray, port: np.ndarray, least: float):
+    """Of the candidates, those that lie in a channel between two source strokes (source ink
+    on both sides along one of four axes, each within 1.25 of the nearest ink's distance; a
+    ridge that runs from a corner along its bisector has ink on one side only), and of
+    those, the ones where the port leaves no background run of `least` pixels across the
+    channel on any such axis: the channel is shut there."""
+    ys, xs = np.nonzero(cand)
+    chan, shut = np.zeros_like(cand), np.zeros_like(cand)
+    if not len(ys):
+        return chan, shut
+    h, w = ink.shape
+    reach = 1.25 * d[ys, xs]
+    K = int(reach.max()) + 2
+    inchan = np.zeros(len(ys), bool)
+    open_ = np.zeros(len(ys), bool)
+    for dy, dx in DIRS:
+        unit = math.hypot(dy, dx)
+        ks = np.arange(-K, K + 1)
+        yy, xx = ys[:, None] + dy * ks[None], xs[:, None] + dx * ks[None]
+        inside = (yy >= 0) & (yy < h) & (xx >= 0) & (xx < w)
+        yc, xc = np.clip(yy, 0, h - 1), np.clip(xx, 0, w - 1)
+        src = ink[yc, xc] & inside
+        far = np.abs(ks)[None] * unit > reach[:, None]
+        src_near = src & ~far
+        mid = K
+        # the first source ink on each side
+        right = np.where(src_near[:, mid + 1:].any(1), src_near[:, mid + 1:].argmax(1) + 1, 0)
+        left = np.where(src_near[:, :mid][:, ::-1].any(1), src_near[:, :mid][:, ::-1].argmax(1) + 1, 0)
+        both = (right > 0) & (left > 0)
+        inchan |= both
+        # the longest port background run between them
+        bg = ~(port[yc, xc] & inside)
+        span = (ks[None] > -left[:, None]) & (ks[None] < right[:, None])
+        run = np.zeros(len(ys)); best = np.zeros(len(ys))
+        for j in range(len(ks)):
+            on = bg[:, j] & span[:, j]
+            run = np.where(on, run + unit, 0.0)
+            best = np.maximum(best, run)
+        open_ |= both & (best >= least)
+    chan[ys[inchan], xs[inchan]] = True
+    shut[ys[inchan & ~open_], xs[inchan & ~open_]] = True
+    return chan, shut
+
+
+def _grow(mask: np.ndarray, r: int) -> np.ndarray:
+    """A mask grown by r pixels in each axis, so a dotted ridge counts as one stretch."""
+    out = mask.copy()
+    for _ in range(r):
+        p = np.pad(out, 1)
+        out = out | p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:]
+    return out
+
+
+def _largest(mask: np.ndarray) -> float:
+    if not mask.any():
+        return 0.0
+    lab, n = components(mask)
+    return float(np.bincount(lab.ravel())[1:].max())
+
+
+# ---- the source in the port's frame -----------------------------------------------------
+
+def source_in_face(path: skia.Path, s, ch: str, advance: float) -> skia.Path:
+    """A CJK source outline moved as draw_glyph moves its medians: centred in the em, scaled
+    about the em's centre by the face, then moved into the face's advance. Other scripts
+    keep the source's own place."""
+    out = skia.Path(path)
+    if script_of(ch) in ("other", "latin"):
+        return out
+    cx, cy = CENTER
+    dx = (1000 - advance) / 2 if abs(advance - 1000) >= 1 else 0.0
+    m = skia.Matrix()
+    m.setTranslate((face_advance(advance, s) - 1000) / 2 if dx else 0.0, 0)
+    m.preTranslate(cx, cy)
+    m.preScale(s.sx, s.sy)
+    m.preTranslate(-cx + dx, -cy)
+    out.transform(m)
+    return out
+
+
+def medians_in_face(meds, s, ch: str, advance: float) -> list:
+    """Source medians moved as source_in_face moves the outline, as (points, ends)."""
+    cx, cy = CENTER
+    out = []
+    for st in meds:
+        p = np.asarray(st.pts, float)
+        if script_of(ch) not in ("other", "latin"):
+            dx = (1000 - advance) / 2 if abs(advance - 1000) >= 1 else 0.0
+            sh = (face_advance(advance, s) - 1000) / 2 if dx else 0.0
+            p = np.c_[cx + (p[:, 0] + dx - cx) * s.sx + sh, cy + (p[:, 1] - cy) * s.sy]
+        if st.closed:
+            p = np.vstack([p, p[:1]])
+        out.append((p, ["closed", "closed"] if st.closed else list(st.ends)))
+    return out
+
+
+def plain_style(s):
+    """The style without the input's serifs and beaks."""
+    return replace(s, head=None, foot=None, beak=0.0)
+
+
+# ---- Vision ------------------------------------------------------------------------------
+
+OCR = Path(__file__).with_name("ocr.swift")
+# the languages macOS Vision reads (VNRecognizeTextRequest, revision 3, macOS 26), per source
+VISION = {"sc": "zh-Hans", "tc": "zh-Hant", "jp": "ja-JP", "ko": "ko-KR", "ar": "ar-SA", "th": "th-TH",
+          "cyrillic": "ru-RU", "latin": "en-US"}
+
+
+def word_png(paths: list[tuple[skia.Path, float, float]], out: Path, em_px: float = PHONE_EM * DPR) -> None:
+    """A word as black on white, each glyph (path, x, baseline y down) in units, at the
+    finale's size on a phone in device pixels. Vision's read of a dense glyph (囉) can turn
+    on a few pixels of size, so the size is the one the page shows."""
+    b = []
+    for p, x, y in paths:
+        r = p.computeTightBounds()
+        b.append((r.left() + x, -r.bottom() + y, r.right() + x, -r.top() + y))
+    L, T = min(q[0] for q in b) - 300, min(q[1] for q in b) - 300
+    R, B = max(q[2] for q in b) + 300, max(q[3] for q in b) + 300
+    k = em_px / 1000
+    surf = skia.Surface(int((R - L) * k), int((B - T) * k))
+    c = surf.getCanvas()
+    c.clear(skia.ColorWHITE)
+    for p, x, y in paths:
+        c.save()
+        c.scale(k, k)
+        c.translate(x - L, y - T)
+        c.scale(1, -1)
+        c.drawPath(p, skia.Paint(Color=skia.ColorBLACK, AntiAlias=True))
+        c.restore()
+    surf.makeImageSnapshot().save(str(out))
+
+
+def read(images: list[tuple[Path, str]]) -> list[str]:
+    """What Vision reads in each image, given the language to read it in."""
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+        json.dump([{"png": str(p), "lang": lang} for p, lang in images], fh)
+    res = subprocess.run(["/usr/bin/swift", str(OCR), fh.name], capture_output=True, text=True, check=True)
+    return json.loads(res.stdout)
+
+
+def same(a: str, b: str) -> bool:
+    norm = lambda t: "".join(t.split())
+    return norm(a) == norm(b) and norm(a) != ""
+
+
+
+
+# ---- the fast loop: the finale rows -----------------------------------------------------
+
+@dataclass
+class Drawn:
+    """One glyph of a finale word: its name, the port as drawn and without serifs and beaks,
+    the source in the port's frame, the advance, the shaper's offsets and the style."""
+    g: str
+    drawn: skia.Path | None
+    plain: skia.Path | None
+    source: skia.Path | None
+    a: float
+    xo: float
+    yo: float
+    s: object = None
+    medians: list | None = None
+
+
+def finale_glyphs(M, s, src: str, text: str, latin=None, m=None) -> list[Drawn]:
+    """Each glyph of a finale word. Greek and Cyrillic ("ns") are drawn as
+    story.letters_word draws them."""
+    from story import FONTS, letter_scale, letters_style, shaped  # noqa: PLC0415
+    from render import draw_glyph  # noqa: PLC0415
+    from measure import measure  # noqa: PLC0415
+
+    out = []
+    if src == "ns":
+        ns = M.regular("ns")
+        m_ns = measure(ns)
+        ls = letters_style(m, m_ns)
+        from story import SHARED  # noqa: PLC0415
+
+        for ch in text:
+            if ch == " ":
+                out.append(Drawn(" ", None, None, None, latin.advance(latin.glyph(" ")), 0.0, 0.0))
+                continue
+            if ch in SHARED:  # the input's own Latin letter, which the gate does not read
+                g = latin.glyph(SHARED[ch])
+                out.append(Drawn(ch, latin.skpath(g), None, None, latin.advance(g), 0.0, 0.0))
+                continue
+            g = ns.glyph(ch)
+            sx, sy = letter_scale(latin, m, ns, m_ns, ch)
+            meds = [replace(st, pts=st.pts * (sx, sy)) for st in M.get("ns", g)]
+            sp = skia.Path(ns.skpath(g))
+            sp.transform(skia.Matrix.Scale(sx, sy))
+            adv = ns.advance(g) * sx
+            out.append(Drawn(ch, draw_glyph(meds, ls, ch, adv, sp), draw_glyph(meds, plain_style(ls), ch, adv, sp), sp, adv,
+                             0.0, 0.0, ls, medians_in_face(meds, ls, ch, adv)))
+        return out
+    reg = M.regular(src)
+    lang = {"jp": "ja", "tc": "zh-Hant"}.get(src)
+    for g, xo, yo, adv in shaped(FONTS[src], text, lang):
+        ch = next((c for c in text if reg.glyph(c) == g), None)
+        meds = M.get(src, g, ch)
+        if not meds:
+            continue
+        rep = ch or text[0]
+        other = script_of(rep) == "other"
+        sp = reg.skpath(g)
+        a = reg.advance(g)
+        drawn = draw_glyph(meds, s, rep, a, sp if other else None)
+        plain = draw_glyph(meds, plain_style(s), rep, a, sp if other else None)
+        out.append(Drawn(g, drawn, plain, source_in_face(sp, s, rep, a), a if other else face_advance(a, s), xo, yo, s,
+                         medians_in_face(meds, s, rep, a)))
+    return out
+
+
+def main():
+    import argparse  # noqa: PLC0415
+
+    from glyphs import Font  # noqa: PLC0415
+    from inputs import INPUTS  # noqa: PLC0415
+    from measure import cjk_widths, measure  # noqa: PLC0415
+    from render import style_from  # noqa: PLC0415
+    from story import FINALE, Medians  # noqa: PLC0415
+    from testset import ROOT, SOURCE  # noqa: PLC0415
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("src", nargs="*", help="sources to run (sc tc jp he ar th de ns); all by default")
+    ap.add_argument("--ocr", action="store_true")
+    ap.add_argument("--out", default=str(ROOT / "proofs/legible"))
+    ap.add_argument("--inputs", default="")
+    ap.add_argument("--debug", action="store_true", help="draw each glyph's gate: outside red, balls blue, spurs green")
+    args = ap.parse_args()
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    M = Medians()
+    noto = Font(SOURCE, 400)
+    src_m, cw = measure(noto), cjk_widths(noto)
+    rows = []
+    for name, src, text in FINALE:
+        if src == "latin" and name in ("Greek", "Cyrillic"):
+            rows.append((name, "ns", text))
+        elif src != "latin":
+            rows.append((name, "ko" if name == "Korean" else src, text))
+    if args.src:
+        rows = [r for r in rows if r[1] in args.src]
+    inputs = [i for i in INPUTS if not args.inputs or i[0] in args.inputs.split(",")]
+    table, words = [], {}
+    for label, path, _ in inputs:
+        latin = Font(path, 400)
+        m = measure(latin)
+        s = style_from(m, src_m, cw)
+        for name, key, text in rows:
+            if key == "ns" and all(latin.glyph(c) for c in text if c != " "):
+                continue  # the input draws these letters itself
+            src = "sc" if key == "ko" else key
+            gl = finale_glyphs(M, s, src, text, latin, m)
+            if (name, "source") not in words:  # the source's own glyphs, drawn first in grey
+                words[(name, "source")] = [Drawn(d.g, d.source if d.source is not None else d.drawn, None, None, d.a, d.xo, d.yo)
+                                           for d in gl]
+            faults, vs = [], []
+            for d in gl:
+                if d.drawn is None or d.plain is None:
+                    continue
+                v = check(d.drawn, d.plain, d.source, d.s, d.medians, debug=out / f"gate-{label}-{src}-{d.g}.png" if args.debug else None)
+                vs.append(v)
+                if not v.ok:
+                    faults.append(f"{d.g}: " + ", ".join(v.faults()))
+            row = summary(vs)
+            row.update(script=name, input=label, ok=not faults, faults=faults)
+            table.append(row)
+            words[(name, label)] = gl
+            print(f"{name:22} {label:9} {'pass' if not faults else 'FAIL  ' + '; '.join(faults)}", flush=True)
+    sheet(words, rows, ["source"] + [i[0] for i in inputs], out / "finale.png")
+    print(out / "finale.png")
+    reads = ocr(M, words, rows, [i[0] for i in inputs], out) if args.ocr else {}
+    for row in table:
+        row["ocr_source"] = reads.get((row["script"], "source"))
+        row["ocr_port"] = reads.get((row["script"], row["input"]))
+    (out / "gate.json").write_text(json.dumps(table, ensure_ascii=False, indent=1))
+    print(out / "gate.json")
+
+
+def summary(vs: list[Verdict]) -> dict:
+    """A row's verdicts summed over its glyphs: counters kept of the source's, and the worst
+    of each measure."""
+    kept = sum(int(v.counters.split("/")[0]) for v in vs)
+    want = sum(int(v.counters.split("/")[1].split()[0]) for v in vs)
+    worst = lambda f: round(max([f(v) for v in vs] or [0.0]), 1)
+    return {"counters": f"{kept}/{want}", "leaks": sum(v.leaks for v in vs), "extra": sum(v.extra for v in vs),
+            "outside": worst(lambda v: v.outside), "balls": worst(lambda v: v.balls), "spurs": worst(lambda v: v.spurs),
+            "closed": worst(lambda v: v.closed), "undrawn": worst(lambda v: v.missing)}
+
+
+def sheet(words, rows, labels, path: Path, em: float = 110.0):
+    """The rows as drawn: one line per script, the source first in grey."""
+    from story import FONTS, shaped  # noqa: PLC0415
+
+    k = em / 1000
+    widths = [sum(d.a for d in gl) for gl in words.values()]
+    colw = (max(widths) if widths else 2000) * k + em * 0.6
+    names = [r[0] for r in rows]
+    surf = skia.Surface(int(colw * len(labels)), int(len(names) * em * 1.5 + em * 0.3))
+    c = surf.getCanvas()
+    c.clear(skia.ColorWHITE)
+    for ri, name in enumerate(names):
+        for ci, label in enumerate(labels):
+            gl = words.get((name, label))
+            if not gl:
+                continue
+            total = sum(d.a for d in gl)
+            x = (ci + 0.5) * colw - total * k / 2
+            y = (ri + 1) * em * 1.5 - em * 0.25
+            for d in gl:
+                if d.drawn is not None:
+                    c.save()
+                    c.translate(x + d.xo * k, y - d.yo * k)
+                    c.scale(k, -k)
+                    c.drawPath(d.drawn, skia.Paint(Color=skia.Color(150, 150, 150) if label == "source" else skia.ColorBLACK, AntiAlias=True))
+                    c.restore()
+                x += d.a * k
+    surf.makeImageSnapshot().save(str(path))
+
+
+SIZES = (0.8, 0.9, 1.0, 1.1, 1.2)  # of the phone size: Vision reads each word at five sizes and the most common read stands
+
+
+def word_parts(gl: list[Drawn], source: bool = False) -> list[tuple[skia.Path, float, float]]:
+    """A finale word's glyphs as (path, x, baseline y down), the port's or the source's."""
+    x, parts = 0.0, []
+    for d in gl:
+        p = d.source if source and d.source is not None else d.drawn
+        if p is not None:
+            parts.append((p, x + d.xo, -d.yo))
+        x += d.a
+    return parts
+
+
+def vision(words: dict, out: Path) -> dict:
+    """Vision's read of each word, {key: (parts, language)}: each is drawn at SIZES of the
+    phone size and read once at each, and the most common read stands (the first on a tie).
+    Returns {key: (read, [reads])}."""
+    jobs, keys = [], []
+    out.mkdir(parents=True, exist_ok=True)
+    for key, (parts, lang) in words.items():
+        for i, f in enumerate(SIZES):
+            png = out / ("ocr-" + "-".join(str(k) for k in key).replace(" ", "_").replace(",", "") + f"-{i}.png")
+            word_png(parts, png, PHONE_EM * DPR * f)
+            jobs.append((png, lang))
+            keys.append(key)
+    reads = read(jobs) if jobs else []
+    got = {}
+    for key, r in zip(keys, reads):
+        got.setdefault(key, []).append(r)
+    return {k: (max(v, key=lambda r: (sum(same(r, x) or r == x for x in v), -v.index(r))), v) for k, v in got.items()}
+
+
+def ocr(M, words, rows, labels, out: Path):
+    """Vision's read of each finale word: the source's, then each input's port."""
+    jobs = {}
+    for name, key, text in rows:
+        lang = VISION.get("cyrillic" if name == "Cyrillic" else key)
+        if lang is None or key == "ns" and name != "Cyrillic":
+            continue
+        any_ = next((words[(name, l)] for l in labels if (name, l) in words), None)
+        if any_ is None:
+            continue
+        jobs[(name, "source")] = (word_parts(any_, source=True), lang)
+        for label in labels:
+            if (name, label) in words:
+                jobs[(name, label)] = (word_parts(words[(name, label)]), lang)
+    got = vision(jobs, out)
+    for name, key, text in rows:
+        if (name, "source") not in got:
+            print(f"{name:22} Vision does not read this script")
+            continue
+        src_read = got[(name, "source")][0]
+        line = [f"source {src_read!r}"] + [f"{l} {got[(name, l)][0]!r} {'=' if same(got[(name, l)][0], src_read) else '≠'}"
+                                           for l in labels if (name, l) in got]
+        print(f"{name:22} " + "  ".join(line))
+    (out / "ocr.json").write_text(json.dumps({f"{k[0]}|{k[1]}": v for k, v in got.items()}, ensure_ascii=False, indent=1))
+    return {k: v[0] for k, v in got.items()}
+
+
+if __name__ == "__main__":
+    main()
