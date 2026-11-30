@@ -1,8 +1,12 @@
 {
- "name": "Utsushi",
- "repo": "https://github.com/Kevin-Liu-01/Utsushi",
- "url": "https://utsushi.kevinliu.studio",
- "description": "Utsushi reads a Latin typeface and draws Chinese, Japanese and Korean characters with its stems, serifs, terminals and curves.",
+ "name": "Byeonhwa",
+ "repo": "https://github.com/Kevin-Liu-01/Byeonhwa",
+ "url": "https://byeonhwa.kevinliu.studio",
+ "aliases": [
+  "bianhua.kevinliu.studio",
+  "utsushi.kevinliu.studio"
+ ],
+ "description": "Byeonhwa reads a Latin typeface and draws Chinese, Japanese and Korean characters with its stems, serifs, terminals and curves.",
  "stages": [
   "Noto Sans CJK draws most strokes of a character as their own overlapping outline.",
   "Each outline is thinned to a line, and each end is marked free or joined to another stroke.",
@@ -10,7 +14,7 @@
   "Every stroke is drawn again with the shapes measured from those letters."
  ],
  "fonts": "Each input becomes an installable test font of about 4,000 glyphs. It covers the kana, the 2,350 common Hangul syllables and the 1,000 most frequent hanzi, with Japanese forms for Japanese text. These paragraphs are set in the test font of the input chosen above.",
- "footer": "Utsushi is by Kevin Liu. The test fonts are licensed under the SIL Open Font License 1.1, and their strokes come from Noto Sans CJK.",
+ "footer": "Byeonhwa is by Kevin Liu. The test fonts are licensed under the SIL Open Font License 1.1, and their strokes come from Noto Sans CJK.",
  "letters": [
   "H",
   "l",
