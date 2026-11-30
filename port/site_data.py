@@ -1,6 +1,6 @@
 """Write the site's data and web fonts from the pipeline itself.
 
-    python port/site_data.py      # site/data/port.json, site/public/fonts/*.woff2, site/public/favicon.svg
+    python port/site_data.py      # site/data/port.json, site/public/fonts/*.woff2, site/public/llms.txt
 
 Every drawing on the page comes from here: Noto's outlines of 永, its medians, and for each
 input the ported 永 with each stroke's path and the Latin letters it borrows from. The
@@ -224,13 +224,6 @@ def cut_font(src_path, out, text: str, wght=None, features="*"):
     return out.stat().st_size
 
 
-def favicon(med, s) -> str:
-    d = svg_d(draw_glyph(med[CHAR], s, CHAR))
-    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -880 1000 1000">'
-            '<style>path{fill:#111214}@media (prefers-color-scheme:dark){path{fill:#ebece9}}</style>'
-            f'<path d="{d}"/></svg>')
-
-
 def main():
     med = pickle.loads((ROOT / "build/medians-full.pkl").read_bytes())
     src = Font(SOURCE, 400)
@@ -265,8 +258,6 @@ def main():
             "texts": {"latin": LATIN, "zh": TEXTS["zh"], "ja": TEXTS["ja"], "ko": TEXTS["ko"]}}
     (SITE / "data").mkdir(exist_ok=True)
     (SITE / "data/port.json").write_text(json.dumps(data, ensure_ascii=False, indent=1))
-    s0 = style_from(measure(Font(INPUTS[0][1], 400)), src_m, cw)
-    (SITE / "public/favicon.svg").write_text(favicon(med, s0))
     print(json.dumps({k: f"{v / 1024:.0f} KB" for k, v in sizes.items()}))
     print("feeds", {i["id"]: "".join(i["feeds"]) for i in inputs})
 

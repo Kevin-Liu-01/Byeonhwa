@@ -18,7 +18,13 @@ export const metadata: Metadata = {
   title: data.name,
   description: data.description,
   authors: [{ name: "Kevin Liu" }],
-  icons: { icon: [{ url: "/favicon.svg", type: "image/svg+xml" }] },
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "16x16 32x32" },
+      { url: "/favicon.svg", type: "image/svg+xml" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180" }],
+  },
   applicationName: data.name,
 };
 
