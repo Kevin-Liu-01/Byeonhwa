@@ -217,10 +217,11 @@ class Glyphs:
             _, drawn, parts = how
             self.table[gid]["s"] = drawn_pieces(drawn, parts)
 
-    def ported(self, key: str, meds, s, rep: str, adv: float, source: skia.Path | None = None) -> str:
+    def ported(self, key: str, meds, s, rep: str, adv: float, source: skia.Path | None = None,
+               light: skia.Path | None = None) -> str:
         """A glyph drawn by Byeonhwa. CJK sits in the face (its advance and size from the
         Latin); other scripts keep the source's scale and advance, and with the source's
-        outline keep its counters."""
+        outline keep its counters (and with the light master's, Devanagari's knots)."""
         if key in self.table:
             return key
         native = script_of(rep) in ("other", "latin")
@@ -229,7 +230,7 @@ class Glyphs:
         out = (face_advance(adv, s) - 1000) / 2 if dx else 0.0
         cx, cy = CENTER
         fx, fy = (1.0, 1.0) if native else (s.sx, s.sy)
-        drawn = draw_glyph(meds, s, rep, adv, source)
+        drawn = draw_glyph(meds, s, rep, adv, source, light)
         self.table[key] = {"d": svg_d(skia.Simplify(drawn) or drawn),
                            "a": round(adv if native else face_advance(adv, s), 1)}
 
@@ -291,6 +292,11 @@ class Medians:
             self.fonts[src] = (Font(FONTS[src], 250), Font(FONTS[src], HEAVY_WGHT), Font(FONTS[src], 400))
         return self.fonts[src][2]
 
+    def light(self, src: str) -> Font:
+        """The light master the medians are traced from (Devanagari's knots are drawn from it)."""
+        self.regular(src)
+        return self.fonts[src][0]
+
 
 def port_word(G: Glyphs, M: Medians, s, label: str, src: str, text: str, lang=None):
     """A word drawn by Byeonhwa: (gid, x offset, y offset, advance) per glyph."""
@@ -302,8 +308,9 @@ def port_word(G: Glyphs, M: Medians, s, label: str, src: str, text: str, lang=No
         if not meds:
             continue
         rep = ch or text[0]
-        source = reg.skpath(g) if script_of(rep) == "other" else None
-        gid = G.ported(f"P:{label}:{src}:{g}", meds, s, rep, reg.advance(g), source)
+        other = script_of(rep) == "other"
+        source, light = (reg.skpath(g), M.light(src).skpath(g)) if other else (None, None)
+        gid = G.ported(f"P:{label}:{src}:{g}", meds, s, rep, reg.advance(g), source, light)
         out.append((gid, xo, yo, G.table[gid]["a"]))  # the drawn glyph sits in its face advance
     return out
 
@@ -314,10 +321,11 @@ def legible(M: Medians, s, src: str, g: str, ch: str | None, rep: str, label: st
     meds = M.get(src, g, ch)
     other = script_of(rep) == "other"
     sp, adv = reg.skpath(g), reg.advance(g)
-    drawn = draw_glyph(meds, s, rep, adv, sp if other else None)
-    plain = draw_glyph(meds, plain_style(s), rep, adv, sp if other else None)
+    src_, light = (sp, M.light(src).skpath(g)) if other else (None, None)
+    drawn = draw_glyph(meds, s, rep, adv, src_, light)
+    plain = draw_glyph(meds, plain_style(s), rep, adv, src_, light)
     v = check(drawn, plain, source_in_face(sp, s, rep, adv), s, medians_in_face(meds, s, rep, adv),
-              bare=lambda: draw_glyph(meds, bare_style(s), rep, adv, sp if other else None))
+              bare=lambda: draw_glyph(meds, bare_style(s), rep, adv, src_, light), knots=src == "de")
     return v.faults()
 
 
@@ -757,7 +765,7 @@ def cloud(label: str, latin: Font, s, M: Medians, holds: dict) -> dict:
                     b = sp.computeTightBounds()
                     if b.height() < 250 or reg.advance(g) < 150:  # marks and joiners are not glyphs of their own
                         continue
-                    path = draw_glyph(meds, s, word[0], reg.advance(g), sp)
+                    path = draw_glyph(meds, s, word[0], reg.advance(g), sp, M.light(src).skpath(g))
                 if not passes(src, g, ch, ch or word[0]):
                     continue
                 gid = keep(f"C:{src}:{g}", path)
