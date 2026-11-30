@@ -35,16 +35,16 @@ The site is at [utsushi.kevinliu.studio](https://utsushi.kevinliu.studio).
    | free right end of a horizontal | E's beak. It points down in the upper half and up in the lower half, as on E's top and bottom arms. |
    | the end a curved stroke finishes at (撇 tails, kana ends) | the Latin terminal among c, e, s, a and r that points the way the stroke's last segment heads. The end takes its cut angle, its ball or a round end, at that terminal's thickness. |
    | 捺 end | cut level, with a foot serif |
-   | falling hook (竖钩, 横折钩, 弯钩) | a wedge from the stem's outer corner to a tip cut and thickened like j's tail |
+   | falling hook (竖钩, 横折钩, 弯钩) | a wedge from the stem's outer corner, rounded on a quarter circle as Noto's is, to a tip cut and thickened like j's tail. Its throat leaves the stem no more than 0.9 of a stroke above the corner, however long the arm (月). Where the source turns on a curve rather than at a corner (か's bowl), the corner sits no farther than half a Noto stem from the median, so it stays inside the source's bend. |
    | rising hook (斜钩, 卧钩, 竖弯钩) | the same from t's tail. A U-turn (斜钩) thins along its own curve. |
-   | dot inside a letter (点) | a straight teardrop whose heavy lower end takes the i dot's shape and size. It tapers as much as the Latin's stroke contrast, so Katagami Sans's dots are nearly even and Garamond's taper. A dot is at most 2.4 dot widths long, centred on its stroke. |
+   | dot inside a letter (点) | a straight teardrop, along the line that best fits its median so the median's end flicks do not tip it (心's left dot), whose heavy lower end takes the i dot's shape and size. It tapers as much as the Latin's stroke contrast, so Katagami Sans's dots are nearly even and Garamond's taper. A dot is at most 2.4 dot widths long, centred on its stroke. |
    | punctuation dot (、) | the same from the period |
    | 冖 and 宀's roof, for a serif input | a dot on the left, and a bar whose right end turns down into a 横钩 like j's tail |
 
    - Straight strokes take the stem, bar and diagonal widths by direction. Curved strokes take o's contrast about its stress.
    - Where strokes meet, they meet cleanly.
      - A median bends over its last stretch, into a junction or toward one corner of the source's slanted cut. Each joined end, and each free end a stroke starts at, is put back on the line the stroke runs along before it. A finish keeps its tail, such as a 捺's flat foot.
-     - A turn sharper than 100 degrees inside one stroke (横撇) gets a miter, so the outer edges meet in a point. An acute corner (幺's foot) has its point cut square a stroke from the corner, as Noto blunts it.
+     - A turn sharper than 100 degrees inside one stroke (横撇) gets a miter, so the outer edges meet in a point. An acute corner (幺's foot) has its point cut square three quarters of a stroke from the corner, and a V sharper than 40 degrees inside (会's 厶) half a stroke from it, as Noto blunts them. The skeleton's short cut across such a V stays, since the two lines meet far past it.
      - A stroke that leaves another alongside it, within 40 degrees, starts narrow enough to stay inside it and widens over a stroke and a half.
      - A joined end that stops short of the stroke it meets, by up to three quarters of a stem, is run on along its line until it overlaps it.
      - Two joined ends that meet (子's 撇 and vertical) make a corner and get the same miter.
@@ -55,7 +55,8 @@ The site is at [utsushi.kevinliu.studio](https://utsushi.kevinliu.studio).
      - A dense glyph (囉, 鬱) thins its strokes, as Noto does. The length of its medians times Noto's stem is the ink it would lay down; past 0.4 of the em, every width, dot and serif is scaled so the ink stays at 0.4, but to no less than 0.65 of the style's, and no stroke below 31 units, the thinnest the phone's finale still shows (a serif input's hairlines stay as they are).
      - A serif side that runs within a fifth of a stem of another stroke, or past the middle of the gap beside it (ㅔ's stems, 口's feet under its bottom bar), goes, and so does a beak that does the same (隹's bars). A stroke that curls back beside its own foot (ด) counts as another.
      - A dot ends where the source's does: both its round ends sit inside its median.
-     - The skeleton bends a stroke's upper end, where the brush lands, toward a corner of the source's slanted cut (に's tick). That end runs on along its line instead.
+     - The skeleton bends a stroke's upper end, where the brush lands, toward a corner of the source's slanted cut (に's tick). Under 33 degrees that end runs on along its line instead. From 33 degrees the turn is the stroke's own curl (こ's lower stroke) and stays.
+     - A stroke start that turns 20 degrees or more within its first stretch takes no entry serif or beak, in any script, so こ, ん, ち and は keep their curls clean.
      - A cut end turns to meet its stroke at 40 degrees at least, so Katagami Sans's level cut does not chop ر's tail a stroke long.
    - A Latin terminal finishes a stroke, so only the end a stroke is written toward takes one. That is the lower end, or the right end when both sit level, or the upper end of a short straight stroke rising to the right (提).
    - Curves are re-integrated with their tangents pushed toward or away from the axes, until a circle would reach the target o's superellipse exponent. Hanzi and Hangul take all of that. Kana take 0.35 of it, so their brush curves stay curves.
@@ -171,11 +172,12 @@ Each wave buds in the site's red, with the scripts' names red in its caption, an
   - no ink falls outside the source grown by half the port's stroke;
   - no stretch of a source median goes undrawn (a stroke may end up to 1.5 strokes short at a free end, as a dot does);
   - across every gap between source strokes, the port leaves a run of background 1.2 CSS px wide;
-  - no ink is thicker than a stroke or a dot of the input where the source is no thicker than a stroke (a ball), and none much thinner than a stroke stands outside the source where the source is not thin (a spur).
+  - no ink is thicker than a stroke or a dot of the input where the source is no thicker than a stroke (a ball), and none much thinner than a stroke stands outside the source where the source is not thin (a spur);
+  - no serif or beak sits on a stroke start that curls (こ's lower stroke): ink the port has and the same port drawn with serifs of no reach and no beak lacks, within 1.25 strokes of a curled start and nearest that start's own median.
 
   Ink outside, balls and spurs are read without the input's serifs and beaks. `python port/legible.py --ocr` runs the gate over the finale rows of every input in about a minute, draws them into `proofs/legible/`, and reads each word with macOS Vision (`port/ocr.swift`), from the source and from each port, at the same size. Vision reads Chinese, Japanese, Korean, Arabic, Thai and Cyrillic; it does not read Hebrew, Devanagari or Greek.
   - Hebrew, Arabic, Thai and Devanagari pass. Utsushi draws them from their Noto sources' medians in the input's measures, at the source's own scale and advances, and keeps every counter of the source outline.
-  - Arabic letters join at the source's edges. Devanagari keeps its headline as one bar. A knot (न, म, स) is the source's own, read as the disks that fit inside its ink and drawn again at the port's weight. A half form's arm runs into the next letter (स्त), and a mark above the headline (े) comes down onto it flush, with no serif or terminal between.
+  - Arabic letters join at the source's edges. Devanagari keeps its headline as one bar, run out to the ends of the source's ink at its height, and a gap in that ink stays open (ध's bar stops short of its loop). A knot (न, म, स) is the source's own, read as the disks that fit inside its ink and drawn again at the port's weight. A half form's arm runs into the next letter (स्त), and a mark above the headline (े) comes down onto it flush, with no serif or terminal between.
   - Greek and Cyrillic come with the Latin input. An input without them takes the letters they share with Latin from its own Latin, and Utsushi draws the rest from Noto Sans's strokes in its measures. Arvo is that input.
   - A drawn letter is used only where it keeps the source's counters, crosses as many strokes as the source at a quarter, half and three quarters of its height, keeps its ink within 0.7 stems of the source's outline, and passes the gate. Strokes and extent are read without the input's serifs and beaks. A letter that fails is reported, and its row shows Noto Sans.
 - `port/site_data.py` writes the rest of the page's data and cuts the web fonts.
@@ -239,6 +241,9 @@ Few-shot ML generators (FontDiffuser and the cross-lingual font papers) were che
 - **Japanese forms** cover the 422 characters of the set whose Japanese form differs. Kanji outside the 1,000 hanzi are not in the fonts.
 - **Corners with a free end.** Where a joined end meets the free start of another stroke (了's top right), the corner keeps a small nub, since the free end's own cut does not follow a miter.
 - **Vision's read of a dense glyph is fickle.** Vision reads Noto's 囉 as 囉 at every size, but a port of it as 囉, 囃, 囖 or 𡃈 by turns as its size moves a few pixels. The gate reads each word once, at the phone size the page shows.
+- **Three cloud glyphs fail the gate and are left out.**
+  - 繁 in Katagami Serif. 母's last stroke ends in a flick that turns too gently to be read as a hook, so it takes the a's terminal, cut upright. On a stroke rising to the left, that cut reaches up into 母's bottom bar and shuts a slit the source keeps open. A terminal does not keep clear of other strokes the way a serif does.
+  - Ω and ф in Arvo, which are drawn from Noto Sans's strokes. Noto Sans's skeleton leaves Ω's feet apart from its bowl, and it runs ф's median through the counters instead of round the ring. The port leaves source strokes undrawn, and ф's ring fills into a ball.
 - **Seams the joins miss.** Two contours are joined only when their ends meet end to end. A stroke the source splits at a T stays split.
 
 ## License
