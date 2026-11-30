@@ -1727,7 +1727,7 @@ def _slivers(path: skia.Path, least: float) -> skia.Path:
 
 
 def _keep_counters(out: skia.Path, source: skia.Path, s: Style, body: skia.Path | None = None,
-                   sharp: list | None = None, knots: skia.Path | None = None) -> skia.Path:
+                   sharp: list | None = None, knotted=None) -> skia.Path:
     """The port keeps the source's counters, no more and no fewer. Each source counter is
     cut back into the port (shrunk where the port is heavier, never below half its size);
     where the port's strokes do not close around it, a rim of the port's stroke width is
@@ -1797,7 +1797,8 @@ def _keep_counters(out: skia.Path, source: skia.Path, s: Style, body: skia.Path 
             return any(sp.contains(*q) for h in open_ for q in h[::max(1, len(h) // 24)])
         kept = [sp for sp in sharp if not touches(sp)]
         if len(kept) < len(sharp):
-            out = better(out, carve(_union([body] + kept + ([knots] if knots is not None and not knots.isEmpty() else []))))
+            rebuilt = _union([body] + kept)
+            out = better(out, carve(knotted(rebuilt) if knotted else rebuilt))
     if miss(out) == 0:
         return out
     for h in _extras(out, src, marks):
@@ -1865,32 +1866,30 @@ def dist_to(target: np.ndarray) -> np.ndarray:
     return out
 
 
-def _knots(source: skia.Path, s: Style) -> skia.Path:
+def _knot_regions(light: skia.Path, stem: float | None = None, k: float = 1.0) -> list[tuple[skia.Path, np.ndarray]]:
     """Devanagari draws some letters with a solid knot (न, म, स's teardrop): ink far thicker
-    than any stroke, which thinning reduces to a short line. The port draws the source's own
-    knot at the port's weight: the source's ink is read as disks, one inside it at each
-    point, and every disk of a knot is drawn again, its radius scaled by the port's stem over
-    the source's. A knot is where a disk half again as wide as a stroke fits, with the disks
-    that taper from it to the stroke it hangs from, so it keeps its teardrop and its neck.
-    Where a stroke joins another with a flare (under the headline), the flare is the
-    source's too."""
-    b = source.computeTightBounds()
-    k = 0.25  # raster pixels per unit
+    than any stroke, which thinning reduces to a short line. A knot is where a disk half
+    again as wide as a stroke fits inside the ink, with the ink that tapers from it toward
+    the stroke it hangs from. Each knot is returned as Noto's own outline there, in the
+    light master the medians are traced from: that outline cut to the disks that fit
+    inside it along the knot's middle line, with its centre, where the widest disk fits.
+    `stem` is the outline's stem (LIGHT_STEM by default); k is the raster's pixels per unit."""
+    stem = stem or LIGHT_STEM
+    b = light.computeTightBounds()
     W, H = int(b.width() * k) + 6, int(b.height() * k) + 6
     surf = skia.Surface(W, H)
     c = surf.getCanvas()
     c.clear(skia.ColorWHITE)
     c.translate(3 - b.left() * k, 3 + b.bottom() * k)
     c.scale(k, -k)
-    c.drawPath(source, skia.Paint(Color=skia.ColorBLACK, AntiAlias=False))
+    c.drawPath(light, skia.Paint(Color=skia.ColorBLACK, AntiAlias=False))
     ink = np.array(surf.makeImageSnapshot().toarray())[:, :, 0] < 128
     d = dist_to(~ink) / k  # units from each ink pixel to the background
-    out = skia.Path()
-    core = d >= 0.75 * SOURCE_STEM  # half again as wide as a stroke
+    core = d >= 0.75 * stem  # half again as wide as a stroke
     if not core.any():
-        return out
-    flare = d >= 0.55 * SOURCE_STEM  # wider than a stroke: a knot's neck, or a flared join
-    lab = np.zeros(d.shape, np.int32)  # the flares that hold a core
+        return []
+    taper = d >= KNOT_NECK * stem
+    lab = np.zeros(d.shape, np.int32)
     n = 0
     for sy, sx in np.argwhere(core):
         if lab[sy, sx]:
@@ -1901,24 +1900,194 @@ def _knots(source: skia.Path, s: Style) -> skia.Path:
         while stack:
             y, x = stack.pop()
             for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
-                if 0 <= ny < H and 0 <= nx < W and flare[ny, nx] and not lab[ny, nx]:
+                if 0 <= ny < H and 0 <= nx < W and taper[ny, nx] and not lab[ny, nx]:
                     lab[ny, nx] = n
                     stack.append((ny, nx))
-    f = min(1.6, max(0.6, s.stem / SOURCE_STEM))
-    # the disks on the knot's middle line (where the distance peaks across it) rebuild it
     p = np.pad(d, 1, mode="edge")
     mid = p[1:-1, 1:-1]
     peak = np.zeros_like(core)
     for a, z in ((p[1:-1, :-2], p[1:-1, 2:]), (p[:-2, 1:-1], p[2:, 1:-1]), (p[:-2, :-2], p[2:, 2:]), (p[:-2, 2:], p[2:, :-2])):
         peak |= (mid >= a) & (mid >= z)
-    disks = []
-    for y, x in np.argwhere(peak & (lab > 0)):
-        disk = skia.Path()
-        disk.addCircle((x - 3) / k + b.left(), b.bottom() - (y - 3) / k, d[y, x] * f)
-        disks.append(disk)
-    return _union(disks)
+    out = []
+    for m in range(1, n + 1):
+        disks = []
+        for y, x in np.argwhere(peak & (lab == m))[::2]:
+            disk = skia.Path()
+            disk.addCircle((x - 3) / k + b.left(), b.bottom() - (y - 3) / k, d[y, x] + 2.0)
+            disks.append(disk)
+        region = _op(light, _union(disks), skia.PathOp.kIntersect_PathOp)
+        if not region.isEmpty():
+            y, x = np.unravel_index(np.argmax(np.where(lab == m, d, -1.0)), d.shape)
+            out.append((region, np.array([(x - 3) / k + b.left(), b.bottom() - (y - 3) / k])))
+    return out
 
 
+def _knot_ends(strokes: list[Stroke], knots: list) -> list[Stroke]:
+    """A stroke's free end inside a knot (न's bar, run on to the knot's far side) stops at
+    the knot's centre, so its square end stays inside the knot."""
+    out = []
+    for st in strokes:
+        pts = st.pts
+        for region, C in knots:
+            for k in (0, 1):
+                if st.closed or st.ends[k] != "free" or len(pts) < 2 or not region.contains(*pts[0 if k == 0 else -1]):
+                    continue
+                q = pts if k == 0 else pts[::-1]
+                sl = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(q, axis=0).T))])
+                xs = np.linspace(0, sl[-1], 200)
+                at = np.array([_at(q, sl, x) for x in xs])
+                x = xs[int(np.argmin(np.hypot(*(at - C).T)))]
+                if 0 < x < sl[-1]:
+                    q = np.vstack([_at(q, sl, x), q[sl > x]])
+                    pts = q if k == 0 else q[::-1]
+        out.append(replace(st, pts=pts) if pts is not st.pts else st)
+    return out
+
+
+def _offset(path: skia.Path, by: float) -> skia.Path:
+    """The outline moved out by `by` units (in, where negative), round at its corners."""
+    if abs(by) < 0.05:
+        return path
+    band = skia.Path()
+    skia.Paint(Style=skia.Paint.kStroke_Style, StrokeWidth=2 * abs(by), StrokeJoin=skia.Paint.kRound_Join).getFillPath(path, band)
+    return _op(path, band, skia.PathOp.kUnion_PathOp if by > 0 else skia.PathOp.kDifference_PathOp)
+
+
+def _knotted(port: skia.Path, knots: list, light: skia.Path, s: Style) -> skia.Path:
+    """The port with Noto's knots at its weight. Each knot is the light master's outline
+    there moved out by half the difference between the port's stem and that master's, so it
+    keeps Noto's curve and sits on the medians. Within KNOT_FILLET stems of a knot, port ink
+    past Noto's outline at the port's weight goes (स's start, cut flat where the regular
+    master's knot is flat), and every corner the knot makes with the strokes it meets is
+    filled to a radius of KNOT_FILLET stems (the fillet where न's knot narrows into its
+    bar), so the knot is one smooth teardrop. A crotch between two strokes leaving the
+    knot (स's arm and leg) is rounded only near it."""
+    if not knots:
+        return port
+    by = (s.stem - LIGHT_STEM) / 2
+    shapes = _union([_offset(region, by) for region, _ in knots])
+    r = KNOT_FILLET * s.stem
+    past = _op(_offset(shapes, r), _offset(light, by + KNOT_EDGE), skia.PathOp.kDifference_PathOp)
+    both = _op(_op(port, past, skia.PathOp.kDifference_PathOp), shapes, skia.PathOp.kUnion_PathOp)
+    # the corners are filled by a closing (grown by r, shrunk back) on a raster of KNOT_PX
+    # pixels to the unit, which skia's boolean ops on stroked outlines are not steady enough
+    # for, and only within KNOT_REACH fillet radii of the knot: a crotch between two strokes
+    # leaving it is rounded there and no deeper. The fill is traced from the raster's
+    # distances, so its arcs are smooth, and drawn a little wider than itself, so it
+    # overlaps the port instead of sharing its edges
+    k = KNOT_PX
+    b = _offset(shapes, KNOT_REACH * r).computeTightBounds()
+    x0, y0 = b.left() - 2 * r, b.top() - 2 * r
+    W, H = int((b.width() + 4 * r) * k) + 2, int((b.height() + 4 * r) * k) + 2
+
+    def mask(path, stroke=0.0):
+        surf = skia.Surface(W, H)
+        c = surf.getCanvas()
+        c.clear(skia.ColorWHITE)
+        c.scale(k, -k)
+        c.translate(-x0, -(y0 + H / k))
+        paint = skia.Paint(Color=skia.ColorBLACK, AntiAlias=False)
+        c.drawPath(path, paint)
+        if stroke:
+            c.drawPath(path, skia.Paint(Color=skia.ColorBLACK, AntiAlias=False, Style=skia.Paint.kStroke_Style,
+                                        StrokeWidth=2 * stroke, StrokeJoin=skia.Paint.kRound_Join))
+        return np.array(surf.makeImageSnapshot().toarray())[:, :, 0] < 128
+
+    closing = dist_to(~mask(both, r)) / k - r  # positive inside the closing
+    clear = dist_to(mask(both)) / k - 0.6  # positive more than 0.6 units off the port
+    reach = KNOT_REACH * r - dist_to(mask(shapes)) / k  # positive near the knot
+    field = np.minimum(np.minimum(closing, clear), reach)
+    if not (field > 0).any():
+        return both
+    fill = skia.Path()
+    for loop in _contours(field):
+        q = np.array([(x0 + (x + 0.5) / k, y0 + H / k - (y + 0.5) / k) for x, y in loop])
+        if len(q) >= 3:
+            _poly(fill, rdp_poly(q, 0.1))
+    fill = _offset(fill, 0.8)
+    out = _op(both, fill, skia.PathOp.kUnion_PathOp)
+    return _specks(out if _covers(out, both) else both)
+
+
+def _specks(path: skia.Path, least: float = 2.0) -> skia.Path:
+    """The path without the contours under `least` square units the boolean ops leave
+    where outlines all but meet: slivers of ink and pinholes alike."""
+    try:
+        simple = skia.Simplify(path) or path
+    except RuntimeError:
+        return path
+    polys, _ = _source_polys(simple)
+    if all(abs(area(q)) >= least for q in polys):
+        return simple
+    out = skia.Path()
+    out.setFillType(skia.PathFillType.kEvenOdd)
+    for q in polys:
+        if abs(area(q)) >= least:
+            _poly(out, q)
+    return out
+
+
+def _contours(field: np.ndarray) -> list[np.ndarray]:
+    """The loops (x, y in pixels) where a field crosses zero, by marching squares with
+    linear interpolation, each wound with the positive side on its left."""
+    f = np.pad(field, 1, constant_values=-1.0)
+    h, w = f.shape
+    segs = {}
+    def cut(a, b, pa, pb):
+        t = a / (a - b)
+        return (pa[0] + t * (pb[0] - pa[0]), pa[1] + t * (pb[1] - pa[1]))
+    for y in range(h - 1):
+        row0, row1 = f[y], f[y + 1]
+        cells = np.flatnonzero(((row0[:-1] > 0) != (row0[1:] > 0)) | ((row1[:-1] > 0) != (row1[1:] > 0))
+                               | ((row0[:-1] > 0) != (row1[:-1] > 0)))
+        for x in cells:
+            v = [f[y, x], f[y, x + 1], f[y + 1, x + 1], f[y + 1, x]]  # corners clockwise from top left
+            pts = [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)]
+            crossings = []
+            for e in range(4):
+                a, b = v[e], v[(e + 1) % 4]
+                if (a > 0) != (b > 0):
+                    crossings.append((e, cut(a, b, pts[e], pts[(e + 1) % 4])))
+            # pair each edge where the field goes inside-to-outside (walking clockwise) with
+            # the next one going outside-to-inside, so the positive side stays on the left
+            outs = [c for c in crossings if v[c[0]] > 0]
+            ins = [c for c in crossings if v[c[0]] <= 0]
+            for e_out, p_out in outs:
+                e_in, p_in = min(ins, key=lambda c: (c[0] - e_out) % 4)
+                segs[(round(p_in[0], 6), round(p_in[1], 6))] = (round(p_out[0], 6), round(p_out[1], 6))
+    loops = []
+    while segs:
+        start, nxt = segs.popitem()
+        loop = [start, nxt]
+        while nxt in segs:
+            nxt = segs.pop(nxt)
+            loop.append(nxt)
+        loops.append(np.array(loop[:-1] if loop[-1] == loop[0] else loop) - 1.0)
+    return loops
+
+
+def _covers(out: skia.Path, part: skia.Path, k: float = 0.25) -> bool:
+    """Whether `out` holds all of `part` but a few raster pixels (k per unit)."""
+    b = part.computeTightBounds()
+    W, H = int(b.width() * k) + 4, int(b.height() * k) + 4
+    masks = []
+    for p in (part, out):
+        surf = skia.Surface(W, H)
+        c = surf.getCanvas()
+        c.clear(skia.ColorWHITE)
+        c.translate(2 - b.left() * k, 2 + b.bottom() * k)
+        c.scale(k, -k)
+        c.drawPath(p, skia.Paint(Color=skia.ColorBLACK, AntiAlias=False))
+        masks.append(np.array(surf.makeImageSnapshot().toarray())[:, :, 0] < 128)
+    return (masks[0] & ~masks[1]).sum() <= 4
+
+
+KNOT_NECK = 0.62  # stems: the radius of the disks that fit a knot's taper, joined to its core (0.75)
+KNOT_FILLET = 0.5  # stems: the radius of the fillet where a knot meets its strokes, and how far from it Noto's outline holds
+KNOT_EDGE = 3.0  # units: how far past Noto's outline at the port's weight the port may reach near a knot
+KNOT_REACH = 1.5  # fillet radii: how far from a knot its corners are filled
+KNOT_PX = 2.0  # raster pixels per unit for a knot's fillets
+LIGHT_STEM = 45.0  # Noto Sans Devanagari's stem at wght 250, the master the medians are traced from
 SOURCE_STEM = 78.4  # Noto Sans CJK's vertical at wght 400, the width the source strokes are drawn at
 
 
@@ -2082,9 +2251,10 @@ def _union(paths: list[skia.Path]) -> skia.Path:
 
 
 def draw_glyph(strokes: list[Stroke], s: Style, ch: str = "永", advance: float = 1000.0,
-               source: skia.Path | None = None) -> skia.Path:
+               source: skia.Path | None = None, light: skia.Path | None = None) -> skia.Path:
     """The ported glyph, placed in face_advance(advance, s); `advance` is the source's. With
-    the source's outline (other scripts), the port keeps the source's counters."""
+    the source's outline (other scripts), the port keeps the source's counters; with the
+    outline of the light master the medians are traced from, Devanagari keeps its knots."""
     s = _scripted(s, ch)
     if abs(advance - 1000) >= 1 and script_of(ch) not in ("other", "latin"):  # centre in the em, then move into the narrower advance
         dx = (1000 - advance) / 2
@@ -2092,6 +2262,9 @@ def draw_glyph(strokes: list[Stroke], s: Style, ch: str = "永", advance: float 
         out = draw_glyph(strokes, s, ch)
         out.offset((face_advance(advance, s) - 1000) / 2, 0)
         return out
+    knots = _knot_regions(light) if light is not None and _devanagari(ch) else []
+    if knots:
+        strokes = _knot_ends(strokes, knots)
     drawn = [d for _, d in _drawn(strokes, s, ch, source, advance)]
     out = _union([body for body, _, _ in drawn])
     if s.corner > 0.5:  # round the bodies' corners, as Katagami Round's corner_radius does
@@ -2105,8 +2278,8 @@ def draw_glyph(strokes: list[Stroke], s: Style, ch: str = "永", advance: float 
     if sharp:  # serifs, beaks and hook tips stay as sharp as the Latin draws them
         out = _union([out] + sharp)
     if source is not None:
-        knots = _knots(source, s) if _devanagari(ch) else None
-        if knots is not None and not knots.isEmpty():
-            out = _op(out, knots, skia.PathOp.kUnion_PathOp)
-        out = _keep_counters(out, source, s, body, sharp, knots)
+        knotted = (lambda p: _knotted(p, knots, light, s)) if knots else None
+        if knotted:
+            out = knotted(out)
+        out = _keep_counters(out, source, s, body, sharp, knotted)
     return out

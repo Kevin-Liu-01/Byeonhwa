@@ -601,11 +601,12 @@ def finale_glyphs(M, s, src: str, text: str, latin=None, m=None) -> list[Drawn]:
         other = script_of(rep) == "other"
         sp = reg.skpath(g)
         a = reg.advance(g)
-        drawn = draw_glyph(meds, s, rep, a, sp if other else None)
-        plain = draw_glyph(meds, plain_style(s), rep, a, sp if other else None)
+        src_, light = (sp, M.light(src).skpath(g)) if other else (None, None)
+        drawn = draw_glyph(meds, s, rep, a, src_, light)
+        plain = draw_glyph(meds, plain_style(s), rep, a, src_, light)
         out.append(Drawn(g, drawn, plain, source_in_face(sp, s, rep, a), a if other else face_advance(a, s), xo, yo, s,
                          medians_in_face(meds, s, rep, a),
-                         lambda meds=meds, rep=rep, a=a, sp=sp, other=other: draw_glyph(meds, bare_style(s), rep, a, sp if other else None)))
+                         lambda meds=meds, rep=rep, a=a, src_=src_, light=light: draw_glyph(meds, bare_style(s), rep, a, src_, light)))
     return out
 
 
