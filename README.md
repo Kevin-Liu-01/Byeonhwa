@@ -159,6 +159,7 @@ The set was sized by build time. Medians for the whole set take about 4 minutes 
   - Hebrew, Arabic, Thai and Devanagari pass. Utsushi draws them from their Noto sources' medians in the input's measures, at the source's own scale and advances, and keeps every counter of the source outline.
   - Arabic letters join at the source's edges. Devanagari keeps its headline as one bar, and its knots.
   - Greek and Cyrillic come with the Latin input. An input without them takes the letters they share with Latin from its own Latin, and Utsushi draws the rest from Noto Sans's strokes in its measures. Arvo is that input.
+  - A drawn letter is used only where it keeps the source's counters, crosses as many strokes as the source at a quarter, half and three quarters of its height, and keeps its ink within 0.7 stems of the source's outline. Strokes and extent are read without the input's serifs and beaks. A letter that fails is reported, and its row shows as missing.
 - `port/site_data.py` writes the rest of the page's data and cuts the web fonts.
 
 ```bash
