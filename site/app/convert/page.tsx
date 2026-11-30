@@ -5,6 +5,7 @@ import Converter from "@/components/Converter";
 export const metadata: Metadata = {
   title: `Port a font · ${data.name}`,
   description: "Drop a Latin font and Utsushi draws Chinese, Japanese and Korean with its strokes, on your device.",
+  alternates: { canonical: "/convert" },
 };
 
 export default function Page() {

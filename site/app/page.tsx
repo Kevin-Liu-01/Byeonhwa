@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import data from "@/data/port.json";
 import first from "@/data/story-first.json";
 import Story from "@/components/Story";
@@ -9,6 +10,8 @@ const firstPaint = first as unknown as {
   wide: { inst: Inst[]; glyphs: Record<string, string> };
   narrow: { inst: Inst[]; glyphs: Record<string, string> };
 };
+
+export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 export default function Page() {
   return (
