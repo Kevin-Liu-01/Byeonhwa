@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import data from "@/data/port.json";
 import first from "@/data/story-first.json";
 import Story from "@/components/Story";
+import JsonLd, { WEBSITE } from "@/components/JsonLd";
 
 type Inst = [string, number, number, number];
 const firstPaint = first as unknown as {
@@ -16,6 +17,7 @@ export const metadata: Metadata = { alternates: { canonical: "/" } };
 export default function Page() {
   return (
     <main>
+      <JsonLd value={WEBSITE} />
       <header className="bar">
         <h1 className="name">{data.name}</h1>
         <a href={data.repo}>GitHub</a>

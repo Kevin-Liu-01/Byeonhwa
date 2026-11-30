@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import data from "@/data/port.json";
 import Converter from "@/components/Converter";
+import JsonLd, { CONVERTER } from "@/components/JsonLd";
 
 export const metadata: Metadata = {
   title: `Port a font · ${data.name}`,
@@ -11,6 +12,7 @@ export const metadata: Metadata = {
 export default function Page() {
   return (
     <main>
+      <JsonLd value={CONVERTER} />
       <header className="bar">
         <a className="name" href="/">
           {data.name}
