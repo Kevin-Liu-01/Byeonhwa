@@ -150,6 +150,8 @@ The set was sized by build time. Medians for the whole set take about 4 minutes 
 
 `site/` is the Next.js site at utsushi.kevinliu.studio. As the page scrolls, a Latin line comes apart into the strokes Utsushi measures, and those strokes become 永. Then 永 multiplies into a cloud of Utsushi's own glyphs that keeps growing, one wave of scripts after another: hanzi, kana, Hangul, then Traditional Chinese and every other script that ports. The cloud dissolves as the finale rises over it. The page ends on "hello" in every script, with the four inputs to switch between.
 
+Each wave buds in the site's red, with the scripts' names red in its caption, and settles to ink as the next wave comes. The page is paper with a fine grain, ruled as a copybook: the Latin line sits on a band at its own x-height, the band closes into 永's em box cut in four as 永 forms, and in the finale each Chinese, Japanese and Korean glyph sits in its own quartered square.
+
 - `port/story.py` writes the story's data into `site/public/story/`, one file per input.
   - Every glyph on a stage is cut into its strokes, and the pieces of a glyph fill exactly its drawn outline (`port/pieces.py`). A Latin letter is cut along the strokes Utsushi measures: each stem, bar or bowl is one piece through the junctions it crosses, and its serifs belong to it. 永 is cut along the strokes Utsushi drew it from. Each piece is held as its median, 24 points, and 176 points on its outline in a fixed order, each tied to a place on the median.
   - Links say which stroke of one stage becomes which stroke of the next.
