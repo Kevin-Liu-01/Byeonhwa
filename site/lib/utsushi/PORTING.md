@@ -73,3 +73,54 @@ Python original in `port/`, and parity with it is the measure of done.
   - fontTools reads it back;
   - Chrome loads it through `FontFace`, which runs OTS;
   - CoreText accepts it (`swift` with `CTFontManagerCreateFontDescriptorsFromData`).
+
+## Failures
+
+Every failure ends the run with one message from the worker (`{ type: "error", error }`),
+shown as it is. The page has a case for each:
+
+| Dropped | Message |
+| --- | --- |
+| a file over 30 MB | "This file is 31 MB. Utsushi reads Latin fonts up to 30 MB, and a font this large is usually a CJK font already." |
+| a file fontkit cannot read | "not-a-font.ttf is not a font Utsushi can read. It reads .ttf, .otf, .woff and .woff2 files." |
+| an italic | "Katagami Sans is italic. Utsushi measures upright letters, so drop the upright style of this family." |
+| a symbol font (only a Windows symbol cmap) | "Webdings is a symbol font: it draws pictures where the letters would be, so it has no Latin to measure." |
+| fewer than 20 of A to Z and a to z | "… has no Latin letters to measure, so it may be a symbol font. Utsushi measures H, E, the letters a to z and the period." |
+| a font missing letters measure() reads | "Arvo has no j and x, which Utsushi measures." |
+| a font measure() cannot read | "… cannot be measured: its v does not show two strokes at 40% and 62% of the x-height." |
+
+A variable font is not a failure: the page notes that its default instance was measured.
+
+`/convert?font=/path/to/font.ttf` runs a font this site serves the way a dropped file runs.
+The phone timings are taken this way, since a test cannot drive a phone's file picker.
+
+## Adding Hebrew
+
+The porter draws CJK only. Hebrew is the first script outside it that the story shows as
+ported, and adding it to the converter takes four pieces of work.
+
+- **Data.** `port/web_data.py` writes the medians of Noto Sans Hebrew's 27 letters, the five
+  final forms included, beside the CJK ones; these are a few kilobytes. Unlike CJK, the
+  drawing needs the source outline itself, so `source.json` also carries each Hebrew glyph's
+  outline as polygons and its advance.
+- **Drawing.** `render.ts` takes the rules `render.py` applies to the scripts it calls "other":
+  - `_scripted`: the source's own scale and advance, with no curve warp;
+  - no CJK hooks;
+  - the spur trims and `_landed`;
+  - `_round_corner`, and the flat corners: `_ink_edge`, `_beyond` and `_crotch`;
+  - miters kept within the source grown by a quarter stem;
+  - `_keep_counters` with `raster_holes`, which counts counters on a raster drawn with
+    `ck.MakeSurface`.
+
+  That is about 600 lines of Python. All of them are reached only when the source outline is
+  given, so the CJK path stays as it is.
+- **The font.** `ttf.ts` maps U+05D0 to U+05EA, sets OS/2 Unicode range bit 11 and takes the
+  advances from Noto Sans Hebrew. It adds Noto Sans Hebrew's OFL copyright line to name 0.
+  Plain Hebrew letters need no GSUB.
+- **The check.** The story counts a script as ported only where every glyph keeps its source's
+  counters in all four inputs. The converter has to run that check for each dropped font: it
+  leaves out a Hebrew letter that loses a counter and says so on the page, with no Noto
+  fallback. Parity gets `ref-<label>.json` entries for the Hebrew letters.
+
+Drawing 27 letters adds well under a second to a run. Most of the work is the port of
+`_keep_counters` and its raster count, and parity for it.
