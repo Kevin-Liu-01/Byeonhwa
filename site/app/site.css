@@ -135,6 +135,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .text { padding: 120px var(--gutter) 0; display: grid; gap: 32px; }
 .text > p { color: var(--ink-2); font-size: var(--step-1); max-width: 48ch; }
 
+/* how to port your own font, in plain steps */
+.howto ol { margin: 0; padding-left: 1.4em; display: grid; gap: 12px; font-size: var(--step-1); max-width: 52ch; }
+.howto { gap: 24px; }
+
 /* the porter: drop a font, see the numbers, watch the CJK redraw, download it */
 .convert { padding: 96px var(--gutter) 0; display: grid; gap: 24px; }
 .convert h1 { font-size: var(--step-3); line-height: 1.05; }

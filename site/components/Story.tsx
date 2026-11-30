@@ -31,6 +31,8 @@ type Data = {
   cloud: CloudData;
 };
 type Input = { id: string; name: string; numbers: string };
+// the first input's captions and finale rows, set in the server HTML before the strokes load
+export type StoryText = { captions: string[]; finale: Pick<Row, "name" | "note" | "status">[] };
 
 const N = 16;
 const BOX = { wide: [1600, 900], narrow: [900, 1600] } as const;
@@ -265,7 +267,7 @@ function FirstPaint({ first, lay }: { first: First; lay: "wide" | "narrow" }) {
   );
 }
 
-export default function Story({ inputs, first }: { inputs: Input[]; first: First }) {
+export default function Story({ inputs, first, text }: { inputs: Input[]; first: First; text: StoryText }) {
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const story = useRef<HTMLElement | null>(null);
@@ -447,7 +449,7 @@ export default function Story({ inputs, first }: { inputs: Input[]; first: First
     };
   }, [data, reduced]);
 
-  const caps = data?.captions ?? [first.caption, ...Array.from({ length: first.n - 1 }, () => "")];
+  const caps = data?.captions ?? text.captions;
   return (
     <>
       <section className="story" style={{ ["--screens" as string]: storyScreens(first.n) + 1 }}>
@@ -465,7 +467,7 @@ export default function Story({ inputs, first }: { inputs: Input[]; first: First
         </div>
       </section>
       {reduced && data ? <Stills data={data} /> : null}
-      <Finale data={data} inputs={inputs} input={input} pick={pick} />
+      <Finale data={data} text={text} inputs={inputs} input={input} pick={pick} />
     </>
   );
 }
@@ -561,8 +563,8 @@ function Stills({ data }: { data: Data }) {
 
 // ---- the finale: hello in every script ------------------------------------------------------
 
-function Finale({ data, inputs, input, pick }: { data: Data | null; inputs: Input[]; input: string; pick: (id: string) => void }) {
-  const rows = data?.finale ?? [];
+function Finale({ data, text, inputs, input, pick }: { data: Data | null; text: StoryText; inputs: Input[]; input: string; pick: (id: string) => void }) {
+  const rows: (Pick<Row, "name" | "note" | "status"> & Partial<Row>)[] = data?.finale ?? text.finale;
   return (
     <section className="finale" aria-label="Hello in every script" style={{ ["--fade" as string]: FADE }}>
       <h2>Hello in every script</h2>
@@ -583,14 +585,14 @@ function Finale({ data, inputs, input, pick }: { data: Data | null; inputs: Inpu
       </div>
       <p className="numbers mono">{inputs.find((i) => i.id === input)?.numbers}</p>
       <ul className="rows">
-        {(rows.length ? rows : Array.from({ length: 11 }, () => null)).map((r, i) => (
-          <li key={i} className={r ? `row ${r.status}` : "row"}>
-            <span className="row-name">{r?.name ?? " "}</span>
-            <span className="row-note">{r?.note ?? " "}</span>
-            {r && r.inst.length ? (
+        {rows.map((r, i) => (
+          <li key={i} className={`row ${r.status}`}>
+            <span className="row-name">{r.name}</span>
+            <span className="row-note">{r.note}</span>
+            {data && r.inst?.length && r.width ? (
               <svg viewBox={`${-r.width / 2 - 20} -950 ${r.width + 40} 1300`} className="row-word" role="img" aria-label={r.name}>
                 {r.inst.map(([gid, X, Y, K], j) => (
-                  <path key={j} d={data!.glyphs[gid].d} transform={`translate(${X} ${Y}) scale(${K})`} />
+                  <path key={j} d={data.glyphs[gid].d} transform={`translate(${X} ${Y}) scale(${K})`} />
                 ))}
               </svg>
             ) : (

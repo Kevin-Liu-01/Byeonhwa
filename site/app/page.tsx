@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import data from "@/data/port.json";
+import howto from "@/data/howto.json";
 import first from "@/data/story-first.json";
-import Story from "@/components/Story";
+import Story, { type StoryText } from "@/components/Story";
 import JsonLd, { WEBSITE } from "@/components/JsonLd";
 import { pageMeta } from "@/lib/meta";
 
@@ -10,6 +13,14 @@ const firstPaint = first as unknown as {
   caption: string;
   wide: { inst: Inst[]; glyphs: Record<string, string> };
   narrow: { inst: Inst[]; glyphs: Record<string, string> };
+};
+
+// the first input's captions and finale rows go into the server HTML, so a reader without
+// script, a crawler and an answer engine read what the canvas draws
+const story = JSON.parse(readFileSync(join(process.cwd(), "public/story", `${data.inputs[0].id}.json`), "utf8")) as StoryText;
+const text: StoryText = {
+  captions: story.captions,
+  finale: story.finale.map(({ name, note, status }) => ({ name, note, status })),
 };
 
 export const metadata = pageMeta({
@@ -29,7 +40,7 @@ export default function Page() {
         <a href={data.repo}>GitHub</a>
       </header>
 
-      <Story inputs={data.inputs.map(({ id, name, numbers }) => ({ id, name, numbers }))} first={firstPaint} />
+      <Story inputs={data.inputs.map(({ id, name, numbers }) => ({ id, name, numbers }))} first={firstPaint} text={text} />
 
       <section className="text">
         <h2>Test fonts</h2>
@@ -40,6 +51,23 @@ export default function Page() {
           <p lang="ja">{data.texts.ja}</p>
           <p lang="ko">{data.texts.ko}</p>
         </div>
+      </section>
+
+      <section className="text howto">
+        <h2>{howto.question}</h2>
+        <ol>
+          {howto.steps.map((step) => {
+            const [before, after] = step.split("/convert");
+            return (
+              <li key={step}>
+                {after === undefined ? step : <>{before}<a href="/convert">/convert</a>{after}</>}
+              </li>
+            );
+          })}
+        </ol>
+        {howto.limits.map((limit) => (
+          <p key={limit}>{limit}</p>
+        ))}
       </section>
 
       <footer className="foot">

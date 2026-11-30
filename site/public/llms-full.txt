@@ -55,7 +55,7 @@ https://utsushi.kevinliu.studio/convert runs Utsushi in the browser. A measuring
 ### How do I make a CJK version of my font?
 
 1. Open the converter at https://utsushi.kevinliu.studio/convert and drop a .ttf, .otf, .woff or .woff2 file of up to 30 MB.
-2. Utsushi measures the stems, serifs, terminals and curves of its H, E, the letters a to z and the period.
+2. Utsushi measures the stems, serifs, terminals and curves of the font's H, E, the letters a to z and the period.
 3. Web Workers on your device draw about 4,000 glyphs in that style. They cover the kana, the 2,350 common Hangul syllables and the 1,000 most frequent hanzi, with Japanese forms for Japanese text.
 4. You download a TTF. Your font never leaves your device.
 
