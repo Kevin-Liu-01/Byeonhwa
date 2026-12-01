@@ -2475,13 +2475,27 @@ def outline_jogs(path: skia.Path) -> list[tuple[float, float, float]]:
     return out
 
 
+JOG_ROUNDS = 3  # a jog whose run overlaps another's edit waits for the next round
+
+
 def _dejog(path: skia.Path, keep: skia.Path | None = None) -> skia.Path:
     """The outline with its straight jogs closed. A jog between edges on one line (a nick, a
     spike) becomes that line. A step between edges that meet near it becomes their corner,
     and one between parallel edges a ramp JOG_RAMP times its depth along each. A jog whose
     run or new edges would move a curve stays as it is, and so does one with a point on
-    `keep` (the input's serifs and beaks, whose brackets and notches are its design)."""
+    `keep` (the input's serifs and beaks, whose brackets and notches are its design). Two
+    jogs whose edits overlap close in turn, over up to JOG_ROUNDS rounds."""
+    for _ in range(JOG_ROUNDS):
+        path, edited = _dejog_once(path, keep)
+        if not edited:
+            break
+    return path
+
+
+def _dejog_once(path: skia.Path, keep: skia.Path | None) -> tuple[skia.Path, int]:
+    """One round of _dejog: the outline, and how many jogs it closed."""
     out = skia.Path()
+    edited = 0
     out.setFillType(path.getFillType())
     for start, segs in _segments(path):
         P, tag, line = _flat(start, segs)
@@ -2529,6 +2543,7 @@ def _dejog(path: skia.Path, keep: skia.Path | None = None) -> skia.Path:
                 continue
             taken.update(gone)
             edits[first] = (last, new)
+        edited += len(edits)
         if not edits:
             out.addPath(_contour_path(start, segs))
             continue
@@ -2567,7 +2582,7 @@ def _dejog(path: skia.Path, keep: skia.Path | None = None) -> skia.Path:
                 else:
                     out.cubicTo(*ctrl[0], *ctrl[1], *end)
         out.close()
-    return out
+    return out, edited
 
 
 def _on(path: skia.Path, q, r: float = 1.0) -> bool:

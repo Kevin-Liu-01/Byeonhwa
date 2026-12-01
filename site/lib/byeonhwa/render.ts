@@ -2383,14 +2383,30 @@ function onPath(path: Path, q: Pt, r = 1.0): boolean {
   return ([[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]] as Pt[]).some(([dx, dy]) => path.contains(q[0] + dx, q[1] + dy));
 }
 
+const JOG_ROUNDS = 3; // a jog whose run overlaps another's edit waits for the next round
+
 /** The outline with its straight jogs closed: a jog between edges on one line (a nick, a
  * spike) becomes that line, a step between edges that meet near it their corner, and one
  * between parallel edges a ramp JOG_RAMP times its depth along each. A jog whose run or new
  * edges would move a curve stays, and so does one with a point on `keep` (the input's
- * serifs and beaks). The caller deletes the path. */
+ * serifs and beaks). Two jogs whose edits overlap close in turn, over up to JOG_ROUNDS
+ * rounds. Leaves `path` alone; the caller deletes the result. */
 function dejog(path: Path, keep: Path | null = null): Path {
+  let cur = path.copy();
+  for (let r = 0; r < JOG_ROUNDS; r++) {
+    const [next, edited] = dejogOnce(cur, keep);
+    cur.delete();
+    cur = next;
+    if (!edited) break;
+  }
+  return cur;
+}
+
+/** One round of dejog: the outline, and how many jogs it closed. */
+function dejogOnce(path: Path, keep: Path | null): [Path, number] {
   const ck = CK();
   const out = new ck.Path();
+  let edited = 0;
   out.setFillType(path.getFillType());
   for (const { start, segs } of segmentsOf(path)) {
     const { P, tag, line } = flatOf(start, segs);
@@ -2452,6 +2468,7 @@ function dejog(path: Path, keep: Path | null = null): Path {
       for (const k of gone) taken.add(k);
       edits.set(first, [lastK, nw]);
     }
+    edited += edits.size;
     if (!edits.size) {
       out.moveTo(start[0], start[1]);
       for (const sg of segs) emitSeg(out, sg);
@@ -2490,7 +2507,7 @@ function dejog(path: Path, keep: Path | null = null): Path {
     }
     out.close();
   }
-  return out;
+  return [out, edited];
 }
 
 /** The ported glyph, placed in faceAdvance(advance, s); `advance` is the source's. The
