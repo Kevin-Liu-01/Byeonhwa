@@ -248,7 +248,6 @@ Few-shot ML generators (FontDiffuser and the cross-lingual font papers) were che
 - **Corner rounding** softens the stroke bodies only, and serifs, beaks and hook tips stay sharp.
 - **Kana squareness** takes 0.35 of the Latin's curve warp. 0.35 is chosen by eye, not measured.
 - **Japanese forms** cover the 422 characters of the set whose Japanese form differs. Kanji outside the 1,000 hanzi are not in the fonts.
-- **Corners with a free end.** Where a joined end meets the free start of another stroke at more than 45 degrees (子's top right in Katagami Serif), the corner keeps a small nub, since the free end's own cut does not follow a miter, and the turn is too sharp to read as a jog. At a shallower meeting (了's top right) the closing makes it a corner.
 - **Garamond's Devanagari knots** keep small horns where a fillet meets its stroke. EB Garamond's measured corner radius (17 units) rounds them into curves longer than a jog, which the closing leaves as they are.
 - **Vision's read of a dense glyph is fickle.** Vision reads Noto's 囉 as 囉 at every size, but a port of it as 囉, 囃, 囖 or 𡃈 by turns as its size moves a few pixels. The gate reads each word once, at the phone size the page shows.
 - **Three cloud glyphs fail the gate and are left out.**
