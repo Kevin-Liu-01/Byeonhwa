@@ -2315,7 +2315,7 @@ def _union(paths: list[skia.Path]) -> skia.Path:
 JOG = 22.0  # units
 JOG_EDGE = 6.0  # units
 JOG_DEPTH = 1.5  # units: 0.65 device px at the size of the finale's card on a 2x screen
-JOG_NET = 45.0  # degrees
+JOG_NET = 75.0  # degrees: a step at a corner (你's 亻, where a 撇's level-cut tail rises into its edge) turns that far
 JOG_WIGGLE = 60.0  # degrees
 JOG_TOL = 0.5  # units
 JOG_RAMP = 2.5  # a step between parallel edges ramps over this many times its depth, each side
@@ -2378,7 +2378,7 @@ def jogs(Q: np.ndarray) -> list[tuple[int, int]]:
             if L[j] < JOG_EDGE:
                 continue
             net = _wrap(H[j] - H[i - 1])
-            if abs(net) > JOG_NET or wig < 2 * abs(net) + JOG_WIGGLE:
+            if abs(net) > JOG_NET or wig < abs(net) + JOG_WIGGLE:
                 continue
             ks = [(i + q) % n for q in range(1, m + 1)]
             dev = max(abs(u[0] * (Q[k][1] - Q[i][1]) - u[1] * (Q[k][0] - Q[i][0])) for k in ks)

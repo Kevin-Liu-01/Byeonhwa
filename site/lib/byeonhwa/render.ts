@@ -2210,7 +2210,7 @@ function union(paths: Path[]): Path {
 const JOG = 22.0; // units
 const JOG_EDGE = 6.0; // units
 const JOG_DEPTH = 1.5; // units: 0.65 device px at the size of the finale's card on a 2x screen
-const JOG_NET = 45.0; // degrees
+const JOG_NET = 75.0; // degrees: a step at a corner (你's 亻, where a 撇's level-cut tail rises into its edge) turns that far
 const JOG_WIGGLE = 60.0; // degrees
 const JOG_TOL = 0.5; // units
 const JOG_RAMP = 2.5; // a step between parallel edges ramps over this many times its depth, each side
@@ -2281,7 +2281,7 @@ function jogsOf(Q: Pt[]): [number, number][] {
       wig += Math.abs(T[j]);
       if (L[j] < JOG_EDGE) continue;
       const net = wrap180(H[j] - H[ip]);
-      if (Math.abs(net) > JOG_NET || wig < 2 * Math.abs(net) + JOG_WIGGLE) continue;
+      if (Math.abs(net) > JOG_NET || wig < Math.abs(net) + JOG_WIGGLE) continue;
       const ks: number[] = [];
       for (let q = 1; q <= m; q++) ks.push((i + q) % n);
       let dev = 0;
