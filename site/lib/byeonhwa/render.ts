@@ -1231,6 +1231,38 @@ function miter(Ca: Pt, ua: Pt, wa: number, Cb: Pt, ub: Pt, wb: number): Pt[] {
   return [C, A, B];
 }
 
+const SPUR_TIP = 0.25; // source stems: the longest a skeleton's spur into a turn's outer corner runs
+const SPUR_TURN = 150.0; // degrees: a median turning more than this at one vertex runs back on itself
+
+/** Thinning runs a median into the outer corner of a turn and back (子's 横撇, 女's 撇点):
+ * it reverses there, over SPUR_TURN degrees, beside a segment under SPUR_TIP stems. Read
+ * as it stands, that corner turns 180 degrees, which no join draws, and the turn's outer
+ * corner is left open. The spur's tip goes, so the corner turns as the stroke does. A
+ * short segment at an end is a hook or a flick, and stays. */
+function despur(st: Stroke): Stroke {
+  if (st.pts.length < 4) return st;
+  const pts = st.pts.slice();
+  const short = SPUR_TIP * SOURCE_STEM;
+  let changed = true;
+  while (changed && pts.length >= 4) {
+    changed = false;
+    const n = pts.length;
+    const lo = st.closed ? 0 : 1, hi = st.closed ? n : n - 1;
+    for (let i = lo; i < hi; i++) {
+      const a = pts[(i - 1 + n) % n], b = pts[i], c = pts[(i + 1) % n];
+      if (Math.abs(turn(sub(b, a), sub(c, b))) <= SPUR_TURN) continue;
+      const ab = dist(a, b), bc = dist(b, c);
+      if (!st.closed && ((ab < short && i - 1 === 0) || (bc < short && i + 1 === n - 1))) continue;
+      if (Math.min(ab, bc) < short) {
+        pts.splice(i, 1);
+        changed = true;
+        break;
+      }
+    }
+  }
+  return pts.length !== st.pts.length ? { ...st, pts } : st;
+}
+
 /** A median bends over its last stretch: into a junction toward the junction's centre,
  * and at a free end toward one corner of the source's slanted cut. A joined end would then
  * be cut across the stroke it meets, and a free end would be classed by the bend. Each end
@@ -1345,13 +1377,15 @@ const faceOf = (s: Style) => (q: Pt): Pt => [CENTER[0] + (q[0] - CENTER[0]) * s.
 
 interface Drawn {
   body: Path;
-  sharp: Path;
+  sharp: Path; // serifs, beaks and hook wedges, which corner rounding leaves alone
   kinds: [number | null, string][];
+  serifs: Path; // the serifs and beaks alone: the Latin's own shapes, which closing jogs leaves alone
 }
 
 function freeDrawn(d: Drawn) {
   d.body.delete();
   d.sharp.delete();
+  d.serifs.delete();
 }
 
 /** Joined ends that stop short of the stroke they meet (a ring smoothed away from the
@@ -1501,7 +1535,7 @@ function terminalFor(s: Style, u: Pt): Terminal {
   return best;
 }
 
-type Extra = { kind: "circle"; c: Pt; r: number } | { kind: "poly"; pts: Pt[] };
+type Extra = { kind: "circle"; c: Pt; r: number } | { kind: "poly" | "serif"; pts: Pt[] };
 
 /** The input's longest serif or beak reach, in stems. */
 function serifReach(s: Style): number {
@@ -1597,7 +1631,7 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
   const [cx, cy] = CENTER;
   let pts: Pt[] = st.pts.map(faceOf(s));
   if (st.kind === "dot" || (!st.closed && isDot(st, pts, script))) {
-    return { body: drawDot(pts, s, punct), sharp: new ck.Path(), kinds: [[null, "dot"]] };
+    return { body: drawDot(pts, s, punct), sharp: new ck.Path(), kinds: [[null, "dot"]], serifs: new ck.Path() };
   }
   const square = s.square * (s.script_square.find((e) => e[0] === script)?.[1] ?? 1.0);
   const hooks = new Map<number, Hook>();
@@ -1707,30 +1741,33 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
     const xp = [0, 1.5 * s.stem], fp = [r, 1.0];
     scaleEnd(i, k, runLengths(c).map((x) => interp(x, xp, fp)));
   }
-  // corners: each segment runs half the other's width past the corner, squaring it. A turn
-  // past 100 degrees (横撇) gets a miter instead: the outer edges run on until they meet
-  const miters: Pt[][] = [];
+  // corners: the outer edges run on until they meet, in a miter, at any turn (横折, 横撇, a
+  // 捺's foot). A square corner, each segment run on half the other's width, meets cleanly
+  // only at 90 degrees: under it the two ends leave a notch on the outer side, and over it
+  // one end stands out past the other's edge in a step
+  const miters: Pt[][] = [], mitered: number[] = [];
   for (let i = 0; i < curves.length - 1; i++) {
     const a = curves[i], b = curves[i + 1];
     const ua = unit(sub(last(a), a[a.length - 2])), ub = unit(sub(b[1], b[0]));
     const wa = last(widths[i]), wb = widths[i + 1][0];
-    const ti = Math.abs(turns[i]!);
-    if (ti < 100) {
-      curves[i] = [...a, add(last(a), mul(ua, wb / 2))];
-      widths[i] = [...widths[i], wa];
-      curves[i + 1] = [sub(b[0], mul(ub, wa / 2)), ...b];
-      widths[i + 1] = [wb, ...widths[i + 1]];
-    } else if (ti < 170) {
+    if (Math.abs(turns[i]!) < 170) {
       miters.push(miter(last(a), ua, wa, b[0], ub, wb));
+      mitered.push(i);
     }
   }
   if (loop === false && st.closed && curves.length > 1) {
+    // a closed stroke's seam is a corner too
     const a = last(curves), b = curves[0];
     const ua = unit(sub(last(a), a[a.length - 2])), ub = unit(sub(b[1], b[0]));
-    curves[curves.length - 1] = [...a, add(last(a), mul(ua, widths[0][0] / 2))];
-    widths[widths.length - 1] = [...last(widths), last(last(widths))];
-    curves[0] = [sub(b[0], mul(ub, last(last(widths)) / 2)), ...b];
-    widths[0] = [widths[0][0], ...widths[0]];
+    if (Math.abs(turn(ua, ub)) < 170) {
+      miters.push(miter(last(a), ua, last(last(widths)), b[0], ub, widths[0][0]));
+      mitered.push(curves.length - 1);
+    } else {
+      curves[curves.length - 1] = [...a, add(last(a), mul(ua, widths[0][0] / 2))];
+      widths[widths.length - 1] = [...last(widths), last(last(widths))];
+      curves[0] = [sub(b[0], mul(ub, last(last(widths)) / 2)), ...b];
+      widths[0] = [widths[0][0], ...widths[0]];
+    }
   }
   // free ends. A Latin terminal finishes a stroke, so only the end a stroke finishes at
   // takes one: the lower end (the right one when both sit level), or the upper end of a
@@ -1865,7 +1902,7 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
           cuts.push({ k, poly: cutter(P, u, angle, 3 * w), r: ext + 1.5 * w });
         }
       }
-      if (sf !== null) extras.push({ kind: "poly", pts: sf });
+      if (sf !== null) extras.push({ kind: "serif", pts: sf });
       if (clearK !== clear && clearK) clearK.delete();
     }
   }
@@ -1910,7 +1947,14 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
       if (nc.length >= 2) ribbon(endShapes.get(k)!, nc, nw, false);
     }
   });
-  for (const m of miters) sh.poly(m);
+  // a corner within a cut's reach of the end (好's 撇, its tip a short last segment) is cut
+  // with the end, or its miter would stand out past the cut
+  miters.forEach((m, j) => {
+    const at = lens.slice(0, mitered[j] + 1).reduce((x, y) => x + y, 0);
+    const near = [...radius].filter(([k, r]) => (k === 0 ? at : total - at) <= r);
+    if (near.length) endShapes.get(near[0][0])!.poly(m);
+    else sh.poly(m);
+  });
   const raw = sh.path();
   let path = simplified(raw);
   raw.delete();
@@ -1933,7 +1977,7 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
       piece.delete();
     }
   }
-  let sharp = new ck.Path();
+  let sharp = new ck.Path(), serifs = new ck.Path();
   for (const e of extras) {
     if (e.kind === "circle") {
       const ep = new ck.Path();
@@ -1943,10 +1987,11 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
     } else {
       const ep = polyPath(e.pts);
       sharp = opInto(sharp, ep, ck.PathOp.Union);
+      if (e.kind === "serif") serifs = opInto(serifs, ep, ck.PathOp.Union);
       ep.delete();
     }
   }
-  return { body: path, sharp, kinds };
+  return { body: path, sharp, kinds, serifs };
 }
 
 export function scriptOf(ch: string): string {
@@ -2055,7 +2100,7 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
   const ck = CK();
   const s = thinned(s0, strokes0, ch);
   const cjk = !["other", "latin"].includes(scriptOf(ch));
-  let strokes = crossings(strokes0).map((st) => straighten(st, JOIN_REACH, cjk));
+  let strokes = crossings(strokes0.map(despur)).map((st) => straighten(st, JOIN_REACH, cjk));
   if (cjk) strokes = through(strokes); // letters keep the strokes thinning gives
   if (s.foot && scriptOf(ch) === "han") strokes = roofs(strokes);
   let lo = Infinity, hi = -Infinity;
@@ -2103,8 +2148,9 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
     if (!hit.isEmpty()) {
       const redo = drawStroke(strokes[i], s, mid, script, punct, tapers.get(i) ?? null, clear);
       d.sharp.delete();
+      d.serifs.delete();
       redo.body.delete();
-      drawn[i] = { body: d.body, sharp: redo.sharp, kinds: redo.kinds };
+      drawn[i] = { body: d.body, sharp: redo.sharp, kinds: redo.kinds, serifs: redo.serifs };
     }
     hit.delete();
     clear.delete();
@@ -2130,6 +2176,7 @@ export function glyphParts(strokes: Stroke[], s: Style, ch = "永"): { path: Pat
       d.body.delete();
     }
     d.sharp.delete();
+    d.serifs.delete();
     return { path, kinds: d.kinds, stroke: st };
   });
 }
@@ -2150,6 +2197,302 @@ function union(paths: Path[]): Path {
   return out;
 }
 
+// ---- jogs ---------------------------------------------------------------------------------
+// Each stroke is drawn on its own and the glyph is their union, so where two pieces meet
+// (a joined end in the stroke it meets, a bar's end at a 撇's start, two segments of different
+// widths, a ribbon folding on the inside of a tight curve) their edges can miss by a few
+// units. The union's outline then jogs aside for a short stretch and goes on: a step, a nick
+// or a spike, which reads as a cut at the finale's size. A jog is a run of outline no longer
+// than JOG between two edges at least JOG_EDGE long that head within JOG_NET degrees of each
+// other, which turns at least JOG_WIGGLE degrees more than that on the way and strays
+// JOG_DEPTH or more from the line it came in on. The outline is read with its curves sampled
+// and thinned to JOG_TOL. As port/render.py's _dejog.
+const JOG = 22.0; // units
+const JOG_EDGE = 6.0; // units
+const JOG_DEPTH = 1.5; // units: 0.65 device px at the size of the finale's card on a 2x screen
+const JOG_NET = 45.0; // degrees
+const JOG_WIGGLE = 60.0; // degrees
+const JOG_TOL = 0.5; // units
+const JOG_RAMP = 2.5; // a step between parallel edges ramps over this many times its depth, each side
+
+const wrap180 = (a: number) => pymod(a + 180.0, 360.0) - 180.0;
+
+/** The vertices of a closed polygon that thinning to `tol` keeps (Ramer-Douglas-Peucker),
+ * as indices, in order. */
+function thinRing(P: Pt[], tol: number): number[] {
+  const n = P.length;
+  if (n < 4) return P.map((_, k) => k);
+  let far = 0, fd = -Infinity;
+  for (let k = 0; k < n; k++) {
+    const d = dist(P[k], P[0]);
+    if (d > fd) {
+      fd = d;
+      far = k;
+    }
+  }
+  const keep = new Array<boolean>(n + 1).fill(false);
+  keep[0] = keep[far] = keep[n] = true;
+  const Q = [...P, P[0]];
+  const todo: [number, number][] = [[0, far], [far, n]];
+  while (todo.length) {
+    const [lo, hi] = todo.pop()!;
+    if (hi - lo < 2) continue;
+    const a = Q[lo], ab = sub(Q[hi], a);
+    const L = Math.hypot(ab[0], ab[1]);
+    let k = -1, dk = -Infinity;
+    for (let m = lo + 1; m < hi; m++) {
+      const q = Q[m];
+      const d = L > 1e-9 ? Math.abs((q[0] - a[0]) * ab[1] - (q[1] - a[1]) * ab[0]) / L : dist(q, a);
+      if (d > dk) {
+        dk = d;
+        k = m;
+      }
+    }
+    if (dk > tol) {
+      keep[k] = true;
+      todo.push([lo, k], [k, hi]);
+    }
+  }
+  const out: number[] = [];
+  for (let k = 0; k < n; k++) if (keep[k]) out.push(k);
+  return out;
+}
+
+/** The jogs of a closed polygon, thinned: [i, j] per jog, where the run leaves its in-edge
+ * (Q[i-1] to Q[i]) at Q[i] and joins its out-edge (Q[j] to Q[j+1]) at Q[j]. */
+function jogsOf(Q: Pt[]): [number, number][] {
+  const n = Q.length;
+  const out: [number, number][] = [];
+  if (n < 4) return out;
+  const E = Q.map((q, k) => sub(Q[(k + 1) % n], q));
+  const L = E.map((e) => Math.hypot(e[0], e[1]));
+  const H = E.map((e) => Math.atan2(e[1], e[0]) * DEG);
+  const T = H.map((h, k) => wrap180(h - H[(k - 1 + n) % n]));
+  const used = new Set<number>();
+  for (let i = 0; i < n; i++) {
+    const ip = (i - 1 + n) % n;
+    if (L[ip] < JOG_EDGE || used.has(i)) continue;
+    const u = mul(E[ip], 1 / L[ip]);
+    let run = 0, wig = Math.abs(T[i]);
+    for (let m = 1; m < 8; m++) {
+      run += L[(i + m - 1) % n];
+      if (run > JOG) break;
+      const j = (i + m) % n;
+      wig += Math.abs(T[j]);
+      if (L[j] < JOG_EDGE) continue;
+      const net = wrap180(H[j] - H[ip]);
+      if (Math.abs(net) > JOG_NET || wig < 2 * Math.abs(net) + JOG_WIGGLE) continue;
+      const ks: number[] = [];
+      for (let q = 1; q <= m; q++) ks.push((i + q) % n);
+      let dev = 0;
+      for (const k of ks) dev = Math.max(dev, Math.abs(u[0] * (Q[k][1] - Q[i][1]) - u[1] * (Q[k][0] - Q[i][0])));
+      if (dev < JOG_DEPTH || [i, ...ks].some((k) => used.has(k))) continue;
+      for (const k of [i, ...ks]) used.add(k);
+      out.push([i, j]);
+      break;
+    }
+  }
+  return out;
+}
+
+type Seg = { verb: "L" | "Q" | "K" | "C"; ctrl: Pt[]; end: Pt; w: number };
+
+/** Per contour: its start and its segments. */
+function segmentsOf(path: Path): { start: Pt; segs: Seg[] }[] {
+  const c = path.toCmds();
+  const out: { start: Pt; segs: Seg[] }[] = [];
+  let start: Pt = [0, 0], segs: Seg[] | null = null;
+  for (let i = 0; i < c.length; ) {
+    const v = c[i];
+    if (v === 0) {
+      if (segs && segs.length) out.push({ start, segs });
+      start = [c[i + 1], c[i + 2]];
+      segs = [];
+      i += 3;
+    } else if (v === 1) {
+      segs!.push({ verb: "L", ctrl: [], end: [c[i + 1], c[i + 2]], w: 1 });
+      i += 3;
+    } else if (v === 2) {
+      segs!.push({ verb: "Q", ctrl: [[c[i + 1], c[i + 2]]], end: [c[i + 3], c[i + 4]], w: 1 });
+      i += 5;
+    } else if (v === 3) {
+      segs!.push({ verb: "K", ctrl: [[c[i + 1], c[i + 2]]], end: [c[i + 3], c[i + 4]], w: c[i + 5] });
+      i += 6;
+    } else if (v === 4) {
+      segs!.push({ verb: "C", ctrl: [[c[i + 1], c[i + 2]], [c[i + 3], c[i + 4]]], end: [c[i + 5], c[i + 6]], w: 1 });
+      i += 7;
+    } else {
+      if (segs && segs.length) out.push({ start, segs });
+      segs = null;
+      i += 1;
+    }
+  }
+  if (segs && segs.length) out.push({ start, segs });
+  return out;
+}
+
+/** A contour as points: each segment's end, and a curve's samples between, with the segment
+ * each belongs to (-1 for the start) and whether it ends a line. A curve shorter than a jog
+ * reads as the lines through its samples. */
+function flatOf(start: Pt, segs: Seg[]): { P: Pt[]; tag: number[]; line: boolean[] } {
+  const P: Pt[] = [start], tag = [-1], line = [true];
+  segs.forEach((sg, k) => {
+    let short = false;
+    if (sg.verb !== "L") {
+      const P0 = last(P);
+      const poly = [P0, ...sg.ctrl, sg.end];
+      let around = dist(P0, sg.end);
+      for (let q = 0; q + 1 < poly.length; q++) around += dist(poly[q], poly[q + 1]);
+      short = around < 2 * JOG;
+      for (let q = 1; q < 8; q++) {
+        const t = q / 8;
+        let pt: Pt;
+        if (sg.verb === "C") {
+          const u = 1 - t;
+          pt = add(add(mul(P0, u ** 3), mul(sg.ctrl[0], 3 * u * u * t)), add(mul(sg.ctrl[1], 3 * u * t * t), mul(sg.end, t ** 3)));
+        } else {
+          const a = (1 - t) ** 2, b = 2 * sg.w * (1 - t) * t, cc = t * t;
+          pt = mul(add(add(mul(P0, a), mul(sg.ctrl[0], b)), mul(sg.end, cc)), 1 / (a + b + cc));
+        }
+        P.push(pt);
+        tag.push(k);
+        line.push(short);
+      }
+    }
+    P.push(sg.end);
+    tag.push(k);
+    line.push(sg.verb === "L" || short);
+  });
+  if (P.length > 2 && dist(P[0], last(P)) < 1e-6) {
+    P.pop();
+    tag.pop();
+    line.pop();
+  }
+  return { P, tag, line };
+}
+
+function emitSeg(out: Path, sg: Seg) {
+  if (sg.verb === "L") out.lineTo(sg.end[0], sg.end[1]);
+  else if (sg.verb === "Q") out.quadTo(sg.ctrl[0][0], sg.ctrl[0][1], sg.end[0], sg.end[1]);
+  else if (sg.verb === "K") out.conicTo(sg.ctrl[0][0], sg.ctrl[0][1], sg.end[0], sg.end[1], sg.w);
+  else out.cubicTo(sg.ctrl[0][0], sg.ctrl[0][1], sg.ctrl[1][0], sg.ctrl[1][1], sg.end[0], sg.end[1]);
+}
+
+/** Whether q lies in `path` or within r of it, read at four points around it. */
+function onPath(path: Path, q: Pt, r = 1.0): boolean {
+  return ([[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]] as Pt[]).some(([dx, dy]) => path.contains(q[0] + dx, q[1] + dy));
+}
+
+/** The outline with its straight jogs closed: a jog between edges on one line (a nick, a
+ * spike) becomes that line, a step between edges that meet near it their corner, and one
+ * between parallel edges a ramp JOG_RAMP times its depth along each. A jog whose run or new
+ * edges would move a curve stays, and so does one with a point on `keep` (the input's
+ * serifs and beaks). The caller deletes the path. */
+function dejog(path: Path, keep: Path | null = null): Path {
+  const ck = CK();
+  const out = new ck.Path();
+  out.setFillType(path.getFillType());
+  for (const { start, segs } of segmentsOf(path)) {
+    const { P, tag, line } = flatOf(start, segs);
+    const n = P.length;
+    const idx = thinRing(P, JOG_TOL);
+    const Q = idx.map((k) => P[k]);
+    const ni = Q.length;
+    const free = P.map((_, k) => line[k] && line[(k + 1) % n]);
+    const span = (a: number, b: number) => {
+      const o: number[] = [];
+      for (let q = 0; q <= pymod(b - a, n); q++) o.push((a + q) % n);
+      return o;
+    };
+    const edits = new Map<number, [number, Pt[]]>(), taken = new Set<number>();
+    for (const [i, j] of jogsOf(Q)) {
+      const a0 = idx[pymod(i - 1, ni)], a1 = idx[i], b0 = idx[j], b1 = idx[(j + 1) % ni];
+      if (keep && span(a1, b0).some((k) => onPath(keep, P[k]))) continue;
+      const Qi = Q[i], Qj = Q[j], Qp = Q[pymod(i - 1, ni)], Qn = Q[(j + 1) % ni];
+      const u = unit(sub(Qi, Qp)), v = unit(sub(Qn, Qj));
+      const Lin = dist(Qi, Qp), Lout = dist(Qn, Qj);
+      const off = (q: Pt) => u[0] * (q[1] - Qi[1]) - u[1] * (q[0] - Qi[0]);
+      let first: number, lastK: number, nw: Pt[];
+      if (Math.abs(off(Qj)) < JOG_DEPTH) {
+        // the edges run on one line: the run goes
+        if (pymod(b0 - a1, n) < 2) continue;
+        first = (a1 + 1) % n;
+        lastK = pymod(b0 - 1, n);
+        nw = [];
+      } else {
+        const den = u[0] * v[1] - u[1] * v[0];
+        let X: Pt | null = null, t1 = 0, t2 = 0;
+        if (Math.abs(den) > 1e-6) {
+          const d = sub(Qj, Qi);
+          t1 = (d[0] * v[1] - d[1] * v[0]) / den;
+          X = add(Qi, mul(u, t1));
+          t2 = dot(sub(Qj, X), v);
+          if (!(-0.8 * Lin < t1 && t1 < JOG && -0.8 * Lout < t2 && t2 < JOG)) X = null;
+        }
+        let back: number, on: number;
+        if (X !== null) {
+          // the edges meet: at their corner
+          back = Math.max(0, -t1);
+          on = Math.max(0, -t2);
+          nw = [X];
+        } else {
+          // they run side by side: a ramp from one to the other
+          const d = Math.abs(off(Qj));
+          back = Math.min(JOG_RAMP * d, 0.8 * Lin);
+          on = Math.min(JOG_RAMP * d, 0.8 * Lout);
+          nw = [sub(Qi, mul(u, back)), add(Qj, mul(v, on))];
+        }
+        first = a1;
+        while (first !== a0 && dist(P[pymod(first - 1, n)], Qi) < back - 1e-6) first = pymod(first - 1, n);
+        lastK = b0;
+        while (lastK !== b1 && dist(P[(lastK + 1) % n], Qj) < on - 1e-6) lastK = (lastK + 1) % n;
+      }
+      const gone = span(first, lastK);
+      if (!gone.every((k) => free[k]) || gone.some((k) => taken.has(k))) continue;
+      for (const k of gone) taken.add(k);
+      edits.set(first, [lastK, nw]);
+    }
+    if (!edits.size) {
+      out.moveTo(start[0], start[1]);
+      for (const sg of segs) emitSeg(out, sg);
+      out.close();
+      continue;
+    }
+    // start at a point no edit drops, reached by a line, so the contour closes on a line
+    let k = 0;
+    for (let q = 0; q < n; q++) {
+      if (line[q] && !taken.has(q)) {
+        k = q;
+        break;
+      }
+    }
+    let firstPt = true, steps = 0;
+    const put = (q: Pt) => {
+      if (firstPt) out.moveTo(q[0], q[1]);
+      else out.lineTo(q[0], q[1]);
+      firstPt = false;
+    };
+    while (steps < n) {
+      const e = edits.get(k);
+      if (e) {
+        for (const q of e[1]) put(q);
+        const d = pymod(e[0] - k, n) + 1;
+        k = (e[0] + 1) % n;
+        steps += d;
+        continue;
+      }
+      if (!line[k] && k + 1 < n && tag[k + 1] === tag[k]) {
+        // a curve's sample: the curve is drawn at its end
+      } else if (firstPt || line[k] || tag[k] < 0) put(P[k]);
+      else emitSeg(out, segs[tag[k]]);
+      k = (k + 1) % n;
+      steps += 1;
+    }
+    out.close();
+  }
+  return out;
+}
+
 /** The ported glyph, placed in faceAdvance(advance, s); `advance` is the source's. The
  * caller deletes the path. */
 export function drawGlyph(strokes: Stroke[], s: Style, ch = "永", advance = 1000.0): Path {
@@ -2162,7 +2505,9 @@ export function drawGlyph(strokes: Stroke[], s: Style, ch = "永", advance = 100
     return out;
   }
   const drawn = drawnStrokes(strokes, s, ch).map(([, d]) => d);
-  let out = union(drawn.map((d) => d.body));
+  const bodies = union(drawn.map((d) => d.body));
+  let out = dejog(bodies);
+  bodies.delete();
   if (s.corner > 0.5) {
     // round the bodies' corners, as Katagami Round's corner_radius does
     const rounded = cornerRound(out, s.corner);
@@ -2176,6 +2521,13 @@ export function drawGlyph(strokes: Stroke[], s: Style, ch = "永", advance = 100
     out.delete();
     out = all;
   }
+  // what came after the bodies' union can jog too: a hook's wedge off a slanted stem (き).
+  // The input's serifs and beaks keep theirs
+  const serifs = drawn.map((d) => d.serifs).filter((p) => !p.isEmpty());
+  const keep = serifs.length ? union(serifs) : null;
+  const done = dejog(out, keep);
+  out.delete();
+  keep?.delete();
   for (const d of drawn) freeDrawn(d);
-  return out;
+  return done;
 }

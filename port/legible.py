@@ -22,10 +22,12 @@ source on a raster at the finale's size on a 390-wide phone, in device pixels at
   - curled starts: a stroke whose start curls in the source (こ's lower stroke) carries no
     serif or beak there;
   - knots: a knot's outline (Devanagari's न, म, स) has no dent, read at the 1440 page's
-    finale crop at 4x.
+    finale crop at 4x;
+  - jogs: where strokes meet, the outline runs on without a step, a nick or a spike
+    (render.outline_jogs, read on the outline itself, not a raster).
 
-Ink outside, balls and spurs are read on the port drawn without the input's serifs and
-beaks, which the input adds on purpose. The second check reads each finale word with macOS
+Ink outside, balls, spurs and jogs are read on the port drawn without the input's serifs
+and beaks, which the input adds on purpose. The second check reads each finale word with macOS
 Vision (port/ocr.swift), from the source and from every port, at five sizes around the
 phone's, for the scripts Vision reads; the most common read stands. port/story.py runs both
 on every finale row and the gate on every cloud glyph. Run alone, this script checks the
@@ -48,7 +50,7 @@ sys.path.insert(0, __file__.rsplit("/", 1)[0])  # -I drops the script folder; it
 import numpy as np  # noqa: E402
 import skia  # noqa: E402
 
-from render import CENTER, JOIN_REACH, SOURCE_STEM, _knot_regions, _source_polys, _straighten, _turn, _unit, dist_to, face_advance, script_of  # noqa: E402
+from render import CENTER, JOIN_REACH, SOURCE_STEM, _knot_regions, _source_polys, _straighten, _turn, _unit, dist_to, face_advance, outline_jogs, script_of  # noqa: E402
 
 # a finale row's em on a 390-wide phone, in CSS px: the row's svg is 72 px high for its
 # 1300-unit view box (site/app/site.css, .row-word), measured from the page with Playwright
@@ -168,12 +170,13 @@ class Verdict:
     dent: float = 0.0  # port strokes: the deepest dent in a knot's outline (Devanagari's न, म, स)
     balls: float = 0.0
     spurs: float = 0.0
+    jogs: list = field(default_factory=list)  # (x, y, depth in units) per step, nick or spike where strokes meet
 
     @property
     def ok(self) -> bool:
         return (not self.lost and not self.extra and self.outside < OUTSIDE and self.missing < GAP
                 and self.balls < BLOB and self.spurs < SPUR and self.closed < CLOSED and not self.curled
-                and self.dent <= DENT)
+                and self.dent <= DENT and not self.jogs)
 
     def faults(self) -> list[str]:
         out = []
@@ -195,6 +198,10 @@ class Verdict:
             out.append(f"ball {self.balls:.1f}px²")
         if self.spurs >= SPUR:
             out.append(f"spur {self.spurs:.1f}px²")
+        if self.jogs:
+            worst = max(self.jogs, key=lambda j: j[2])
+            out.append(f"{len(self.jogs)} jog{'s' if len(self.jogs) > 1 else ''} where strokes meet, "
+                       f"{worst[2]:.1f} units at ({worst[0]:.0f}, {worst[1]:.0f})")
         return out
 
 
@@ -384,6 +391,7 @@ def check(port: skia.Path, plain: skia.Path, source: skia.Path, s, medians=None,
                 if near_e.sum() / css >= SPECK:
                     v.curled += 1
     v.dent = knot_dent(port, source, s) if knots else 0.0
+    v.jogs = outline_jogs(plain)
     thick_p = opening(Q, THICK * wm)
     thick_s = opening(S, SOURCE_THICK * ws)
     v.balls = _largest(thick_p & (dist_to(thick_s) > wp / 2)) / css if thick_p.any() else 0.0
