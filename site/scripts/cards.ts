@@ -16,6 +16,7 @@ import { drawGlyph, styleFrom } from "../lib/byeonhwa/render";
 import { ttContours } from "../lib/byeonhwa/contours";
 import { specimen } from "../lib/byeonhwa/probes";
 import { anatomy } from "../lib/byeonhwa/anatomy";
+import { matchGray } from "../lib/byeonhwa/gray";
 import mark from "../data/mark.json";
 
 const W = 1200, H = 630;
@@ -67,7 +68,7 @@ function text(c: Canvas, s: string, x: number, y: number, size: number, p: Paint
 function card(file: string, out: string, title: string) {
   const font = Font.fromBytes(new Uint8Array(readFileSync(file)));
   const m = measure(font);
-  const style = styleFrom(m, source.measure, source.cjk);
+  const style = matchGray(styleFrom(m, source.measure, source.cjk), font, med); // as the converter draws it
   const spec = specimen(font, m);
   const surface = ck.MakeSurface(W, H)!;
   const c = surface.getCanvas();

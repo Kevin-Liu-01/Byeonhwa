@@ -34,8 +34,6 @@ export function endLetter(kind: string, foot: boolean): string | null {
   return null;
 }
 
-const scaled = (pts: Pt[], s: Style): Pt[] => pts.map(([x, y]) => [CENTER[0] + (x - CENTER[0]) * s.sx, CENTER[1] + (y - CENTER[1]) * s.sy]);
-
 function contoursD(contours: number[][][]): string {
   return contours.map((c) => "M" + c.map(([x, y]) => `${x} ${-y}`).join("L") + "Z").join("");
 }
@@ -43,8 +41,10 @@ function contoursD(contours: number[][][]): string {
 export function anatomy(strokes: Stroke[], s: Style, key: string): Anatomy {
   const ch = key.startsWith("ja:") ? key.slice(3) : key;
   const parts = glyphParts(strokes, s, ch);
-  const out: AnatomyStroke[] = parts.map(({ path, kinds, stroke }) => {
-    const pts = scaled(stroke.pts, s);
+  const out: AnatomyStroke[] = parts.map(({ path, kinds, line }) => {
+    // the line each stroke was drawn along: a curve is warped toward the Latin's o, so the
+    // median as thinning left it runs beside the drawn stroke
+    const pts = line;
     // one label per end: a terminal or a beak drawn there wins over the end kind
     const byEnd = new Map<number | null, string>();
     for (const [k, kind] of kinds) {
@@ -61,10 +61,10 @@ export function anatomy(strokes: Stroke[], s: Style, key: string): Anatomy {
       const u: Pt = [(at[0] - nb[0]) / len, (at[1] - nb[1]) / len];
       ends.push({ x: Math.round(at[0] + u[0] * 95), y: Math.round(-(at[1] + u[1] * 95)), letter });
     }
-    const line = rdp(pts, 2.0).map(([x, y]) => `${x.toFixed(1)} ${(-y).toFixed(1)}`).join("L");
+    const polyline = rdp(pts, 2.0).map(([x, y]) => `${x.toFixed(1)} ${(-y).toFixed(1)}`).join("L");
     const d = contoursD(ttContours(path));
     path.delete();
-    return { median: "M" + line, d, ends };
+    return { median: "M" + polyline, d, ends };
   });
   return { key, strokes: out };
 }

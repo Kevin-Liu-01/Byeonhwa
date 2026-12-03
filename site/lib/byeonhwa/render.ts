@@ -1590,6 +1590,7 @@ interface Drawn {
   sharp: Path; // serifs, beaks and hook wedges, which corner rounding leaves alone
   kinds: [number | null, string][];
   serifs: Path; // the serifs and beaks alone: the Latin's own shapes, which closing jogs leaves alone
+  line: Pt[]; // the line the stroke was drawn along, in the face: its median with curves warped
 }
 
 function freeDrawn(d: Drawn) {
@@ -1869,7 +1870,7 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
   // none: read on the face, EB Garamond's smaller face made 小's side strokes dots, drawn at
   // a dot's length, where Katagami Serif drew them as strokes
   if (st.kind === "dot" || (!st.closed && isDot(st, st.pts, script))) {
-    return { body: drawDot(pts, s, punct), sharp: new ck.Path(), kinds: [[null, "dot"]], serifs: new ck.Path() };
+    return { body: drawDot(pts, s, punct), sharp: new ck.Path(), kinds: [[null, "dot"]], serifs: new ck.Path(), line: pts };
   }
   const square = s.square * (s.script_square.find((e) => e[0] === script)?.[1] ?? 1.0);
   const hooks = new Map<number, Hook>();
@@ -2554,7 +2555,10 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
       ep.delete();
     }
   }
-  return { body: path, sharp, kinds, serifs };
+  // the line runs on into each hook drawn as a wedge, whose arm the stem was cut short of
+  const h0 = hooks.get(0), h1 = hooks.get(1);
+  const line = [...(h0 && h0.mode === "wedge" ? [h0.T] : []), ...curves.flat(), ...(h1 && h1.mode === "wedge" ? [h1.T] : [])];
+  return { body: path, sharp, kinds, serifs, line };
 }
 
 export function scriptOf(ch: string): string {
@@ -2723,7 +2727,7 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
       d.sharp.delete();
       d.serifs.delete();
       redo.body.delete();
-      drawn[i] = { body: d.body, sharp: redo.sharp, kinds: redo.kinds, serifs: redo.serifs };
+      drawn[i] = { body: d.body, sharp: redo.sharp, kinds: redo.kinds, serifs: redo.serifs, line: d.line };
     }
     hit.delete();
     clear.delete();
@@ -2740,7 +2744,7 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
 /** Each stroke of the glyph drawn on its own, in the em: its path, what its ends became
  * as (end index, kind) pairs, and the stroke it was drawn from. A kind is an end kind, a
  * hook class, "dot" (index null) or "term:" and the Latin letter a curved end takes. */
-export function glyphParts(strokes: Stroke[], s: Style, ch = "永"): { path: Path; kinds: [number | null, string][]; stroke: Stroke }[] {
+export function glyphParts(strokes: Stroke[], s: Style, ch = "永"): { path: Path; kinds: [number | null, string][]; stroke: Stroke; line: Pt[] }[] {
   const ck = CK();
   return drawnStrokes(strokes, s, ch).map(([st, d]) => {
     let path = d.body;
@@ -2750,7 +2754,7 @@ export function glyphParts(strokes: Stroke[], s: Style, ch = "永"): { path: Pat
     }
     d.sharp.delete();
     d.serifs.delete();
-    return { path, kinds: d.kinds, stroke: st };
+    return { path, kinds: d.kinds, stroke: st, line: d.line };
   });
 }
 
