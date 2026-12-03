@@ -44,7 +44,8 @@ from inputs import INPUTS  # noqa: E402
 from legible import VISION, bare_style, check, finale_glyphs, medians_in_face, plain_style, same, source_in_face, vision, word_parts  # noqa: E402
 from measure import cjk_widths, measure  # noqa: E402
 from pieces import drawn_pieces, latin_pieces  # noqa: E402
-from render import CENTER, draw_glyph, face_advance, glyph_parts, script_of, style_from  # noqa: E402
+from render import CENTER, face_advance, script_of, style_from  # noqa: E402
+from ts_engine import draw_glyph, glyph_parts, input_style  # noqa: E402
 from site_data import NAMES, borrowed, svg_d  # noqa: E402
 from skeleton import HEAVY_WGHT, heavy_widths, strokes  # noqa: E402
 from testset import ROOT, SOURCE, SOURCE_JP  # noqa: E402
@@ -595,7 +596,7 @@ def explode(G: Glyphs, inst, amount: float):
 
 def build(label: str, path, G: Glyphs, M: Medians, src_m, cw, holds: dict) -> dict:
     latin = Font(path, 400)
-    s = style_from(measure(latin), src_m, cw)
+    s = input_style(path)  # as the converter draws this input
     lw = latin_word(G, latin, path, LATIN_LINE)
     chars = [c for c in LATIN_LINE]
     lw_chars = chars[:len(lw)] if len(lw) == len(chars) else [""] * len(lw)

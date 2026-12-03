@@ -26,7 +26,8 @@ from fontTools.varLib import instancer  # noqa: E402
 from glyphs import Font  # noqa: E402
 from inputs import INPUTS, KATAGAMI  # noqa: E402
 from measure import cjk_widths, measure  # noqa: E402
-from render import CENTER, RISING, draw_glyph, glyph_parts, style_from  # noqa: E402
+from render import CENTER, RISING  # noqa: E402
+from ts_engine import draw_glyph, glyph_parts, input_style  # noqa: E402
 from skeleton import rdp  # noqa: E402
 from testset import ROOT, SOURCE  # noqa: E402
 from texts import LATIN, TEXTS  # noqa: E402
@@ -183,7 +184,7 @@ def borrowed(parts, s) -> list[tuple[np.ndarray, list[str], list[tuple[np.ndarra
 
 def port_input(label, path, med, src_m, cw) -> dict:
     m = measure(Font(path, 400))
-    s = style_from(m, src_m, cw)
+    s = input_style(path)  # as the converter draws this input
     parts = glyph_parts(med[CHAR], s, CHAR)
     strokes, medians, ends = [], [], []
     for (p, _, st), (pts, letters, labels) in zip(parts, borrowed(parts, s)):

@@ -619,7 +619,7 @@ def finale_glyphs(M, s, src: str, text: str, latin=None, m=None) -> list[Drawn]:
     """Each glyph of a finale word. Greek and Cyrillic ("ns") are drawn as
     story.letters_word draws them."""
     from story import FONTS, letter_scale, letters_style, shaped  # noqa: PLC0415
-    from render import draw_glyph  # noqa: PLC0415
+    from ts_engine import draw_glyph  # noqa: PLC0415
     from measure import measure  # noqa: PLC0415
 
     out = []
@@ -673,7 +673,7 @@ def main():
     from glyphs import Font  # noqa: PLC0415
     from inputs import INPUTS  # noqa: PLC0415
     from measure import cjk_widths, measure  # noqa: PLC0415
-    from render import style_from  # noqa: PLC0415
+    from ts_engine import input_style  # noqa: PLC0415
     from story import FINALE, Medians  # noqa: PLC0415
     from testset import ROOT, SOURCE  # noqa: PLC0415
 
@@ -702,7 +702,7 @@ def main():
     for label, path, _ in inputs:
         latin = Font(path, 400)
         m = measure(latin)
-        s = style_from(m, src_m, cw)
+        s = input_style(path)  # as the converter draws this input
         for name, key, text in rows:
             if key == "ns" and all(latin.glyph(c) for c in text if c != " "):
                 continue  # the input draws these letters itself

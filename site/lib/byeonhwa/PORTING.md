@@ -1,8 +1,14 @@
 # Porting Byeonhwa to TypeScript
 
-The in-browser porter runs the Python pipeline's drawing rules in TypeScript, on CanvasKit
-(Skia compiled to WebAssembly, the same Skia that skia-python wraps). Every module here has a
-Python original in `port/`, and parity with it is the measure of done.
+The in-browser porter runs Byeonhwa's drawing rules in TypeScript, on CanvasKit (Skia
+compiled to WebAssembly, the same Skia that skia-python wraps). It began as a port of the
+Python pipeline in `port/`. For Chinese, Japanese and Korean it now leads: it draws details
+`port/render.py` does not (gray matching, Ming and Myungjo strokes), and `port/story.py`,
+`port/legible.py` and `port/site_data.py` draw those scripts through it (`port/ts_engine.py`
+runs `site/scripts/engine.ts`). `render.py` still draws the story's other scripts. A change is
+measured by Vision reading it back (`test/legible-ocr.ts`), by gray against professional
+faces (`test/gray.ts`), and by proofs beside Hiragino Mincho, Hiragino Sans GB and AppleMyungjo
+(`test/proof-reference.ts`).
 
 ## Layout
 
@@ -17,7 +23,8 @@ Python original in `port/`, and parity with it is the measure of done.
 | `ttf.ts` | `port/build_font.py` `build_font` | writes the TrueType file |
 | `data.ts` | `port/web_data.py` | reads `site/public/port/medians.{json,bin}` and `source.json` |
 | `probes.ts` | `port/measure.py`'s probe points | the letters `measure()` reads, as outlines, with where each number was taken, for the page's specimen |
-| `anatomy.ts` | `port/site_data.py` `borrowed`, `end_letter` | one glyph's strokes: median, outline, and the Latin letter each end borrows |
+| `anatomy.ts` | `port/site_data.py` `borrowed`, `end_letter` | one glyph's strokes: the line each was drawn along, its outline, and the Latin letter each end borrows |
+| `gray.ts` | none | `matchGray`: scales every width so the CJK sits as dark beside the input's Latin as a professional family's |
 | `worker.ts` | none | one worker of the page's pool (`site/lib/porter.ts`): measure, anatomy, draw a batch, write |
 | `test/*.ts` | none | parity harnesses, run with `pnpm tsx` from `site/` |
 

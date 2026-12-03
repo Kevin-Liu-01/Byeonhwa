@@ -1862,7 +1862,7 @@ function clearReach(clear: Path | null, make: (a: number, b: number) => Pt[], le
  * and hook wedges, which corner rounding leaves alone) and what its ends became. `taper`
  * maps a joined end to the share of its width it starts at (see joins). */
 function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: Map<number, number> | null = null,
-                    clear: Path | null = null): Drawn {
+                    clear: Path | null = null, butted: Set<number> | null = null): Drawn {
   const ck = CK();
   const [cx, cy] = CENTER;
   let pts: Pt[] = st.pts.map(faceOf(s));
@@ -2283,20 +2283,25 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
           taperBack(k, share, 2 * s.stem);
           w = w * share;
         }
-        const mingHead = kind === "v_top" && script === "han" && ming >= 0.4 && !plain;
-        const spec = kind === "v_top" ? (mingHead ? null : s.head) : script === "han" && ming < 0.4 ? s.foot : null;
+        // a top another stroke ends against (女's 撇 under its 横's end) is a junction, not a
+        // free top: Ming's head or l's head serif there stood out of the bar it meets as a step
+        const mingHead = kind === "v_top" && script === "han" && ming >= 0.4 && !plain && !butted?.has(k);
+        const spec = kind === "v_top" ? (mingHead || butted?.has(k) ? null : s.head) : script === "han" && ming < 0.4 ? s.foot : null;
         if (mingHead) {
           // Ming's free top (Hiragino Mincho's 十): cut falling to the right, 0.18 of the
           // stem over 1.24 stems, with a rounded ear on the right, 1.5 stems wide in all,
           // back into the stem 0.69 stems down. The Latin l's head flags the other way. The
           // ear goes where it would run into another stroke
           const fall = 0.18 / 1.24;
-          angle = -degrees(Math.atan(fall)) * ming;
-          const x0 = P[0] - w / 2, y0 = P[1] + (w / 2) * fall * ming;
+          // built along the stroke, which leans up to 15 degrees (女's く)
+          const uu = unit(heading);
+          let acr: Pt = unit([uu[1], -uu[0]]);
+          if (acr[0] < 0) acr = neg(acr);
+          angle = degrees(Math.atan2(acr[1], acr[0])) - degrees(Math.atan(fall)) * ming;
           const out = (x: number) => 1 + (x - 1) * ming; // the ear's reach past the stem, in the Ming share
           const head = (ear: number): Pt[] =>
-            ([[0, 0], [1.24, -0.18], [1.38, -0.2], [1.47, -0.24], [1.51, -0.3], [1.5, -0.36], [1.44, -0.42], [1.0, -0.69], [0, -0.69]] as Pt[])
-              .map(([x, y]): Pt => [x0 + w * (x > 1 ? 1 + (out(x) - 1) * ear : x), y0 + w * y * (x > 0 ? ming : 1)]);
+            toWorld(([[0, 0], [1.24, -0.18], [1.38, -0.2], [1.47, -0.24], [1.51, -0.3], [1.5, -0.36], [1.44, -0.42], [1.0, -0.69], [0, -0.69]] as Pt[])
+              .map(([x, y]): Pt => [w * (x > 1 ? 1 + (out(x) - 1) * ear : x) - w / 2, -((w / 2) * fall * ming + w * y * (x > 0 ? ming : 1))]), P, uu, acr);
           let pts = head(1);
           if (clearK) {
             const hp = polyPath(pts);
@@ -2305,20 +2310,25 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
           }
           sf = pts;
         } else if (spec && !plain) {
+          // the serif sits square to the stroke, which leans up to 15 degrees (女's く): built
+          // level, its side stood out of the leaning stroke as a step
           const slope = kind === "v_top" ? (spec.slope_deg ?? 0.0) : 0.0;
-          angle = slope;
-          const acrossW: Pt = [1.0, 0.0];
-          const uu: Pt = [0.0, kind === "v_top" ? 1.0 : -1.0];
+          const uu = unit(heading);
+          let acrossW: Pt = unit([uu[1], -uu[0]]);
+          if (acrossW[0] < 0) acrossW = neg(acrossW);
+          angle = degrees(Math.atan2(acrossW[1], acrossW[0])) + slope;
           const sl0 = kind === "v_top" ? slope : 0.0;
           const [rl, rr] = clearReach(clearK, (a, b) => toWorld(serif(w, s.stem, a, b, spec.depth, spec.tip, sl0), P, uu, acrossW),
                                       spec.reach_left, spec.reach_right);
           sf = toWorld(serif(w, s.stem, rl, rr, spec.depth, spec.tip, sl0), P, uu, acrossW);
         }
       } else if (pressed.has(k) && kind === "h_right") {
-        // a kana bar's pressed end is round: a half disc of lines, since the corner rounding
-        // misreads the conics a circle's union leaves and drops the stroke (Garamond's 글)
+        // a kana bar's pressed end is round: a disc of lines about the end, since the corner
+        // rounding misreads the conics a circle's union leaves and drops the stroke (Garamond's
+        // 글). A whole disc: a half disc's flat side left a sliver against the bar's slanted
+        // end, and corners reaching back stood out of the bar where its press is still narrow
         angle = 90.0;
-        extras.push({ kind: "poly", pts: linspace(-Math.PI / 2, Math.PI / 2, 13).map((t): Pt => [P[0] + (Math.cos(t) * w) / 2, P[1] + (Math.sin(t) * w) / 2]) });
+        extras.push({ kind: "poly", pts: linspace(0, 2 * Math.PI, 25).slice(0, -1).map((t): Pt => [P[0] + (Math.cos(t) * w) / 2, P[1] + (Math.sin(t) * w) / 2]) });
       } else if (k === flatNa && kind === "h_right") {
         // a flat 捺's foot is cut on a slant, its top edge running out farthest
         angle = 60.0;
@@ -2387,9 +2397,11 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
         angle = 0.0;
       }
       if (
-        k === finish &&
+        k === finish && !butted?.has(k) &&
         (kind === "tail" || kind === "rise" || (plain && !["v_top", "v_bottom", "h_left", "h_right"].includes(kind) && nearTurn > 12))
       ) {
+        // an end another stroke ends against (糸's 点 on its 提) is a junction and takes no
+        // terminal: a ball there hung out of the stroke it meets as a step
         // a curved end takes the Latin terminal pointing its way: thinned to that
         // terminal's share of the source's, and cut at its angle or rounded off
         const [, cut, share0, , key] = terminalFor(s, heading);
@@ -2680,16 +2692,46 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
   if (cjk) strokes = corners(through(strokes)); // letters keep the strokes thinning gives
   if (s.foot && scriptOf(ch) === "han") strokes = roofs(strokes);
   const script = scriptOf(ch), punct = isPunct(ch);
-  const drawn = strokes.map((st) => drawStroke(st, s, script, punct));
+  // the free ends another stroke ends against: its joined end lies on this stroke's median
+  // (within half a stem) no more than 1.2 stems from this end (女's 撇 under its 横, 糸's 点
+  // on its 提)
+  const endsOf = (st: Stroke): Pt[] => (st.closed || st.pts.length < 2 ? [] : [st.pts[0], last(st.pts)]);
+  const along = (Q: Pt, q: Pt[]): [number, number] => {
+    // distance from Q to the polyline q, and how far along q (from q[0]) its foot lies
+    let best = Infinity, at_ = 0, run = 0;
+    for (let m = 0; m + 1 < q.length; m++) {
+      const a = q[m], ab = sub(q[m + 1], a), L = Math.hypot(ab[0], ab[1]);
+      const t = Math.min(1, Math.max(0, dot(sub(Q, a), ab) / Math.max(L * L, 1e-9)));
+      const d = dist(Q, add(a, mul(ab, t)));
+      if (d < best) [best, at_] = [d, run + t * L];
+      run += L;
+    }
+    return [best, at_];
+  };
+  const butted = strokes.map((st, i) => {
+    const out = new Set<number>();
+    if (st.closed || st.pts.length < 2) return out;
+    for (const k of [0, 1]) {
+      if (st.ends[k] !== "free") continue;
+      const q = k === 0 ? st.pts : reversed(st.pts);
+      if (strokes.some((o, j) => j !== i && endsOf(o).some((Q, kq) => {
+        if (o.ends[kq] === "free") return false;
+        const [d, a] = along(Q, q);
+        return d < 0.5 * SOURCE_STEM && a < 1.2 * SOURCE_STEM;
+      }))) out.add(k);
+    }
+    return out;
+  });
+  const drawn = strokes.map((st, i) => drawStroke(st, s, script, punct, null, null, butted[i]));
   for (const [i, st] of reachEnds(strokes, drawn, s)) {
     strokes[i] = st;
     freeDrawn(drawn[i]);
-    drawn[i] = drawStroke(st, s, script, punct);
+    drawn[i] = drawStroke(st, s, script, punct, null, null, butted[i]);
   }
   const [tapers, clips] = joins(strokes, drawn, s);
   for (const [i, taper] of tapers) {
     freeDrawn(drawn[i]);
-    drawn[i] = drawStroke(strokes[i], s, script, punct, taper);
+    drawn[i] = drawStroke(strokes[i], s, script, punct, taper, null, butted[i]);
   }
   for (const [i, polys] of clips) {
     for (const poly of polys) {
@@ -2698,6 +2740,26 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
       cp.delete();
     }
   }
+  // a joined end stops at the far edge of the stroke it runs into: past its tip, what lies
+  // outside that stroke goes. 女's 横 runs into its 撇, and once the 撇 took a brush's
+  // weight the bar's square end stood out past it as a step
+  const face = faceOf(s);
+  strokes.forEach((st, i) => {
+    if (st.closed || st.pts.length < 2) return;
+    for (const k of [0, 1]) {
+      if (st.ends[k] === "free") continue;
+      const [P0, N0] = k === 0 ? [st.pts[0], st.pts[1]] : [last(st.pts), st.pts[st.pts.length - 2]];
+      const P = face(P0), u = unit(sub(P, face(N0))), n: Pt = [-u[1], u[0]];
+      const into = drawn.findIndex((d, j) => j !== i && d.body.contains(P[0], P[1]));
+      if (into < 0) continue;
+      const r = 1.2 * s.stem;
+      const beyond = polyPath([add(P, mul(n, r)), add(add(P, mul(n, r)), mul(u, r)), add(sub(P, mul(n, r)), mul(u, r)), sub(P, mul(n, r))]);
+      const cut = op(beyond, drawn[into].body, CK().PathOp.Difference);
+      beyond.delete();
+      drawn[i] = { ...drawn[i], body: opInto(drawn[i].body, cut, CK().PathOp.Difference) };
+      cut.delete();
+    }
+  });
   // a serif or a beak that runs within a fifth of a stem of another stroke (隹's bars under
   // Arvo's beak, 口's feet under its bottom bar), or reaches past the middle of the ground
   // beside it (ㅔ's two stems), all but closes that ground: that side of the serif goes,
@@ -2723,7 +2785,7 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
     others.delete();
     const hit = op(d.sharp, clear, ck.PathOp.Intersect);
     if (!hit.isEmpty()) {
-      const redo = drawStroke(strokes[i], s, script, punct, tapers.get(i) ?? null, clear);
+      const redo = drawStroke(strokes[i], s, script, punct, tapers.get(i) ?? null, clear, butted[i]);
       d.sharp.delete();
       d.serifs.delete();
       redo.body.delete();
@@ -2786,7 +2848,7 @@ function union(paths: Path[]): Path {
 // and thinned to JOG_TOL. As port/render.py's _dejog.
 const JOG = 22.0; // units
 const JOG_EDGE = 6.0; // units
-const JOG_DEPTH = 1.5; // units: 0.65 device px at the size of the finale's card on a 2x screen
+const JOG_DEPTH = 0.9; // units: the gate (port/legible.py) fails 1.5 on whole units, and rounding to them grows a jog by up to 0.6
 const JOG_NET = 75.0; // degrees: a step at a corner (你's 亻, where a 撇's level-cut tail rises into its edge) turns that far
 const JOG_WIGGLE = 60.0; // degrees
 const JOG_TOL = 0.5; // units
