@@ -269,6 +269,12 @@ export function styleWidth(s: Style, angle: number): number {
   return interp(a, s.widths.map((w) => w[0]), s.widths.map((w) => w[1]));
 }
 
+/** A kana's straight strokes: one width for every direction, the bar's or three quarters of
+ * the stem's, whichever is heavier, so a high-contrast input's kana keep a brush's weight. */
+export function kanaWidth(s: Style): number {
+  return Math.max(styleWidth(s, 0), 0.75 * styleWidth(s, 90));
+}
+
 /** Curved strokes: the o's smooth change from its top to its side, about its stress. */
 export function curveWidth(s: Style, angle: number): number {
   const [top, side, stress] = s.curve;
@@ -1625,7 +1631,7 @@ function clearReach(clear: Path | null, make: (a: number, b: number) => Pt[], le
 /** One stroke: its body (with any round end or ball), its sharp parts (serifs, beaks
  * and hook wedges, which corner rounding leaves alone) and what its ends became. `taper`
  * maps a joined end to the share of its width it starts at (see joins). */
-function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", punct = false, taper: Map<number, number> | null = null,
+function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: Map<number, number> | null = null,
                     clear: Path | null = null): Drawn {
   const ck = CK();
   const [cx, cy] = CENTER;
@@ -1715,9 +1721,16 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
   }
   let length = 0;
   for (const c of curves) length += polyLength(c);
+  // kana take one brush width on their straight strokes, never the Latin's thin bar: even a
+  // Ming kana's horizontals are two to four times its kanji hairline (Hiragino Mincho ニ 48 to
+  // 55 against 一's 23), and their curves swell no thinner than that
+  const kana = script === "kana" ? kanaWidth(s) : 0;
   const widths: number[][] = curves.map((c, i) => {
     const fn = bends[i] ? curveWidth : styleWidth;
-    return gradient(c).map(([x, y]) => fn(s, degrees(Math.atan2(y, x))));
+    return gradient(c).map(([x, y]) => {
+      const w = fn(s, degrees(Math.atan2(y, x)));
+      return kana ? (bends[i] ? Math.max(w, 0.85 * kana) : kana) : w;
+    });
   });
   const kinds: [number | null, string][] = [];
   const scaleEnd = (i: number, k: number, ramp: number[]) => {
@@ -1817,7 +1830,9 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
       let sf: Pt[] | null = null;
       if (kind === "v_top" || kind === "v_bottom") {
         angle = 0.0;
-        const spec = kind === "v_top" ? s.head : s.foot;
+        // kana and Hangul feet take no Latin foot serif: 바탕's verticals taper at the foot and
+        // kana feet end with the brush (AppleMyungjo ㅣ, 63 thinning to 41)
+        const spec = kind === "v_top" ? s.head : script === "han" ? s.foot : null;
         if (spec && !plain) {
           const slope = kind === "v_top" ? (spec.slope_deg ?? 0.0) : 0.0;
           angle = slope;
@@ -1830,10 +1845,10 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
         }
       } else if (kind === "h_right" || kind === "h_left") {
         angle = 90.0;
-        if (s.beak && kind === "h_right" && !plain && k === finish) {
-          // E's beak ends its arm
-          const down = P[1] > glyphMidY; // E: the top arm's beak points down, the bottom's up
-          const acr: Pt = [0.0, down ? -1.0 : 1.0];
+        if (s.beak && kind === "h_right" && !plain && k === finish && script === "han") {
+          // E's beak ends its arm as Ming's uroko does: always rising above the bar, on the
+          // top, middle and bottom bars alike, where E's top arm turns its beak down
+          const acr: Pt = [0.0, 1.0];
           const uu: Pt = [1.0, 0.0];
           sf = toWorld(serif(w, s.stem, 0.0, s.beak, s.foot!.depth, s.foot!.tip), P, uu, acr);
           if (clearReach(clearK, (a, b) => toWorld(serif(w, s.stem, a, b, s.foot!.depth, s.foot!.tip), P, uu, acr), 0.0, s.beak)[1] === 0.0) sf = null;
@@ -1848,7 +1863,7 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
       ) {
         // a curved end takes the Latin terminal pointing its way: thinned to that
         // terminal's share of the source's, and cut at its angle or rounded off
-        const [, cut, share, ball, key] = terminalFor(s, heading);
+        const [, cut, share, , key] = terminalFor(s, heading);
         kinds.push([k, "term:" + key[0]]);
         const ci = k === 0 ? 0 : curves.length - 1;
         const cc = k === 0 ? curves[ci] : reversed(curves[ci]);
@@ -1857,17 +1872,17 @@ function drawStroke(st: Stroke, s: Style, glyphMidY: number, script = "han", pun
         w = w * share;
         sf = null;
         if (cut === null) {
-          // a round end, or a ball whose far edge sits where the end's would
+          // a round end at the stroke's own width. A Latin ball is not carried over: CJK ends
+          // follow the brush, and a ball on 水's or 道's sweep reads as a blob
           angle = null;
-          const r = Math.max(w / 2, ball / 2);
-          extras.push({ kind: "circle", c: add(P, mul(u, w / 2 - r)), r });
+          extras.push({ kind: "circle", c: P, r: w / 2 });
         } else {
           angle = cut;
         }
       } else if (kind === "leg") {
         angle = 0.0;
         const steep = Math.abs(degrees(Math.atan2(u[1], u[0]))) > 120 || Math.abs(u[1]) > Math.sin(radians(30));
-        if (s.foot && steep && !plain) {
+        if (s.foot && steep && !plain && script === "han") {
           const wl = w / Math.max(Math.abs(u[1]), 0.3);
           const foot = s.foot;
           const [rl, rr] = clearReach(clearK, (a, b) => toWorld(serif(wl, s.stem, a, b, foot.depth, foot.tip), P, [0.0, -1.0], [1.0, 0.0]),
@@ -2072,9 +2087,19 @@ function thinned(s: Style, strokes: Stroke[], ch: string): Style {
   const f = ink > 0 ? Math.min(1.0, Math.max(THINNEST, DENSE_INK / ink)) : 1.0;
   if (f >= 1.0) return s;
   const thin = (w: number) => Math.max(w * f, Math.min(w, HAIRLINE * SOURCE_STEM));
+  // a high-contrast input's horizontals keep their hairline in every glyph, as Ming's bars do
+  // (Hiragino Mincho's bars hold 1.00 of 十's to 鬱); a low-contrast input thins them with
+  // its verticals, as Gothic does (0.61 to 0.67 at 鬱)
+  const h = styleWidth(s, 0), v = styleWidth(s, 90);
+  const ming = Math.min(1, Math.max(0, (0.95 - h / Math.max(v, 1e-6)) / 0.6));
+  const byAngle = (a: number, w: number) => {
+    const upright = Math.sin(radians(a)) ** 2;
+    const share = 1 - ming * (1 - upright); // 1 thins fully, 0 keeps the width
+    return w + (thin(w) - w) * share;
+  };
   return {
     ...s,
-    widths: s.widths.map(([a, w]): [number, number] => [a, thin(w)]),
+    widths: s.widths.map(([a, w]): [number, number] => [a, byAngle(a, w)]),
     stem: s.stem * f,
     curve: [thin(s.curve[0]), thin(s.curve[1]), s.curve[2]],
     corner: s.corner * f,
@@ -2103,23 +2128,17 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
   let strokes = crossings(strokes0.map(despur)).map((st) => straighten(st, JOIN_REACH, cjk));
   if (cjk) strokes = through(strokes); // letters keep the strokes thinning gives
   if (s.foot && scriptOf(ch) === "han") strokes = roofs(strokes);
-  let lo = Infinity, hi = -Infinity;
-  for (const st of strokes) for (const p of st.pts) {
-    lo = Math.min(lo, p[1]);
-    hi = Math.max(hi, p[1]);
-  }
-  const mid = CENTER[1] + ((lo + hi) / 2 - CENTER[1]) * s.sy;
   const script = scriptOf(ch), punct = isPunct(ch);
-  const drawn = strokes.map((st) => drawStroke(st, s, mid, script, punct));
+  const drawn = strokes.map((st) => drawStroke(st, s, script, punct));
   for (const [i, st] of reachEnds(strokes, drawn, s)) {
     strokes[i] = st;
     freeDrawn(drawn[i]);
-    drawn[i] = drawStroke(st, s, mid, script, punct);
+    drawn[i] = drawStroke(st, s, script, punct);
   }
   const tapers = joins(strokes, drawn, s);
   for (const [i, taper] of tapers) {
     freeDrawn(drawn[i]);
-    drawn[i] = drawStroke(strokes[i], s, mid, script, punct, taper);
+    drawn[i] = drawStroke(strokes[i], s, script, punct, taper);
   }
   // a serif or a beak that runs within a fifth of a stem of another stroke (隹's bars under
   // Arvo's beak, 口's feet under its bottom bar), or reaches past the middle of the ground
@@ -2146,7 +2165,7 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
     others.delete();
     const hit = op(d.sharp, clear, ck.PathOp.Intersect);
     if (!hit.isEmpty()) {
-      const redo = drawStroke(strokes[i], s, mid, script, punct, tapers.get(i) ?? null, clear);
+      const redo = drawStroke(strokes[i], s, script, punct, tapers.get(i) ?? null, clear);
       d.sharp.delete();
       d.serifs.delete();
       redo.body.delete();
