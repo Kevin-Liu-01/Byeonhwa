@@ -1,8 +1,8 @@
 import type { Probe, Specimen as SpecimenData } from "@/lib/byeonhwa/probes";
 
 // The Latin letters Byeonhwa measures, set on a copybook's four lines across the page, with
-// a mark where each number was taken. The marks and the numbers below arrive one letter at a
-// time, in the order measure() reads them.
+// a mark where each number was taken. The marks arrive one letter at a time, in the order
+// measure() reads them.
 
 const GAP = 140;
 
@@ -51,7 +51,7 @@ function Row({ data, from, to }: { data: SpecimenData; from: number; to: number 
   );
 }
 
-export default function Specimen({ data, summary }: { data: SpecimenData; summary: string }) {
+export default function Specimen({ data }: { data: SpecimenData }) {
   const half = Math.ceil(data.letters.length / 2);
   return (
     <div className="specimen">
@@ -62,18 +62,6 @@ export default function Specimen({ data, summary }: { data: SpecimenData; summar
         <Row data={data} from={0} to={half} />
         <Row data={data} from={half} to={data.letters.length} />
       </div>
-      <ul className="readings">
-        {data.letters.map((l, i) =>
-          l.label ? (
-            <li key={l.ch} style={{ ["--i" as string]: i }}>
-              <span className="reading-letter">{l.ch === "." ? "period" : l.ch}</span> {l.label}
-            </li>
-          ) : null,
-        )}
-      </ul>
-      <p className="summary" style={{ ["--i" as string]: data.letters.length }}>
-        {summary}
-      </p>
     </div>
   );
 }

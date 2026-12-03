@@ -636,7 +636,6 @@ function Finale({ data, text, inputs, input, pick }: { data: Data | null; text: 
           </button>
         ))}
       </div>
-      <p className="numbers mono">{inputs.find((i) => i.id === input)?.numbers}</p>
       <ul className="rows">
         {rows.map((r, i) => (
           <li key={i} className={`row ${r.status}`}>
@@ -657,9 +656,6 @@ function Finale({ data, text, inputs, input, pick }: { data: Data | null; text: 
           </li>
         ))}
       </ul>
-      <p className="more">
-        <a className="cta" href="/">Port a Font</a>
-      </p>
     </section>
   );
 }

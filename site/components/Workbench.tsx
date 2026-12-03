@@ -35,7 +35,6 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
   const [anatomy, setAnatomy] = useState<Anatomy | null>(null);
   const [play, setPlay] = useState(true);
   const [count, setCount] = useState(0);
-  const [rate, setRate] = useState(0);
   const [font, setFont] = useState<{ url: string; file: string; face: string; latin: string } | null>(null);
   const [dropping, setDropping] = useState(false);
 
@@ -44,11 +43,11 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
   const canvas = useRef<HTMLCanvasElement>(null);
   const runId = useRef(0);
   const drawn = useRef(0);
-  const started = useRef(0);
   const latinFace = useRef("");
   const total = useRef(0);
   const anatomyKey = useRef(SHOW);
   const whole = useRef(false);
+  const root = useRef<HTMLDivElement>(null);
 
   const order = useMemo(() => {
     const keys = [...glyphs.chars, ...[...glyphs.ja].map((c) => `ja:${c}`)];
@@ -98,7 +97,6 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
       setPlay(true);
       setFont(null);
       setCount(0);
-      setRate(0);
       drawn.current = 0;
       anatomyKey.current = SHOW;
       sheet.current?.clear();
@@ -118,8 +116,6 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
         raf = 0;
         if (mine !== runId.current) return;
         setCount(drawn.current);
-        const secs = (performance.now() - started.current) / 1000;
-        if (secs > 0.5) setRate(drawn.current / secs);
       };
       p.start(
         bytes,
@@ -131,7 +127,6 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
           measured(m) {
             setMeasured(m);
             setPhase("drawing");
-            started.current = performance.now();
           },
           anatomy(a) {
             if (a.key === anatomyKey.current) setAnatomy(a);
@@ -185,7 +180,8 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
     [run],
   );
 
-  // the first sample opens on its preview; /?font=/path runs a font this site serves in full
+  // the first sample plays its preview when the converter scrolls into view, so it never
+  // draws while the story above runs; /?font=/path runs a font this site serves in full
   useEffect(() => {
     const path = new URLSearchParams(window.location.search).get("font");
     if (path && path.startsWith("/") && !path.startsWith("//")) {
@@ -195,7 +191,18 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
         .catch((e: Error) => fail(e.message));
       return;
     }
-    runSample(samples[0], false);
+    const el = root.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        io.disconnect();
+        if (runId.current === 0) runSample(samples[0], false);
+      },
+      { rootMargin: "200px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
   }, [run, runSample, fail, samples]);
 
   // a font dropped anywhere on the page runs; without this the browser would open the file
@@ -253,26 +260,14 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
     setPhase("drawing");
     whole.current = true;
     total.current = order.length;
-    started.current = performance.now() - (drawn.current / Math.max(rate, 1)) * 1000;
     porter.current?.more(order, Porter.size());
   };
 
   const busy = phase === "measuring" || phase === "drawing" || phase === "writing";
-  const status =
-    phase === "measuring"
-      ? "Measuring"
-      : phase === "writing"
-        ? "Writing the font"
-        : phase === "error"
-          ? error
-          : `${count.toLocaleString()} of ${total.current.toLocaleString()} glyphs${rate > 0 && phase === "drawing" ? ` · ${Math.round(rate)} a second` : ""}`;
 
   return (
-    <div className={dropping ? "bench dropping" : "bench"}>
-      <section className="intro">
-        <h1>
-          Byeonhwa draws <span lang="zh-Hans">汉字</span>, <span lang="ja">かな</span> and <span lang="ko">한글</span> from the strokes of a Latin font.
-        </h1>
+    <div ref={root} id="port" className={dropping ? "bench dropping" : "bench"}>
+      <section className="intro" aria-label="Port a font">
         <div className="fonts" role="group" aria-label="Fonts to port">
           {samples.map((s) => (
             <button
@@ -295,8 +290,8 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
         </div>
       </section>
 
-      <section className="read" aria-label="What Byeonhwa measured">
-        {measured ? <Specimen key={runId.current} data={measured.specimen} summary={[measured.numbers, ...measured.notes].join(". ")} /> : <div className="specimen-wait" />}
+      <section className="read" aria-label={measured ? `What Byeonhwa measured: ${measured.numbers}` : "What Byeonhwa measures"}>
+        {measured ? <Specimen key={runId.current} data={measured.specimen} /> : <div className="specimen-wait" />}
       </section>
 
       <figure className="big">
@@ -319,20 +314,25 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
       ) : null}
 
       <div className="status" role="status" aria-live="polite">
-        <p className="status-font">{measured?.family ?? source.label}</p>
-        <p className={phase === "error" ? "status-line error" : "status-line"}>{status}</p>
+        {phase === "error" ? (
+          <p className="status-line error">{error}</p>
+        ) : phase === "idle" ? null : (
+          <p className="status-line" aria-label={`${count} of ${total.current} glyphs`}>
+            {count.toLocaleString()} / {total.current.toLocaleString()}
+          </p>
+        )}
         <div className="status-act">
+          {busy ? <span className="spin" aria-hidden="true" /> : null}
           {phase === "preview" ? (
             <button type="button" className="cta" onClick={more}>
-              Draw All {order.length.toLocaleString()}
+              Draw All
             </button>
           ) : null}
           {font ? (
             <a className="cta" href={font.url} download={font.file}>
-              Download the TTF
+              Download
             </a>
           ) : null}
-          {busy ? <span className="spin" aria-hidden="true" /> : null}
         </div>
       </div>
     </div>

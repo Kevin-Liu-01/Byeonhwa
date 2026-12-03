@@ -1,11 +1,10 @@
-// Draws Byeonhwa's identity with Byeonhwa: the mark's two manuscript cells (변 and 화), the
-// headline's CJK as a small font, and the icons. Every glyph is drawn from Katagami Serif by
-// the same code the converter runs.
+// Draws Byeonhwa's identity with Byeonhwa: the mark's two manuscript cells (변 and 화) and the
+// icons. Every glyph is drawn from Katagami Serif by the same code the converter runs.
 //
 //   cd site && pnpm exec tsx scripts/identity.ts
 //
 // KATAGAMI points at a Katagami checkout (default ~/repos/Katagami). Writes data/mark.json,
-// public/fonts/ui-port.ttf, public/favicon.svg, public/favicon.ico and the PNG icons.
+// public/favicon.svg, public/favicon.ico and the PNG icons.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -16,14 +15,11 @@ import { Font } from "../lib/byeonhwa/font";
 import { measure } from "../lib/byeonhwa/measure";
 import { drawGlyph, faceAdvance, styleFrom, type Style } from "../lib/byeonhwa/render";
 import { ttContours } from "../lib/byeonhwa/contours";
-import { writeTTF } from "../lib/byeonhwa/ttf";
 import type { Medians } from "../lib/byeonhwa/data";
 
 const KATAGAMI = process.env.KATAGAMI ?? join(homedir(), "repos/Katagami");
 const SERIF = join(KATAGAMI, "fonts/serif/KatagamiSerif[wght].ttf");
 
-/** The CJK the page sets in its own type: the headline's script names and the mark. */
-const UI_CJK = "汉字かな한글변화";
 const MARK = "변화";
 
 const PAPER = [0xf4, 0xf1, 0xe6];
@@ -51,27 +47,6 @@ const svgD = (contours: number[][][]) => contours.map((c) => "M" + c.map(([x, y]
 const markStyle = styleAt(620);
 const mark = Object.fromEntries([...MARK].map((ch) => [ch, svgD(glyph(med, ch, markStyle).contours)]));
 writeFileSync("data/mark.json", JSON.stringify(mark) + "\n");
-
-// the headline's CJK, drawn from the weight the headline sets Katagami Serif at
-const headStyle = styleAt(500);
-const glyphs = [...UI_CJK].map((ch) => {
-  const g = glyph(med, ch, headStyle);
-  const cp = ch.codePointAt(0)!;
-  return { name: `uni${cp.toString(16).toUpperCase()}`, codepoint: cp, ...g };
-});
-const ttf = writeTTF({
-  family: "Byeonhwa UI",
-  style: "Regular",
-  psName: "ByeonhwaUI-Regular",
-  version: "Version 1.000; drawn by Byeonhwa from Katagami Serif",
-  copyright: `${source.copyright} Strokes traced from Noto Sans CJK SC and redrawn by Byeonhwa, styled from measurements of Katagami Serif.`,
-  description: "The CJK of Byeonhwa's own page, drawn by Byeonhwa from Katagami Serif.",
-  license: source.license,
-  licenseURL: "https://openfontlicense.org",
-  glyphs,
-  jpSubstitutions: [],
-});
-writeFileSync("public/fonts/ui-port.ttf", ttf);
 
 // the icons: one manuscript cell on paper, with 변 drawn heavier for small sizes
 const iconStyle = styleAt(760);
@@ -146,4 +121,4 @@ writeFileSync(
     `<path transform="translate(${(1000 - 806) / 2 + 0} ${(1000 - 806) / 2 + 880 * 0.806}) scale(0.806)" fill="${hex(INK)}" d="${bian}"/></svg>\n`,
 );
 
-console.log("mark, ui-port.ttf and icons written");
+console.log("mark and icons written");

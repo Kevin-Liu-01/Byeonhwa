@@ -28,8 +28,7 @@ It stops with one message for a file over 30 MB, a file it cannot read, an itali
 
 ## Links
 
-- [Byeonhwa](https://byeonhwa.kevinliu.studio): the converter, with sample fonts
-- [How it works](https://byeonhwa.kevinliu.studio/how): the scroll story and hello in every script
+- [Byeonhwa](https://byeonhwa.kevinliu.studio): the scroll story, hello in every script, and the converter with sample fonts
 - [Full text](https://byeonhwa.kevinliu.studio/llms-full.txt): every word on the site, with the converter's messages
 - [Source and README](https://github.com/Kevin-Liu-01/Byeonhwa)
 

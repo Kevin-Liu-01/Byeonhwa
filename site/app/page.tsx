@@ -1,13 +1,32 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import data from "@/data/port.json";
+import first from "@/data/story-first.json";
 import samples from "@/data/samples.json";
+import Story, { type StoryText } from "@/components/Story";
 import Workbench from "@/components/Workbench";
 import JsonLd, { CONVERTER, WEBSITE } from "@/components/JsonLd";
 import { pageMeta } from "@/lib/meta";
 
-// The glyphs the converter draws, in the order medians.json keeps them, and the ones the
-// first sample draws at once: 永 and a line of each script.
+type Inst = [string, number, number, number];
+const firstPaint = first as unknown as {
+  n: number;
+  caption: string;
+  guides: { asc: number; x: number; desc: number };
+  wide: { inst: Inst[]; glyphs: Record<string, string> };
+  narrow: { inst: Inst[]; glyphs: Record<string, string> };
+};
+
+// the first input's captions and finale rows go into the server HTML, so a reader without
+// script, a crawler and an answer engine read what the canvas draws
+const story = JSON.parse(readFileSync(join(process.cwd(), "public/story", `${data.inputs[0].id}.json`), "utf8")) as StoryText;
+const text: StoryText = {
+  captions: story.captions,
+  finale: story.finale.map(({ name, note, status }) => ({ name, note, status })),
+};
+
+// The glyphs the converter draws, as two strings, and the ones a preview draws: 永 and a
+// line of each script.
 const keys = (JSON.parse(readFileSync(join(process.cwd(), "public/port/medians.json"), "utf8")) as { keys: string[] }).keys;
 const glyphs = { chars: keys.filter((k) => !k.startsWith("ja:")).join(""), ja: keys.filter((k) => k.startsWith("ja:")).map((k) => k.slice(3)).join("") };
 const PREVIEW = [..."永一人大天中国日月山水火木心文字学书道我和あいのするかアカナン한글가나다랑서울의를"].filter((k) => keys.includes(k));
@@ -25,6 +44,8 @@ export default function Page() {
     <main>
       <JsonLd value={WEBSITE} />
       <JsonLd value={CONVERTER} />
+      <h1 className="unseen">{data.name}</h1>
+      <Story inputs={data.inputs.map(({ id, name, numbers }) => ({ id, name, numbers }))} first={firstPaint} text={text} />
       <Workbench samples={samples} glyphs={glyphs} preview={PREVIEW} texts={data.texts} />
     </main>
   );

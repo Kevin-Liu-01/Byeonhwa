@@ -1,11 +1,11 @@
 """Write the site's plain text for language models and answer engines.
 
-    python port/llms.py      # site/public/llms.txt, site/public/llms-full.txt, site/data/howto.json
+    python port/llms.py      # site/public/llms.txt, site/public/llms-full.txt
 
 llms.txt is the short summary with links. llms-full.txt is every word the site shows, the
 story's captions and the finale included, with the converter's steps, limits and messages.
-howto.json holds the answer to "How do I make a CJK version of my font?", which /how sets and
-both files repeat. Run port/story.py and port/site_data.py first.
+Both answer "How do I make a CJK version of my font?". Run port/story.py and port/site_data.py
+first.
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ from testset import ROOT  # noqa: E402
 
 SITE = ROOT / "site"
 CONVERT = URL
-HOW = f"{URL}/how"
 SAMPLES = json.loads((SITE / "data/samples.json").read_text())
 
 HOWTO = {
@@ -94,8 +93,7 @@ def short() -> str:
         "",
         "## Links",
         "",
-        f"- [Byeonhwa]({URL}): the converter, with sample fonts",
-        f"- [How it works]({HOW}): the scroll story and hello in every script",
+        f"- [Byeonhwa]({URL}): the scroll story, hello in every script, and the converter with sample fonts",
         f"- [Full text]({URL}/llms-full.txt): every word on the site, with the converter's messages",
         f"- [Source and README]({REPO})",
         "",
@@ -129,8 +127,7 @@ def full() -> str:
         f"> {COPY['description']}",
         "",
         f"Site: {URL}",
-        f"Converter: {CONVERT}",
-        f"Story: {HOW}",
+        f"Converter: {CONVERT}, under the story",
         f"Source and README: {REPO}",
         "",
         "## How Byeonhwa draws",
@@ -139,7 +136,7 @@ def full() -> str:
         "",
         "## The story",
         "",
-        f"The /how page is a scroll story, drawn on a canvas in the style of the input chosen from {inputs}. "
+        f"The page opens on a scroll story, drawn on a canvas in the style of the input chosen from {inputs}. "
         "Its captions, in order:",
         "",
         *[f"{i}. {c}" for i, c in enumerate(first["captions"][:n], 1)],
@@ -187,8 +184,7 @@ def full() -> str:
 def main():
     (SITE / "public/llms.txt").write_text(short())
     (SITE / "public/llms-full.txt").write_text(full())
-    (SITE / "data/howto.json").write_text(json.dumps(HOWTO, ensure_ascii=False, indent=1) + "\n")
-    for name in ("public/llms.txt", "public/llms-full.txt", "data/howto.json"):
+    for name in ("public/llms.txt", "public/llms-full.txt"):
         print(SITE / name, (SITE / name).stat().st_size)
 
 

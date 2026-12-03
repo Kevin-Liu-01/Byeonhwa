@@ -69,8 +69,7 @@ characters the page sets.
 | Files | Source | License |
 | --- | --- | --- |
 | `port-*.woff2` | the Byeonhwa test fonts, drawn from Noto Sans CJK's strokes | `OFL-Noto-Sans-CJK.txt` (Reserved Font Name "Source") |
-| `ui-sans.woff2`, `ui-serif.woff2`, `ui-mono.woff2`, `latin-ksans.woff2`, `latin-kserif.woff2` | Katagami Sans, Serif and Mono | `OFL-Katagami.txt` |
-| `ui-port.ttf` | the headline's CJK and the mark, drawn by Byeonhwa from Katagami Serif (`site/scripts/identity.ts`) | `OFL-Noto-Sans-CJK.txt` |
+| `ui-sans.woff2`, `ui-mono.woff2`, `latin-ksans.woff2`, `latin-kserif.woff2` | Katagami Sans, Mono and Serif | `OFL-Katagami.txt` |
 | `latin-arvo.woff2` | Arvo | `OFL-Arvo.txt` (Reserved Font Name "Arvo") |
 | `latin-garamond.woff2` | EB Garamond | `OFL-EB-Garamond.txt` |
 """
@@ -245,7 +244,7 @@ def main():
     sizes = {}
     # the interface's faces keep their weight axis and cover Latin-1 and the page's marks
     ui = ascii_ + "".join(chr(c) for c in range(0xA0, 0x100)) + "‘’“”…·×←↑→↓−•"
-    for name, member in (("ui-sans", "sans/KatagamiSans"), ("ui-serif", "serif/KatagamiSerif"), ("ui-mono", "mono/KatagamiMono")):
+    for name, member in (("ui-sans", "sans/KatagamiSans"), ("ui-mono", "mono/KatagamiMono")):
         sizes[name] = cut_font(KATAGAMI / f"{member}[wght].ttf", fonts / f"{name}.woff2", ui, features=UI_FEATURES)
     for (label, path, _), i in zip(INPUTS, inputs):
         names = "".join(x["name"] for x in inputs)

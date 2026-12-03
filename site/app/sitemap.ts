@@ -4,6 +4,5 @@ import data from "@/data/port.json";
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
     { url: data.url, changeFrequency: "monthly", priority: 1 },
-    { url: `${data.url}/how`, changeFrequency: "monthly", priority: 0.8 },
   ];
 }

@@ -35,14 +35,10 @@ const EARLY =
   'if(t==="light"||t==="dark")d.dataset.theme=t;var i=localStorage.getItem("port-input");' +
   `if(${JSON.stringify(data.inputs.map((i) => i.id))}.indexOf(i)>=0)d.dataset.input=i}catch(e){}})()`;
 
-// The page's own faces: Katagami Sans, Serif and Mono, and the CJK the headline sets, drawn
-// by Byeonhwa from Katagami Serif (scripts/identity.ts). Then each story input's Latin face
-// and its ported CJK face, which /how names through --latin and --port.
-const UI_CJK = "U+6C49,U+5B57,U+304B,U+306A,U+D55C,U+AE00,U+BCC0,U+D654";
+// The page's own faces, Katagami Sans and Mono, then each story input's Latin face and its
+// ported CJK face, which the story names through --latin and --port.
 const faces = [
   `@font-face { font-family: "UI Sans"; src: url("/fonts/ui-sans.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }`,
-  `@font-face { font-family: "UI Serif"; src: url("/fonts/ui-serif.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }`,
-  `@font-face { font-family: "UI Serif"; src: url("/fonts/ui-port.ttf") format("truetype"); unicode-range: ${UI_CJK}; font-display: swap; }`,
   `@font-face { font-family: "UI Mono"; src: url("/fonts/ui-mono.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }`,
   ...data.inputs.flatMap((i) => [
     `@font-face { font-family: "Latin ${i.id}"; src: url("${i.latin}") format("woff2"); font-display: swap; }`,
@@ -75,7 +71,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: EARLY }} />
         <link rel="preload" href="/fonts/ui-sans.woff2" as="font" type="font/woff2" crossOrigin="" />
-        <link rel="preload" href="/fonts/ui-serif.woff2" as="font" type="font/woff2" crossOrigin="" />
         <style dangerouslySetInnerHTML={{ __html: faces }} />
       </head>
       <body>
@@ -84,7 +79,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <Logo />
           </a>
           <nav className="links">
-            <a href="/how">How it works</a>
             <a href={data.repo} target="_blank" rel="noopener noreferrer">
               GitHub
             </a>

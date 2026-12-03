@@ -4,7 +4,7 @@
 //
 //   cd site && pnpm exec tsx scripts/cards.ts
 //
-// Writes public/og.png (Katagami Serif) and public/og-how.png (EB Garamond), 1200 by 630.
+// Writes public/og.png from Katagami Serif, 1200 by 630.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import type { Canvas, CanvasKit, Paint } from "canvaskit-wasm";
@@ -133,5 +133,4 @@ function card(file: string, out: string, title: string) {
 }
 
 card("public/samples/katagami-serif.woff2", "public/og.png", "Byeonhwa");
-card("public/samples/eb-garamond.woff2", "public/og-how.png", "How it works");
-console.log("og.png and og-how.png written");
+console.log("og.png written");

@@ -1,8 +1,8 @@
 import type { NextConfig } from "next";
 import data from "./data/port.json";
 
-// Two static pages: the converter at / and the story at /how. The story's fonts and data are
-// written by port/site_data.py; the page's own mark, fonts and samples by site/scripts.
+// One static page: the story, then the converter. The story's fonts and data are written by
+// port/site_data.py; the page's own mark, fonts and samples by site/scripts.
 const config: NextConfig = {
   poweredByHeader: false,
   // canvaskit-wasm requires fs and path in its Node branch; a browser build gets nothing

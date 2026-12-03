@@ -3,8 +3,7 @@
 > Byeonhwa reads a Latin typeface and draws Chinese, Japanese and Korean characters with its stems, serifs, terminals and curves.
 
 Site: https://byeonhwa.kevinliu.studio
-Converter: https://byeonhwa.kevinliu.studio
-Story: https://byeonhwa.kevinliu.studio/how
+Converter: https://byeonhwa.kevinliu.studio, under the story
 Source and README: https://github.com/Kevin-Liu-01/Byeonhwa
 
 ## How Byeonhwa draws
@@ -16,7 +15,7 @@ Source and README: https://github.com/Kevin-Liu-01/Byeonhwa
 
 ## The story
 
-The /how page is a scroll story, drawn on a canvas in the style of the input chosen from Katagami Sans, Katagami Serif, Arvo and EB Garamond. Its captions, in order:
+The page opens on a scroll story, drawn on a canvas in the style of the input chosen from Katagami Sans, Katagami Serif, Arvo and EB Garamond. Its captions, in order:
 
 1. Byeonhwa reads a Latin typeface and draws Chinese, Japanese and Korean with its strokes.
 2. It measures each stroke of the Latin: the stem, the bar, the bowl, the diagonal, the terminal, the tail and the dot.

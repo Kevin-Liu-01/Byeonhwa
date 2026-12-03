@@ -162,18 +162,18 @@ The set was sized by build time. Medians for the whole set take about 4 minutes 
 
 ## Site
 
-`site/` is the Next.js site at byeonhwa.kevinliu.studio. The home page is the converter, set on manuscript paper (원고지): green squares for Chinese, Japanese and Korean, a copybook's four ruled lines for Latin, and ink. Pick one of eight sample fonts, or drop a .ttf, .otf, .woff or .woff2 file anywhere on the page, and each step of the port shows as it happens.
+`site/` is the Next.js site at byeonhwa.kevinliu.studio, one page set on manuscript paper (원고지): green squares for Chinese, Japanese and Korean, a copybook's four ruled lines for Latin, and ink. It opens on a scroll story and ends on the converter. In the converter, pick one of eight sample fonts or drop a .ttf, .otf, .woff or .woff2 file anywhere on the page, and each step of the port shows as it happens.
 
 ![Byeonhwa's home page card: Katagami Serif's letters on the copybook lines with a mark where each number was taken, 永 taken apart in a manuscript square, and a row of glyphs Byeonhwa drew from it](site/public/og.png)
 
-- The font's letters stand on the four lines, with a green mark where each number was taken and the numbers below them (`site/lib/byeonhwa/probes.ts`).
+- The font's letters stand on the four lines, with a green mark where each number was taken (`site/lib/byeonhwa/probes.ts`).
 - 永 is taken apart in a large manuscript square with its 米字 guide: its medians, then the Latin letter each stroke end borrows in a ring beyond it, then its strokes (`site/lib/byeonhwa/anatomy.ts`, a port of the story's `borrowed()`).
 - A sheet of 3,996 squares, one for each glyph of the new font, fills as the workers draw. Each glyph lands green and settles to ink. Pointing at a drawn square takes that glyph apart in the large square.
 - The run ends on the font to download and a box to type in, where the dropped font sets the Latin and the new font sets the rest.
 
-The first sample opens on a preview of 41 glyphs, and Draw All draws the rest. A pool of Web Workers stays booted between runs, so a second font starts at once (`site/lib/porter.ts`). `site/lib/byeonhwa/PORTING.md` describes the porter.
+The first sample plays a preview of 41 glyphs when the converter scrolls into view, and Draw All draws the rest. A pool of Web Workers stays booted between runs, so a second font starts at once (`site/lib/porter.ts`). `site/lib/byeonhwa/PORTING.md` describes the porter.
 
-`/how` is the story. As the page scrolls, a Latin line comes apart into the strokes Byeonhwa measures, and those strokes become 永. Then 永 multiplies into a cloud of Byeonhwa's own glyphs that keeps growing, one wave of scripts after another: hanzi, kana, Hangul, then Traditional Chinese and every other script that ports. The cloud dissolves as the finale rises over it. The page ends on "hello" in every script, with the four inputs to switch between.
+The story comes first. As the page scrolls, a Latin line comes apart into the strokes Byeonhwa measures, and those strokes become 永. Then 永 multiplies into a cloud of Byeonhwa's own glyphs that keeps growing, one wave of scripts after another: hanzi, kana, Hangul, then Traditional Chinese and every other script that ports. The cloud dissolves as the finale rises over it. The page ends on "hello" in every script, with the four inputs to switch between.
 
 Each wave buds in the site's green, with the scripts' names green in its caption, and settles to ink as the next wave comes. The Latin line sits on a band at its own x-height, the band closes into 永's em box cut in four as 永 forms, and in the finale each Chinese, Japanese and Korean glyph sits in its own quartered square.
 
@@ -201,10 +201,10 @@ Each wave buds in the site's green, with the scripts' names green in its caption
   - A drawn letter is used only where it keeps the source's counters, crosses as many strokes as the source at a quarter, half and three quarters of its height, keeps its ink within 0.7 stems of the source's outline, and passes the gate. Strokes and extent are read without the input's serifs and beaks. A letter that fails is reported, and its row shows Noto Sans.
 - `port/site_data.py` writes the rest of the page's data and cuts the web fonts.
 - The cloud's later waves send heralds: from the Kana wave on, a wave's first glyphs bud from 永 into the middle at the Hanzi wave's size, hold in the green while its caption shows, then settle to their places, while the earlier waves step back to grey (`site/components/cloud.ts`). `port/check_waves.mjs`, run by `port/story.py` after `check_morph.mjs`, measures each wave's lit ink on the screen at its caption's hold, at 1440 and 390, and fails a wave whose lit ink is under the Hanzi wave's.
-- `site/scripts/identity.ts` draws Byeonhwa's identity with Byeonhwa. The mark is 변 and 화 drawn from Katagami Serif, each in a square of manuscript paper. The headline's 汉字, かな and 한글 are a small font drawn from Katagami Serif at the headline's weight, and every icon is 변 in one square.
+- `site/scripts/identity.ts` draws Byeonhwa's identity with Byeonhwa. The mark is 변 and 화 drawn from Katagami Serif, each in a square of manuscript paper, and every icon is 변 in one square.
 - `site/scripts/samples.ts` lists the sample fonts in `site/data/samples.json`, with each name drawn from its own outlines, so the page loads no sample until it is picked. The files in `site/public/samples/` are cut to Basic Latin, except Arvo and Playfair Display: their Reserved Font Names ask for the files unmodified. Oswald is a .woff and Arvo a .ttf, so every format the converter reads has a sample.
-- `site/scripts/cards.ts` draws the share cards from what the converter draws: a sample's letters on the copybook lines, 永 taken apart, and a row of squares. `og.png` is Katagami Serif and `og-how.png` EB Garamond, each 1200 by 630.
-- `port/llms.py` writes `llms.txt`, `llms-full.txt` with every word the site shows, and the steps `/how` gives for porting a font.
+- `site/scripts/cards.ts` draws the share cards from what the converter draws: a sample's letters on the copybook lines, 永 taken apart, and a row of squares. `og.png` is Katagami Serif, 1200 by 630.
+- `port/llms.py` writes `llms.txt`, and `llms-full.txt` with every word the site shows and the steps for porting a font.
 - Next.js writes `robots.txt`, `sitemap.xml` and `manifest.webmanifest` from `site/app/`. Each page has its own canonical link, card and JSON-LD.
 
 ```bash
@@ -223,7 +223,7 @@ cd site && pnpm exec tsx scripts/identity.ts && pnpm exec tsx scripts/samples.ts
 cd site && pnpm install && pnpm dev
 ```
 
-The site serves at http://localhost:3079. With reduced motion asked for, the converter shows each step without its motion, and /how shows one still per stage in place of the moving story.
+The site serves at http://localhost:3079. With reduced motion asked for, the story shows one still per stage, and the converter shows each step without its motion.
 
 ## Why this stroke source
 
