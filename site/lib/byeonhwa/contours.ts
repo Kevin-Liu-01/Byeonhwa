@@ -104,7 +104,7 @@ const otRound = (v: number) => Math.floor(v + 0.5);
 /** Polygons to a TrueType glyph's contours (tt_glyph): overlaps removed, outer contours
  * clockwise and counters counterclockwise in y-up units, points rounded to integers, and
  * contours that rounding leaves with no area dropped. */
-export function ttGlyph(polys: Pt[][], evenOdd = false): Pt[][] {
+export function ttGlyph(polys: Pt[][], evenOdd = false, grid = 1): Pt[][] {
   const ck = CK();
   const p = new ck.Path();
   p.setFillType(evenOdd ? ck.FillType.EvenOdd : ck.FillType.Winding);
@@ -127,7 +127,7 @@ export function ttGlyph(polys: Pt[][], evenOdd = false): Pt[][] {
     raw.forEach((d, j) => {
       if (j !== i && size[j] > size[i] && enclosed(box[i], box[j]) && within(c, d)) depth++;
     });
-    const r = dedupe(c.map(([x, y]): Pt => [otRound(x), otRound(y)]));
+    const r = dedupe(c.map(([x, y]): Pt => [otRound(x * grid) / grid, otRound(y * grid) / grid]));
     const a = r.length > 2 ? area2(r) : 0;
     if (!a) return;
     // TrueType fills clockwise outlines: outer contours clockwise (negative area), counters
@@ -140,9 +140,9 @@ export function ttGlyph(polys: Pt[][], evenOdd = false): Pt[][] {
 
 /** A path as a TrueType glyph's contours: pathToPolys() then ttGlyph(), as build_font.py draws
  * each glyph with contours() and tt_glyph(). */
-export function ttContours(path: Path, tol = 0.6): Pt[][] {
+export function ttContours(path: Path, tol = 0.6, grid = 1): Pt[][] {
   const { polys, evenOdd } = pathToPolys(path, tol);
-  return ttGlyph(polys, evenOdd);
+  return ttGlyph(polys, evenOdd, grid);
 }
 
 /** The contour without repeated points, its closing point included. */

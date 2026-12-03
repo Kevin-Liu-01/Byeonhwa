@@ -4,7 +4,7 @@
 //   {op:"style", font, wght?}            -> {style}  measured, styled and matched to gray
 //   {op:"draw", strokes, style, ch, adv} -> {contours}  the glyph, as the TrueType contours a font holds
 //   {op:"parts", strokes, style, ch}     -> {parts: [{contours, kinds, stroke}]}  each stroke drawn on its own
-// Contours are polygons on whole units, oriented for TrueType (nonzero fill): skia-python's
+// Contours are polygons on an eighth of a unit, oriented for TrueType (nonzero fill): skia-python's
 // older boolean ops give up on some outlines this engine's CanvasKit draws (EB Garamond's 永),
 // with their curves or drawn straight, and take them as a font holds them.
 // A failed request replies {error}.
@@ -23,7 +23,9 @@ import { ttContours } from "../lib/byeonhwa/contours";
 await loadCK();
 const { med, source } = loadDataNode("public/port");
 
-const outline = (p: Path) => ({ contours: ttContours(p) });
+// on an eighth of a unit: whole units narrowed a hairline by up to one, and the story's
+// morph check reads a stroke a hundredth under its floor as thin
+const outline = (p: Path) => ({ contours: ttContours(p, 0.6, 8) });
 
 function reply(req: { op: string; font?: string; wght?: number; strokes?: Stroke[]; style?: Style; ch?: string; adv?: number }) {
   if (req.op === "style") {

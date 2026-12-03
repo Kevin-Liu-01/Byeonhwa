@@ -2708,20 +2708,25 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
     }
     return [best, at_];
   };
-  const butted = strokes.map((st, i) => {
-    const out = new Set<number>();
+  // per stroke, its butted ends, each with the stroke that ends against it and where
+  const against = strokes.map((st, i) => {
+    const out = new Map<number, [number, Pt]>();
     if (st.closed || st.pts.length < 2) return out;
     for (const k of [0, 1]) {
       if (st.ends[k] !== "free") continue;
       const q = k === 0 ? st.pts : reversed(st.pts);
-      if (strokes.some((o, j) => j !== i && endsOf(o).some((Q, kq) => {
-        if (o.ends[kq] === "free") return false;
-        const [d, a] = along(Q, q);
-        return d < 0.5 * SOURCE_STEM && a < 1.2 * SOURCE_STEM;
-      }))) out.add(k);
+      strokes.forEach((o, j) => {
+        if (j === i || out.has(k)) return;
+        endsOf(o).forEach((Q, kq) => {
+          if (o.ends[kq] === "free" || out.has(k)) return;
+          const [d, a] = along(Q, q);
+          if (d < 0.5 * SOURCE_STEM && a < 1.2 * SOURCE_STEM) out.set(k, [j, Q]);
+        });
+      });
     }
     return out;
   });
+  const butted = against.map((m) => new Set(m.keys()));
   const drawn = strokes.map((st, i) => drawStroke(st, s, script, punct, null, null, butted[i]));
   for (const [i, st] of reachEnds(strokes, drawn, s)) {
     strokes[i] = st;
@@ -2739,6 +2744,25 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
       drawn[i] = { ...drawn[i], body: opInto(drawn[i].body, cp, CK().PathOp.Difference) };
       cp.delete();
     }
+  }
+  // a butted end stops at the far edge of the stroke that ends against it: past where that
+  // stroke meets it, what lies outside that stroke goes. 糸's last 点 crossed its 提 and hung
+  // below it as a step (a free end may stop 1.5 strokes short of its source)
+  {
+    const faceB = faceOf(s);
+    against.forEach((m, i) => {
+      for (const [k, [j, Q0]] of m) {
+        const st = strokes[i];
+        const [P0, N0] = k === 0 ? [st.pts[0], st.pts[1]] : [last(st.pts), st.pts[st.pts.length - 2]];
+        const Q = faceB(Q0), v = unit(sub(faceB(P0), faceB(N0))), n: Pt = [-v[1], v[0]];
+        const r = 2 * s.stem;
+        const past = polyPath([add(Q, mul(n, r)), add(add(Q, mul(n, r)), mul(v, r)), add(sub(Q, mul(n, r)), mul(v, r)), sub(Q, mul(n, r))]);
+        const cut = op(past, drawn[j].body, CK().PathOp.Difference);
+        past.delete();
+        drawn[i] = { ...drawn[i], body: opInto(drawn[i].body, cut, CK().PathOp.Difference) };
+        cut.delete();
+      }
+    });
   }
   // a joined end stops at the far edge of the stroke it runs into: past its tip, what lies
   // outside that stroke goes. 女's 横 runs into its 撇, and once the 撇 took a brush's
