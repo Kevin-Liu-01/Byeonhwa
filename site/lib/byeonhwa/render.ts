@@ -269,6 +269,14 @@ export function styleWidth(s: Style, angle: number): number {
   return interp(a, s.widths.map((w) => w[0]), s.widths.map((w) => w[1]));
 }
 
+/** How far an input sits toward Ming: 0 for an even stroke (bar as heavy as the stem, as
+ * Gothic draws it), 1 for a hairline bar (Ming's is about 0.3 of its stem). Ming's details
+ * (a hook's kick, a 捺's swell, the uroko) are drawn in this share. */
+export function mingness(s: Style): number {
+  const h = styleWidth(s, 0), v = styleWidth(s, 90);
+  return Math.min(1, Math.max(0, (0.95 - h / Math.max(v, 1e-6)) / 0.6));
+}
+
 /** A kana's straight strokes: one width for every direction, the bar's or three quarters of
  * the stem's, whichever is heavier, so a high-contrast input's kana keep a brush's weight. */
 export function kanaWidth(s: Style): number {
@@ -423,7 +431,10 @@ export function styleFrom(m: LatinMeasure, src: LatinMeasure, cjk: CJKWidths): S
     hook_cut: m.j_tail_angle ?? null,
     rise_tip: (cjk.hook_tip * m.t_tail_thick) / src.t_tail_thick,
     rise_cut: m.t_tail_angle ?? null,
-    dot_width: (cjk.dot_width * (iDotSize * m.stem)) / (srcDotSize * src.stem),
+    // the i's dot sets a dot's shape and, scaled, its size, but no CJK face draws a dot
+    // narrower than 0.85 of its stem (Ming side dots 0.85 to 0.92, Gothic 0.81 to 0.97): a
+    // small i dot (EB Garamond's) would leave 小's and 火's dots as specks
+    dot_width: Math.max(0.85 * wv, (cjk.dot_width * (iDotSize * m.stem)) / (srcDotSize * src.stem)),
     dot_round_punct: m.dot === "round",
     dot_width_punct: (cjk.dot_width * (m.dot_size * m.stem)) / (src.dot_size * src.stem),
     dot_taper: Math.min(0.9, Math.max(0.45, m.contrast_straight)),
@@ -571,6 +582,14 @@ function gridPath(a: Path): Path {
 }
 
 /** op(a, b) that frees a. */
+/** Whether two paths share any area. */
+function Path_intersects(a: Path, b: Path): boolean {
+  const x = op(a, b, CK().PathOp.Intersect);
+  const any = !x.isEmpty();
+  x.delete();
+  return any;
+}
+
 function opInto(a: Path, b: Path, kind: PathOp): Path {
   const out = op(a, b, kind);
   a.delete();
@@ -820,9 +839,15 @@ function sharpen(pts0: Pt[], stem: number): Pt[] {
     if (!best) break;
     const b = best;
     const before = pts.filter((_, n) => sl[n] < b.a), after = pts.filter((_, n) => sl[n] > b.b);
-    pts = [...before, at(pts, sl, b.a), b.X, at(pts, sl, b.b), ...after];
+    pts = distinct([...before, at(pts, sl, b.a), b.X, at(pts, sl, b.b), ...after]);
   }
   return pts;
+}
+
+/** The polyline without a point repeated in place: a turn read across a zero step is none,
+ * and a corner whose point came twice was drawn as a tight curve. */
+function distinct(pts: Pt[]): Pt[] {
+  return pts.filter((p, i) => i === 0 || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 0.01);
 }
 
 /** Split a median at its corners. Returns segments, the turn at the end of each, and
@@ -1111,11 +1136,19 @@ export const HOOK_CORNER = 0.5; // source strokes: the farthest a hook's corner 
 /** A hook as a wedge: from the stem's outer corner, rounded about C, its underside runs
  * to the tip; its top leaves the stem's inner edge up to HOOK_ROOT strokes above C and bows
  * into the tip. The tip is cut like the Latin j's tail and as thick as it, scaled. */
-function hookWedge(C: Pt, T: Pt, a: Pt, w: number, s: Style, kind = "竖钩"): Pt[] {
+function hookWedge(C: Pt, T0: Pt, a: Pt, w: number, s: Style, kind = "竖钩"): Pt[] {
+  // a Ming-like input draws Ming's hook (Hiragino Mincho's 了): its top leaves the stem low
+  // and runs out level, never dipping, and its underside sweeps level from the stem's rounded
+  // heel before it rises to the tip. A sans input keeps Noto's deep throat and straight
+  // underside
+  const m = mingness(s);
+  const n0 = unit(sub(sub(T0, C), mul(a, dot(sub(T0, C), a))));
+  const L = dist(C, T0);
+  const dips = dot(sub(T0, C), a) > 0; // the tip sits below the corner
+  const T = dips ? add(mul(T0, 1 - m), mul(add(C, mul(n0, L)), m)) : T0;
   const b = unit(sub(T, C));
   const n = unit(sub(b, mul(a, dot(b, a)))); // across the stem, toward the hook
-  const L = dist(C, T);
-  const h = Math.min(0.9 * w + 0.2 * L, HOOK_ROOT * w); // a long arm (月's) does not heap its root higher
+  const h = Math.min(0.9 * w + 0.2 * L, HOOK_ROOT * w) * (1 - 0.6 * m); // a long arm (月's) does not heap its root higher
   const inner = sub(add(C, mul(n, w / 2)), mul(a, h));
   const edge = sub(C, mul(n, w / 2));
   const [tipShare, tipCut] = RISING.includes(kind) ? [s.rise_tip, s.rise_cut] : [s.hook_tip, s.hook_cut];
@@ -1130,17 +1163,19 @@ function hookWedge(C: Pt, T: Pt, a: Pt, w: number, s: Style, kind = "竖钩"): P
   const t2: Pt = [T[0] - (cut[0] * tip) / 2, T[1] - (cut[1] * tip) / 2];
   const [top, bot] = dot(sub(t1, T), neg(a)) > dot(sub(t2, T), neg(a)) ? [t1, t2] : [t2, t1];
   const mid: Pt = [(inner[0] + top[0]) / 2, (inner[1] + top[1]) / 2];
-  const ctl = add(mid, mul(sub(add(C, mul(n, w / 2)), mid), HOOK_THROAT));
-  const throat = linspace(0, 1, 12).map(
-    (u): Pt => [
-      (1 - u) ** 2 * inner[0] + 2 * (1 - u) * u * ctl[0] + u * u * top[0],
-      (1 - u) ** 2 * inner[1] + 2 * (1 - u) * u * ctl[1] + u * u * top[1],
-    ],
-  );
+  const ctl = add(mid, mul(sub(add(C, mul(n, w / 2)), mid), HOOK_THROAT * (1 - 0.7 * m)));
+  const quad = (p: Pt, q: Pt, c: Pt, k = 12) =>
+    linspace(0, 1, k).map((u): Pt => [(1 - u) ** 2 * p[0] + 2 * (1 - u) * u * c[0] + u * u * q[0], (1 - u) ** 2 * p[1] + 2 * (1 - u) * u * c[1] + u * u * q[1]]);
+  const throat = quad(inner, top, ctl);
   // the outer corner turns on a quarter circle about C, as the source's does, so the
   // hook's root is as heavy as the source's and no heavier (月's 横折钩)
   const arc = linspace(Math.PI / 2, 0, 7).map((f): Pt => add(C, mul(add(mul(n, -Math.cos(f)), mul(a, Math.sin(f))), w / 2)));
-  return [...throat, bot, ...arc, sub(edge, mul(a, w))]; // up the stem past the rounded corner
+  // the underside runs from the tip back to the bottom of that arc: straight for a sans, and
+  // for a Ming-like input level out of the heel first, so heel, underside and tip are one sweep
+  const heel = arc[0];
+  const level = add(heel, mul(n, dot(sub(bot, heel), n)));
+  const under = quad(bot, heel, add(mul(add(bot, heel), 0.5 * (1 - m)), mul(level, m)));
+  return [...throat, ...under.slice(0, -1), ...arc, sub(edge, mul(a, w))]; // up the stem past the rounded corner
 }
 
 /** A dot (点): a short straight stroke, touching at most one other. It falls to the right
@@ -1393,8 +1428,7 @@ function through(strokes: Stroke[]): Stroke[] {
 
 /** A written stroke that turns back sharply (比's and 长's 竖提, 么's 撇折) comes out of
  * thinning as two strokes whose joined ends meet near the turn, each running past the
- * other, so the corner shows a spur and a notch. Two joined or junction ends within 0.8 of a
- * stem, whose strokes leave the corner less than 80 degrees apart, with no third stroke
+ * other, so the corner shows a spur and a notch. Two joined ends within 0.8 of a stem, whose strokes leave the corner less than 80 degrees apart, with no third stroke
  * there, are one stroke again, turning at the point where their lines cross, and the corner
  * is mitred as a written turn is. 口's corners meet at 90 degrees and stay apart: Ming runs
  * the upright past the bar there. */
@@ -1408,7 +1442,10 @@ function corners(strokes: Stroke[]): Stroke[] {
   const ends: [number, number][] = [];
   strokes.forEach((st, i) => {
     if (st.closed || st.pts.length < 2) return;
-    for (const k of [0, 1]) if (st.ends[k] === "joined" || st.ends[k] === "junction") ends.push([i, k]);
+    // joined ends only: a junction end is where thinning split strokes at a T or a cross
+    // (日's middle bar at its side), which through() reads, and joining two of those runs a
+    // stroke across the box
+    for (const k of [0, 1]) if (st.ends[k] === "joined") ends.push([i, k]);
   });
   const pairs: [number, number, number, number, number][] = [];
   for (let x = 0; x < ends.length; x++) {
@@ -1765,7 +1802,10 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
   const ck = CK();
   const [cx, cy] = CENTER;
   let pts: Pt[] = st.pts.map(faceOf(s));
-  if (st.kind === "dot" || (!st.closed && isDot(st, pts, script))) {
+  // a dot is read on the source's own strokes, so one stroke is a dot in every input or in
+  // none: read on the face, EB Garamond's smaller face made 小's side strokes dots, drawn at
+  // a dot's length, where Katagami Serif drew them as strokes
+  if (st.kind === "dot" || (!st.closed && isDot(st, st.pts, script))) {
     return { body: drawDot(pts, s, punct), sharp: new ck.Path(), kinds: [[null, "dot"]], serifs: new ck.Path() };
   }
   const square = s.square * (s.script_square.find((e) => e[0] === script)?.[1] ?? 1.0);
@@ -1850,6 +1890,7 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
   }
   if (!st.closed && (script === "han" || script === "hangul")) pts = sharpen(pts, s.stem);
   pts = snap(pts, st.closed, 0.75 * s.stem);
+  pts = distinct(pts);
   let [segs, turns, loop] = split(pts, st.closed, 38.0, 0.45 * s.stem);
   if (st.closed && !loop && segs.length === 1) {
     // a ring (ㅇ, ゜) has no corner: close it smoothly
@@ -1893,6 +1934,38 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
     const r = k === 0 ? ramp : reversed(ramp);
     widths[i] = widths[i].map((w, j) => w * r[j]);
   };
+  // a Ming-like input swells a 捺 and tapers a 撇 as a brush does, in the share it is
+  // Ming-like (measured on Hiragino Mincho and Songti, in stems of the stroke's own width):
+  // a 捺 runs 0.72 at its head, 1.0 at its middle and 1.22 over its foot; a 撇 holds its
+  // head, thins to 0.82 by 70% of its length and to 0.35 at its point. A sans stays even
+  const ming = mingness(s);
+  if (ming > 0 && script === "han" && !st.closed && hooks.size === 0 && curves.length <= 2) {
+    const e0 = curves[0][0], e1 = last(last(curves));
+    const upFirst = e0[1] >= e1[1];
+    const [top, low] = upFirst ? [e0, e1] : [e1, e0];
+    const lowFree = st.ends[upFirst ? 1 : 0] === "free";
+    const d = sub(low, top), L = Math.hypot(d[0], d[1]);
+    let turnAll = 0;
+    for (const c of curves) turnAll += totalTurn(c);
+    const na = d[0] > 0.35 * L && d[1] < -0.35 * L && lowFree && length > 3 * s.stem && turnAll < 70;
+    const pie = d[0] < -0.3 * L && d[1] < -0.3 * L && lowFree && length > 2.5 * s.stem;
+    if (na || pie) {
+      const prof = (t: number) =>
+        na
+          ? t < 0.5 ? 0.72 + (1.0 - 0.72) * (t / 0.5) : t < 0.9 ? 1.0 + (1.22 - 1.0) * ((t - 0.5) / 0.4) : 1.22
+          : t < 0.15 ? 1.0 : t < 0.7 ? 1.0 + (0.82 - 1.0) * ((t - 0.15) / 0.55) : 0.82 + (0.35 - 0.82) * ((t - 0.7) / 0.3);
+      let before = 0;
+      curves.forEach((c, i) => {
+        const sl = runLengths(c);
+        widths[i] = widths[i].map((w, j) => {
+          const along = (before + sl[j]) / length; // from the curves' first point
+          const t = upFirst ? along : 1 - along;
+          return w * (1 + (prof(t) - 1) * ming);
+        });
+        before += last(sl);
+      });
+    }
+  }
   // a U-turn hook thins along its own curve to the Latin j's tip
   for (const [k, hk] of hooks) {
     if (hk.mode !== "taper") continue;
@@ -2033,14 +2106,48 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
         }
       } else if (kind === "h_right" || kind === "h_left") {
         angle = 90.0;
-        if (s.beak && kind === "h_right" && !plain && k === finish && script === "han") {
+        // a beak ends a bar: 2.5 stems at least, within 12 degrees of level. The short level
+        // foot a 捺 flattens into (大, 人) and a 提 rising to the right (长, 以) are no bars,
+        // and a beak on them stood as a stub or a triangle
+        const level = Math.abs(degrees(Math.atan2(last(c)[1] - c[0][1], Math.abs(last(c)[0] - c[0][0])))) < 12;
+        if (s.beak && kind === "h_right" && !plain && k === finish && script === "han" && polyLength(c) > 2.5 * s.stem && level) {
           // E's beak ends its arm as Ming's uroko does: always rising above the bar, on the
           // top, middle and bottom bars alike, where E's top arm turns its beak down
           const acr: Pt = [0.0, 1.0];
           const uu: Pt = [1.0, 0.0];
-          sf = toWorld(serif(w, s.stem, 0.0, s.beak, s.foot!.depth, s.foot!.tip), P, uu, acr);
-          if (clearReach(clearK, (a, b) => toWorld(serif(w, s.stem, a, b, s.foot!.depth, s.foot!.tip), P, uu, acr), 0.0, s.beak)[1] === 0.0) sf = null;
-          else kinds.push([k, "beak"]);
+          const ming = mingness(s);
+          if (ming >= 0.4) {
+            // a Ming-like input ends its bars on Ming's uroko, a triangle on the bar: a straight
+            // slope from 1.8 stems back rises to an apex 0.3 stem short of the end and about a
+            // stem up, then falls steeply to the bar's lower corner (Hiragino Mincho's 三). A
+            // short bar's is smaller. E's beak says there is one
+            // crowded under another stroke (書's stacked bars) it shrinks, to 0.75 and then 0.55
+            // of its size as Ming's does, before it goes
+            // The ground beside other strokes is grown by the input's longest serif reach, so
+            // the uroko is tested on a box that much lower: it keeps a quarter stem of white
+            // over its apex, not a Latin serif's room
+            const V = s.stem, top = P[1] + w / 2, bottom = P[1] - w / 2;
+            const grown = clearK ? reach_ * V : 0;
+            for (const size of [polyLength(c) < 5 * V ? 0.85 : 1.0, 0.75, 0.55]) {
+              const high = Math.max(0.15 * V, (1.0 * size + 0.25) * V - grown);
+              const box = polyPath([[P[0] - 1.9 * V * size, top + 1], [P[0] + 0.2 * V, top + 1], [P[0] + 0.2 * V, top + high], [P[0] - 1.9 * V * size, top + high]]);
+              const blocked = clearK ? Path_intersects(clearK, box) : false;
+              box.delete();
+              if (blocked) continue;
+              sf = [
+                [P[0] - 1.8 * V * size, top - 1],
+                [P[0] - 0.3 * V * size, top + 1.0 * V * size],
+                [P[0] + 0.12 * V, bottom],
+                [P[0] - 1.8 * V * size, bottom + 1],
+              ];
+              kinds.push([k, "beak"]);
+              break;
+            }
+          } else {
+            sf = toWorld(serif(w, s.stem, 0.0, s.beak, s.foot!.depth, s.foot!.tip), P, uu, acr);
+            if (clearReach(clearK, (a, b) => toWorld(serif(w, s.stem, a, b, s.foot!.depth, s.foot!.tip), P, uu, acr), 0.0, s.beak)[1] === 0.0) sf = null;
+            else kinds.push([k, "beak"]);
+          }
         }
       } else if (kind === "diag_top") {
         angle = 0.0;
@@ -2077,7 +2184,9 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
         const steep = Math.abs(degrees(Math.atan2(u[1], u[0]))) > 120 || Math.abs(u[1]) > Math.sin(radians(30));
         // a 捺 standing alone stands on a foot; the down-right half of a 撇点 (女's く) ends
         // like the dot it is, with none
-        if (s.foot && steep && !plain && script === "han" && curves.length === 1) {
+        // a Ming-like input's 捺 swells to a broad flat foot of its own (大, 人) and takes no
+        // Latin serif, which clearing its neighbours left as a stub
+        if (s.foot && steep && !plain && script === "han" && curves.length === 1 && mingness(s) < 0.4) {
           const wl = w / Math.max(Math.abs(u[1]), 0.3);
           const foot = s.foot;
           const [rl, rr] = clearReach(clearK, (a, b) => toWorld(serif(wl, s.stem, a, b, foot.depth, foot.tip), P, [0.0, -1.0], [1.0, 0.0]),
@@ -2285,8 +2394,7 @@ function thinned(s: Style, strokes: Stroke[], ch: string): Style {
   // a high-contrast input's horizontals keep their hairline in every glyph, as Ming's bars do
   // (Hiragino Mincho's bars hold 1.00 of 十's to 鬱); a low-contrast input thins them with
   // its verticals, as Gothic does (0.61 to 0.67 at 鬱)
-  const h = styleWidth(s, 0), v = styleWidth(s, 90);
-  const ming = Math.min(1, Math.max(0, (0.95 - h / Math.max(v, 1e-6)) / 0.6));
+  const ming = mingness(s);
   const byAngle = (a: number, w: number) => {
     const upright = Math.sin(radians(a)) ** 2;
     const share = 1 - ming * (1 - upright); // 1 thins fully, 0 keeps the width
