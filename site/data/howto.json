@@ -1,13 +1,13 @@
 {
  "question": "How do I make a CJK version of my font?",
  "steps": [
-  "Open the converter at /convert and drop a .ttf, .otf, .woff or .woff2 file of up to 30 MB.",
+  "Open byeonhwa.kevinliu.studio and pick a sample font, or drop a .ttf, .otf, .woff or .woff2 file of up to 30 MB anywhere on the page.",
   "Byeonhwa measures the stems, serifs, terminals and curves of the font's H, E, the letters a to z and the period.",
   "Web Workers on your device draw about 4,000 glyphs in that style. They cover the kana, the 2,350 common Hangul syllables and the 1,000 most frequent hanzi, with Japanese forms for Japanese text.",
   "You download a TTF. Your font never leaves your device."
  ],
  "limits": [
-  "The font must be an upright Latin font with those letters. Byeonhwa refuses italic fonts, symbol fonts and files over 30 MB, and it measures a variable font at its default instance.",
+  "The font must be an upright Latin font with those letters. Byeonhwa refuses italic fonts, symbol fonts and files over 30 MB. It measures a variable .ttf, .otf or .woff2 font at weight 400 and a variable .woff font at its default weight.",
   "The strokes come from Noto Sans CJK, so every font Byeonhwa writes is licensed under the SIL Open Font License 1.1. You need the right to make fonts from the font you drop, which many commercial licenses forbid."
  ]
 }

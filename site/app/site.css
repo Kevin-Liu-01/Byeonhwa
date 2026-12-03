@@ -1,72 +1,185 @@
-/* Tokens and base type follow the Katagami site: paper, ink, one red for what is lit,
-   solid blocks and no borders or hairlines. The one bordered thing is a seal: Byeonhwa's
-   seals carry their own rules and rings, cut as a stone is cut. The paper has a grain, and the glyphs sit on a
-   copybook's ruling: the Latin's x-height band, and a square in quarters for each CJK glyph. */
+/* Byeonhwa is set on manuscript paper (원고지): warm paper, a green grid of squares for CJK,
+   the four ruled lines a copybook gives Latin, and ink. Green marks what Byeonhwa is reading
+   or drawing now. Dark is the same sheet as a blackboard. The page's type is Katagami: Sans
+   for the interface, Serif for the headline, Mono for numbers. */
 :root {
-  --sheet: #f1f2ef;
-  --panel: #e8e9e5;
-  --ink: #111214;
-  --ink-2: #5d6165;
-  --cut: #d92d20;
-  --on-accent: #ffffff;
+  --paper: #f4f1e6;
+  --wash: #ebe7d8;
+  --ink: #1b1f1c;
+  --ink-2: #5a625b;
+  --rule: #a8cbb2;
+  --green: #2c7549;
+  --on-green: #f4f1e6;
   --sans: "UI Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --serif: "UI Serif", ui-serif, Georgia, serif;
   --mono: "UI Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --gutter: clamp(16px, 3vw, 48px);
   --step-0: 1rem;
-  --step-1: 1.25rem;
+  --step-1: 1.1875rem;
   --step-2: clamp(1.375rem, 2.4vw, 1.75rem);
   --step-3: clamp(2rem, 4vw, 3rem);
-  /* the paper's grain: a fine speckle, dark on light paper and light on dark */
-  --grain: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='240'%20height='240'%3E%3Cfilter%20id='g'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='0.75'%20stitchTiles='stitch'/%3E%3CfeColorMatrix%20values='0%200%200%200%200%200%200%200%200%200%200%200%200%200%200%20-0.8%200%200%200%200.4'/%3E%3C/filter%3E%3Crect%20width='100%25'%20height='100%25'%20filter='url%28%23g%29'/%3E%3C/svg%3E");
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --sheet: #0e0f10; --panel: #18191b; --ink: #ebece9; --ink-2: #9a9ea2;
-    --cut: #ff5246; --on-accent: #0e0f10; color-scheme: dark;
-    --grain: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='240'%20height='240'%3E%3Cfilter%20id='g'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='0.75'%20stitchTiles='stitch'/%3E%3CfeColorMatrix%20values='0%200%200%200%201%200%200%200%200%201%200%200%200%200%201%200.8%200%200%200%20-0.4'/%3E%3C/filter%3E%3Crect%20width='100%25'%20height='100%25'%20filter='url%28%23g%29'/%3E%3C/svg%3E");
+    --paper: #111814; --wash: #18211c; --ink: #e6ebe3; --ink-2: #98a399; --rule: #2d4636;
+    --green: #7fd09c; --on-green: #111814; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --sheet: #0e0f10; --panel: #18191b; --ink: #ebece9; --ink-2: #9a9ea2;
-  --cut: #ff5246; --on-accent: #0e0f10; color-scheme: dark;
-  --grain: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='240'%20height='240'%3E%3Cfilter%20id='g'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='0.75'%20stitchTiles='stitch'/%3E%3CfeColorMatrix%20values='0%200%200%200%201%200%200%200%200%201%200%200%200%200%201%200.8%200%200%200%20-0.4'/%3E%3C/filter%3E%3Crect%20width='100%25'%20height='100%25'%20filter='url%28%23g%29'/%3E%3C/svg%3E");
+  --paper: #111814; --wash: #18211c; --ink: #e6ebe3; --ink-2: #98a399; --rule: #2d4636;
+  --green: #7fd09c; --on-green: #111814; color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
 html { scrollbar-width: none; -webkit-text-size-adjust: 100%; }
 html::-webkit-scrollbar { display: none; }
 body {
-  margin: 0; background: var(--sheet); color: var(--ink); font-family: var(--sans);
+  margin: 0; background: var(--paper); color: var(--ink); font-family: var(--sans);
   font-size: var(--step-0); line-height: 1.5; -webkit-font-smoothing: antialiased;
   padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
 }
-/* the grain lies over everything, as paper's does, and never takes the pointer */
-body::after { content: ""; position: fixed; inset: 0; z-index: 4; pointer-events: none; background: var(--grain) 0 0 / 240px 240px; }
 a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
-a:hover { color: var(--cut); }
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+a:hover { color: var(--green); }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 h1, h2 { font-weight: 600; margin: 0; text-wrap: balance; }
 h2 { font-size: var(--step-3); line-height: 1.05; }
 p { margin: 0; max-width: 62ch; }
 .mono { font-family: var(--mono); }
 .latin { font-family: var(--latin), var(--sans); }
 button { font: inherit; color: inherit; cursor: pointer; }
-
-/* the top row holds still over everything */
-.bar {
-  position: fixed; top: 0; left: 0; right: 0; z-index: 3; display: flex; justify-content: space-between;
-  align-items: baseline; padding: 18px var(--gutter); pointer-events: none;
-  background: var(--sheet); /* what scrolls under the name stays under it; every stage keeps its glyphs below */
-}
-.bar > * { pointer-events: auto; }
-.bar .name { font-size: var(--step-1); line-height: 1.2; }
-.bar a { text-decoration: none; font-weight: 500; }
-.bar .links { display: flex; gap: 20px; }
-.logo { display: inline-block; fill: currentColor; }
-.logo .seal { fill: var(--cut); }
-/* in the text, not on the screen */
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* the top row: the mark and two links, in the layout so it never redraws */
+.top {
+  position: relative; z-index: 3; display: flex; justify-content: space-between; align-items: center;
+  padding: 16px var(--gutter); background: var(--paper);
+}
+.top .name { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-size: var(--step-1); font-weight: 600; }
+.top .name:hover { color: inherit; }
+.top .links { display: flex; gap: 22px; }
+.top .links a { text-decoration: none; font-weight: 500; }
+.logo { display: block; height: 1.45em; width: auto; fill: var(--ink); overflow: visible; }
+.logo-cell { fill: none; stroke: var(--green); stroke-width: 56; }
+
+/* the converter: the headline and the fonts beside the square that takes 永 apart, the
+   letters on their lines, then the sheet across the page */
+.bench {
+  display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 36vw, 560px);
+  grid-template-areas: "intro big" "read big" "sheet sheet" "tester tester";
+  column-gap: var(--gutter); padding: 8px var(--gutter) 0;
+}
+.intro { grid-area: intro; display: grid; gap: 28px; align-content: start; padding-top: clamp(8px, 3vw, 40px); }
+.intro h1 { font-family: var(--serif); font-weight: 500; font-size: clamp(2rem, 4.4vw, 3.6rem); line-height: 1.08; max-width: 17em; }
+.intro h1 span { font-weight: 500; }
+
+/* each sample is its own name drawn from its own outlines; the file picker sits last */
+.fonts { display: flex; flex-wrap: wrap; gap: 6px; }
+.font {
+  position: relative; display: inline-flex; align-items: center; height: 46px; padding: 0 16px; border: 0;
+  background: var(--wash); color: var(--ink); font-size: 26px; line-height: 1; transition: background-color 120ms, color 120ms;
+}
+.font svg { display: block; height: 1.15em; fill: currentColor; overflow: visible; }
+.font:hover { color: var(--green); }
+.font[aria-pressed="true"], .font.own.on { background: var(--ink); color: var(--paper); }
+.font.own { font-size: var(--step-0); font-weight: 600; cursor: pointer; }
+.font.own input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.font.own:focus-within { outline: 2px solid var(--green); outline-offset: 2px; }
+
+/* the letters measure() reads, on a copybook's ruling that runs to both edges of the page */
+.read { grid-area: read; padding: 36px 0 8px; min-height: 230px; }
+.specimen { display: grid; gap: 18px; }
+.specimen-one, .specimen-two { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); overflow: hidden; }
+.specimen-two { display: none; gap: 10px; }
+.specimen-row { display: block; width: 100%; height: auto; overflow: visible; }
+.specimen-row .rule { stroke: var(--rule); stroke-width: 6; }
+.specimen-row .rule.base { stroke: var(--green); stroke-width: 8; }
+.latin-letter { fill: var(--ink); }
+.probe { fill: none; stroke: var(--green); stroke-width: 14; stroke-linecap: round; }
+.probe.axis { stroke-dasharray: 30 26; stroke-width: 10; }
+.readings { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-family: var(--mono); font-size: 0.8125rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.reading-letter { color: var(--green); font-weight: 600; }
+.summary { font-family: var(--mono); font-size: 0.8125rem; color: var(--ink-2); max-width: 70ch; }
+.specimen-wait { min-height: 180px; }
+
+/* the large square: 米字 guide, medians, ring letters, strokes */
+.big { grid-area: big; margin: 0; padding-top: clamp(8px, 3vw, 40px); }
+.cell-big { display: block; width: 100%; height: auto; overflow: visible; }
+.cell-edge { fill: var(--paper); stroke: var(--green); stroke-width: 6; }
+.guide line { stroke: var(--rule); stroke-width: 4; stroke-dasharray: 18 16; }
+.cell-big .stroke { fill: var(--ink); }
+.cell-big .median { fill: none; stroke: var(--green); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+.tag circle { fill: var(--paper); stroke: var(--green); stroke-width: 6; }
+.tag path, .tag text { fill: var(--green); }
+.tag text { font: 600 64px var(--sans); text-anchor: middle; }
+
+/* the sheet: one canvas, every glyph's square */
+.sheet { grid-area: sheet; margin: 40px calc(-1 * var(--gutter)) 0; padding-inline: var(--gutter); }
+.sheet canvas { display: block; width: 100%; cursor: crosshair; touch-action: pan-y; }
+
+/* the new font, set with the dropped font's Latin, to type in */
+.tester { grid-area: tester; padding-top: 40px; }
+.tester textarea {
+  display: block; width: 100%; min-height: 22em; padding: 0; border: 0; resize: vertical; background: transparent;
+  color: var(--ink); font-size: var(--step-2); line-height: 1.7;
+}
+.tester textarea:focus-visible { outline: none; }
+
+/* what is happening now, held at the foot of the screen through the sheet */
+.status {
+  grid-column: 1 / -1; position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 4px 18px; margin: 24px calc(-1 * var(--gutter)) 0; padding: 12px var(--gutter) max(12px, env(safe-area-inset-bottom));
+  background: var(--paper); box-shadow: 0 -12px 24px -18px color-mix(in oklab, var(--ink), transparent 70%);
+  min-height: 64px;
+}
+.status-font { font-weight: 600; }
+.status-line { font-variant-numeric: tabular-nums; }
+.status-line.error { color: var(--green); max-width: 60ch; }
+.status-act { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.cta {
+  display: inline-block; border: 0; background: var(--green); color: var(--on-green); padding: 10px 18px;
+  font-size: var(--step-0); font-weight: 600; text-decoration: none; transition: background-color 120ms;
+}
+.cta:hover { color: var(--on-green); background: var(--ink); }
+.spin { width: 18px; height: 18px; border: 2px solid var(--rule); border-top-color: var(--green); border-radius: 50%; animation: spin 800ms linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* a font dragged over the page: the sheet's grid turns green where it would land */
+.bench.dropping .sheet canvas { outline: 3px solid var(--green); outline-offset: 6px; }
+.bench.dropping .font.own { background: var(--green); color: var(--on-green); }
+
+/* a run plays: each letter's marks and number, then 永's medians, its ring letters and its
+   strokes. A glyph picked from the sheet shows at once. */
+@media (prefers-reduced-motion: no-preference) {
+  .probe, .readings li, .summary { animation: arrive 260ms ease-out both; animation-delay: calc(var(--i) * 110ms); }
+  .play .median { stroke-dasharray: 1; animation: draw-line 520ms ease-out both; animation-delay: calc(var(--i) * 140ms); }
+  .play .tag-wrap { animation: arrive 220ms ease-out both; animation-delay: calc(600ms + var(--i) * 140ms); }
+  .play .stroke { animation: arrive 360ms ease-out both; animation-delay: calc(900ms + var(--i) * 160ms); }
+}
+@keyframes arrive { from { opacity: 0; } to { opacity: 1; } }
+@keyframes draw-line { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
+@media (max-width: 900px) {
+  .bench { grid-template-columns: minmax(0, 1fr); grid-template-areas: "intro" "big" "read" "sheet" "tester"; }
+  .big { max-width: 520px; width: 100%; justify-self: center; }
+  .specimen-one { display: none; }
+  .specimen-two { display: grid; }
+}
+/* on a phone the fonts run in one row that scrolls sideways, so 永 stays on the first screen */
+@media (max-width: 520px) {
+  .fonts {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+    margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter);
+  }
+  .fonts::-webkit-scrollbar { display: none; }
+  .font { flex: none; height: 40px; padding: 0 12px; font-size: 22px; }
+  .top .links { gap: 16px; }
+  .status { gap: 2px 14px; min-height: 56px; }
+}
+
+.foot { padding: 96px var(--gutter) 40px; color: var(--ink-2); }
+
+/* ---- /how: the story, the test fonts and the steps ---- */
 
 /* the story: a stage pinned for the length of the scroll, strokes drawn on one canvas */
 .story { position: relative; height: calc(var(--screens) * 100svh); }
@@ -74,7 +187,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .stage .ink, .stage .first { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .stage .first { overflow: visible; }
 .stage .first path { fill: var(--ink); fill-rule: evenodd; }
-.stage .first .band { fill: var(--panel); }
+.stage .first .band { fill: var(--wash); }
 .stage[data-live] .first { visibility: hidden; }
 .stage .first.narrow { display: none; }
 @media (max-aspect-ratio: 1/1) {
@@ -84,21 +197,20 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .captions { position: absolute; left: var(--gutter); right: var(--gutter); bottom: max(28px, env(safe-area-inset-bottom)); height: 4.6em; }
 .caption {
   position: absolute; left: 0; bottom: 0; margin: 0 0 0 -10px; padding: 6px 10px; max-width: 34ch; font-size: var(--step-1);
-  line-height: 1.35; color: var(--ink); background: var(--sheet); will-change: opacity, transform;
-  /* a solid block, so the words stay legible over the cloud */
+  line-height: 1.35; color: var(--ink); background: var(--paper); will-change: opacity, transform;
 }
-.caption .mark { color: var(--cut); }
+.caption .mark { color: var(--green); }
 
 /* reduced motion: the pinned story gives way to one designed still per stage */
 .stills { list-style: none; margin: 0; padding: 72px var(--gutter) 0; display: grid; gap: 56px; }
 .stills li { display: grid; gap: 16px; }
-.still-svg { width: 100%; height: auto; display: block; background: var(--panel); }
+.still-svg { width: 100%; height: auto; display: block; background: var(--wash); }
 .still-svg path, .still-svg use { fill: var(--ink); fill-rule: evenodd; }
-.still-svg .band { fill: var(--sheet); } /* a use's clones inherit from it, not from the page's rules */
+.still-svg .band { fill: var(--paper); }
 .still-svg.narrow { display: none; }
 .still-cloud { -webkit-mask-image: radial-gradient(closest-side, #000 55%, transparent); mask-image: radial-gradient(closest-side, #000 55%, transparent); }
 .still-label { font: 500 26px var(--sans); fill: var(--ink-2); text-anchor: middle; dominant-baseline: middle; }
-.still-letter { font-size: 64px; font-family: var(--latin), var(--sans); fill: var(--cut); text-anchor: middle; dominant-baseline: middle; }
+.still-letter { font-size: 64px; font-family: var(--latin), var(--sans); fill: var(--green); text-anchor: middle; dominant-baseline: middle; }
 .stills p { font-size: var(--step-1); max-width: 40ch; }
 @media (max-aspect-ratio: 1/1) {
   .still-svg.wide { display: none; }
@@ -108,48 +220,40 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .story { display: none; }
 }
 
-/* the finale: hello in every script, each row marked ported or source. While the cloud
-   dissolves, the finale already rises over the pinned stage, so the canvas has no edge */
+/* the finale: hello in every script, each row marked ported or source */
 .finale { padding: 120px var(--gutter) 0; display: grid; gap: 28px; }
 @media (prefers-reduced-motion: no-preference) {
   .story + .finale { position: relative; margin-top: calc(var(--fade) * -100svh); }
 }
 .finale h2 { font-size: var(--step-3); }
-.inputs { display: flex; flex-wrap: wrap; gap: 4px; }
+.inputs { display: flex; flex-wrap: wrap; gap: 6px; }
 .input {
-  border: 0; background: var(--panel); padding: 10px 16px; font-size: var(--step-1); line-height: 1.2;
+  border: 0; background: var(--wash); padding: 10px 16px; font-size: var(--step-1); line-height: 1.2;
   transition: background-color 120ms, color 120ms;
 }
-.input:hover { color: var(--cut); }
-.input[aria-checked="true"] { background: var(--ink); color: var(--sheet); }
+.input:hover { color: var(--green); }
+.input[aria-checked="true"] { background: var(--ink); color: var(--paper); }
 .numbers { color: var(--ink-2); font-size: 0.875rem; font-variant-numeric: tabular-nums; min-height: 1.5em; }
-.rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-.row { display: grid; grid-template-rows: auto auto 1fr; gap: 4px; padding: 18px 20px 12px; background: var(--panel); overflow: hidden; }
+.rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.row { display: grid; grid-template-rows: auto auto 1fr; gap: 4px; padding: 18px 20px 12px; background: var(--wash); overflow: hidden; }
 .row-name { font-weight: 600; }
 .row-note { color: var(--ink-2); font-size: 0.875rem; }
-/* Byeonhwa's seals (components/Seal.tsx): the page's one bordered mark, in the red. A stamps
-   each row Byeonhwa ports, C closes the Hangul caption, B signs the converter's finished font
-   as a seal ends a piece of calligraphy. A seal drawn large is paste on paper (Paste.tsx);
-   a small one keeps a clean red, where flecks would only be noise. */
-svg.seal { display: inline-block; fill: var(--cut); width: auto; }
-.row-note .stamp { height: 1.35em; margin-right: 8px; vertical-align: -0.35em; }
-.caption .caption-seal, .stills .caption-seal { height: 1.5em; margin-left: 0.4em; vertical-align: -0.4em; }
-.caption .seal-d, .stills .seal-d { height: 1.9em; vertical-align: -0.6em; }
+.row-note .stamp { color: var(--green); font-weight: 600; margin-right: 8px; }
 .keep { white-space: nowrap; }
-.samples .signed { display: block; height: 132px; margin: 4px 0 0 auto; transform: rotate(-2deg); filter: url(#paste); }
-.row-word { display: block; width: 100%; height: clamp(72px, 12vw, 150px); }
-.row-word { overflow: visible; }
+.row-word { display: block; width: 100%; height: clamp(72px, 12vw, 150px); overflow: visible; }
 .row-word path { fill: var(--ink); fill-rule: evenodd; }
-.row-word .band { fill: color-mix(in oklab, var(--panel), var(--ink) 7%); }
+.row-word .band { fill: color-mix(in oklab, var(--wash), var(--ink) 7%); }
 .row.source .row-word path { fill: var(--ink-2); }
+.finale .more { font-size: var(--step-1); }
 
 /* running text in the chosen input's faces */
+.text { padding: 120px var(--gutter) 0; display: grid; gap: 32px; }
+.text > p { color: var(--ink-2); font-size: var(--step-1); max-width: 48ch; }
 .paragraphs { display: grid; gap: 40px; font-family: var(--latin), var(--port), var(--sans); }
 .paragraphs p { font-size: var(--step-2); line-height: 1.7; max-width: 36em; }
 .paragraphs .big { font-size: var(--step-3); line-height: 1.15; max-width: 20em; }
-.text > p { color: var(--ink-2); font-size: var(--step-1); max-width: 48ch; }
-
-.foot { padding: 128px var(--gutter) 48px; color: var(--ink-2); }
+.howto ol { margin: 0; padding-left: 1.4em; display: grid; gap: 12px; font-size: var(--step-1); max-width: 52ch; }
+.howto { gap: 24px; }
 
 @media (max-width: 700px) {
   .rows { grid-template-columns: minmax(0, 1fr); }
@@ -157,49 +261,4 @@ svg.seal { display: inline-block; fill: var(--cut); width: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
-}
-
-/* the test fonts, set in the chosen input */
-.text { padding: 120px var(--gutter) 0; display: grid; gap: 32px; }
-.text > p { color: var(--ink-2); font-size: var(--step-1); max-width: 48ch; }
-
-/* how to port your own font, in plain steps */
-.howto ol { margin: 0; padding-left: 1.4em; display: grid; gap: 12px; font-size: var(--step-1); max-width: 52ch; }
-.howto { gap: 24px; }
-
-/* the porter: drop a font, see the numbers, watch the CJK redraw, download it */
-.convert { padding: 96px var(--gutter) 0; display: grid; gap: 24px; }
-.convert h1 { font-size: var(--step-3); line-height: 1.05; }
-.convert .rights { font-size: var(--step-1); max-width: 52ch; }
-.convert .local { color: var(--ink-2); }
-.drop {
-  position: relative; display: grid; place-items: center; gap: 14px; min-height: 220px; padding: 32px;
-  background: var(--panel); cursor: pointer; text-align: center; transition: background-color 120ms;
-}
-.drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-.drop.over, .drop:hover { background: color-mix(in oklab, var(--panel), var(--ink) 8%); }
-.drop-main { font-size: var(--step-2); }
-.drop-button { background: var(--ink); color: var(--sheet); padding: 10px 18px; font-size: var(--step-1); }
-.status { display: grid; gap: 8px; align-content: start; }
-/* the measured lines arrive below the bar, in room kept for the longest: name, numbers, note */
-.measured { display: grid; gap: 8px; align-content: start; min-height: 9em; }
-.status .family { font-size: var(--step-2); font-weight: 600; }
-.status .note { color: var(--ink-2); }
-.status .error { color: var(--cut); font-size: var(--step-1); max-width: 52ch; }
-.bar-track { height: 6px; background: var(--panel); overflow: hidden; }
-.bar-fill { height: 100%; background: var(--cut); transform-origin: left; transform: scaleX(0); transition: transform 120ms linear; }
-.count { color: var(--ink-2); font-size: 0.875rem; font-variant-numeric: tabular-nums; min-height: 2lh; } /* the finished line wraps at phone width */
-.preview { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 4px; }
-.preview svg { display: block; width: 100%; height: auto; background: var(--panel); }
-.preview path { fill: var(--ink); }
-.preview .grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; align-content: start; }
-.result { display: grid; gap: 28px; min-height: 64px; }
-/* the one call to action: the finale's way to the converter and the converter's download */
-.cta { display: inline-block; justify-self: start; background: var(--cut); color: var(--on-accent); padding: 12px 20px; font-size: var(--step-1); text-decoration: none; }
-.cta:hover { color: var(--on-accent); background: var(--ink); }
-.samples p { font-size: var(--step-2); line-height: 1.7; max-width: 36em; margin-bottom: 24px; }
-.finale .more { font-size: var(--step-1); }
-@media (max-width: 700px) {
-  .preview { grid-template-columns: minmax(0, 1fr); }
-  .preview .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }

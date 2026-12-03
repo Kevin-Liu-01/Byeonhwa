@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BOX, BUCKETS, buildAtlas, countAt, layout, placeAt, redAt, SEED, zoomAt, type Atlas, type CloudData, type Layout } from "./cloud";
 import { ease, K, move, Places, rest, warm, type Emit, type Rec } from "./morph";
-import { Seal } from "./Seal";
 
 // The scroll story. A Latin line comes apart into its strokes and they become 永; then 永
 // multiplies into a cloud of Byeonhwa's own glyphs, wave by wave of scripts, that grows
@@ -77,7 +76,7 @@ function cloudAt(u: number, n: number) {
 
 const clamp = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-/** A stroke's polygon onto the canvas, in the colour between ink and cut its red asks for. */
+/** A stroke's polygon onto the canvas, in the colour between ink and green its lit share asks for. */
 function painter(ctx: CanvasRenderingContext2D, ink: string, cut: string): Emit {
   const mix = mixer(ctx, ink, cut);
   return (px, py, alpha, red) => {
@@ -206,7 +205,7 @@ function drawCloud(ctx: CanvasRenderingContext2D, data: Data, L: Layout, atlases
     const dx = dpr * (ox + k * (cx + E * z * x)), dy = dpr * (oy + k * (cy + E * z * y));
     const half = S * 0.75;
     if (dx < -half || dy < -half || dx > right + half || dy > bottom + half) continue;
-    // the glyphs of the wave whose caption shows are red, and settle to ink as the next comes
+    // the glyphs of the wave whose caption shows are green, and settle to ink as the next comes
     const r = redAt(L, i, v);
     const stamp = (set: Atlas[], fill: string, alpha: number) => {
       ctx.globalAlpha = alpha;
@@ -312,7 +311,7 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
     // the cloud's sprites are drawn in idle time, smallest first; until one is ready its
     // glyphs are filled paths
     let atlases: Atlas[] = [];
-    let reds: Atlas[] = []; // the same sprites in the red a new wave buds in
+    let reds: Atlas[] = []; // the same sprites in the green a new wave buds in
     let idle = 0;
     const w = window as unknown as { requestIdleCallback?: (f: () => void) => number; cancelIdleCallback?: (h: number) => void };
     const later = (f: () => void) => (w.requestIdleCallback ? w.requestIdleCallback(f) : globalThis.setTimeout(f, 60) as unknown as number);
@@ -349,8 +348,8 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
       const cs = getComputedStyle(document.documentElement);
       ink = cs.getPropertyValue("--ink").trim();
       ink2 = cs.getPropertyValue("--ink-2").trim();
-      cut = cs.getPropertyValue("--cut").trim();
-      panel = cs.getPropertyValue("--panel").trim();
+      cut = cs.getPropertyValue("--green").trim();
+      panel = cs.getPropertyValue("--wash").trim();
       last = "";
       sprites();
     };
@@ -466,7 +465,7 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
           <div className="captions">
             {caps.map((c, i) => (
               <p key={i} className="caption" style={{ opacity: i === 0 ? 1 : 0 }}>
-                {sealed(marked(c, marks(i)), hangul(marks(i)) ? "c" : stageKey(i) === "yong" ? "d" : null)}
+                {marked(c, marks(i))}
               </p>
             ))}
           </div>
@@ -481,29 +480,7 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
 /** The stages before the cloud, in order, for the captions the page draws before its data loads. */
 const STAGE_KEYS = ["latin", "parts", "yong"];
 
-/** Whether a wave brings Hangul in: its caption carries seal C, 변화, two syllables built from jamo.
- * The 永 stage's caption carries seal D, 永字八法: 永 holds every kind of stroke. */
-const hangul = (marks: string[] | undefined) => !!marks?.includes("Hangul");
-
-/** A caption that ends with a seal: its last word and the seal on one line, so the seal never
- * stands on a line alone. */
-function sealed(nodes: ReactNode, id: "c" | "d" | null): ReactNode {
-  if (!id) return nodes;
-  const list = Array.isArray(nodes) ? [...nodes] : [nodes];
-  const tail = list.pop();
-  if (typeof tail !== "string") return [...list, tail, <Seal key="seal" id={id} className="caption-seal" />];
-  const cut = tail.trimEnd().lastIndexOf(" ") + 1;
-  return [
-    ...list,
-    tail.slice(0, cut),
-    <span key="seal" className="keep">
-      {tail.slice(cut)}
-      <Seal id={id} className="caption-seal" />
-    </span>,
-  ];
-}
-
-/** A caption with the names of its wave's scripts set apart, to show in the red its glyphs bud in. */
+/** A caption with the names of its wave's scripts set apart, to show in the green its glyphs bud in. */
 function marked(text: string, marks: string[] | undefined): ReactNode {
   if (!marks?.length) return text;
   const out: ReactNode[] = [];
@@ -596,7 +573,7 @@ function Stills({ data }: { data: Data }) {
         <li key={st.key}>
           <StageSvg data={data} st={st} lay="wide" />
           <StageSvg data={data} st={data.stages.narrow[i]} lay="narrow" />
-          <p>{sealed(data.captions[i], st.key === "yong" ? "d" : null)}</p>
+          <p>{data.captions[i]}</p>
         </li>
       ))}
       <li key="cloud">
@@ -606,7 +583,7 @@ function Stills({ data }: { data: Data }) {
           {data.cloud.waves.map((w, k) => (
             <span key={k}>
               {k ? " " : ""}
-              {sealed(w.caption, hangul(w.mark) ? "c" : null)}
+              {w.caption}
             </span>
           ))}
         </p>
@@ -665,8 +642,7 @@ function Finale({ data, text, inputs, input, pick }: { data: Data | null; text: 
           <li key={i} className={`row ${r.status}`}>
             <span className="row-name">{r.name}</span>
             <span className="row-note">
-              {r.status === "ported" ? <Seal id="a" className="stamp" /> : null}
-              {r.note}
+                            {r.note}
             </span>
             {data && r.inst?.length && r.width ? (
               <svg viewBox={`${-r.width / 2 - 20} -950 ${r.width + 40} 1300`} className="row-word" role="img" aria-label={r.name}>
@@ -682,7 +658,7 @@ function Finale({ data, text, inputs, input, pick }: { data: Data | null; text: 
         ))}
       </ul>
       <p className="more">
-        <a className="cta" href="/convert">Port a Font</a>
+        <a className="cta" href="/">Port a Font</a>
       </p>
     </section>
   );

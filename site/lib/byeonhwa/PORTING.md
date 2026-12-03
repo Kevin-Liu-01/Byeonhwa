@@ -10,12 +10,15 @@ Python original in `port/`, and parity with it is the measure of done.
 | --- | --- | --- |
 | `ck.ts` | none | holds the CanvasKit instance: `setCK(ck)`, `CK()` |
 | `geom.ts` | `port/glyphs.py` helpers, `port/skeleton.py` `rdp` | polygon helpers: `runs`, `ray`, `bbox`, `area`, `segDist`, `rdp` |
-| `font.ts` | `port/glyphs.py` `Font` | a fontkit font as polygons and straight lines at 1000 units per em |
+| `font.ts` | `port/glyphs.py` `Font` | a fontkit font as polygons and straight lines at 1000 units per em, a variable one at wght 400 |
 | `measure.ts` | `port/measure.py` | `measure(font)`: the Latin numbers, same keys as Python |
 | `render.ts` | `port/render.py` (and `Stroke` from `port/skeleton.py`) | `styleFrom`, `drawGlyph`, `faceAdvance`, `cornerRound` |
 | `contours.ts` | `port/build_font.py` `contours`, `tt_glyph` | a CanvasKit path as polygons, oriented for TrueType |
 | `ttf.ts` | `port/build_font.py` `build_font` | writes the TrueType file |
 | `data.ts` | `port/web_data.py` | reads `site/public/port/medians.{json,bin}` and `source.json` |
+| `probes.ts` | `port/measure.py`'s probe points | the letters `measure()` reads, as outlines, with where each number was taken, for the page's specimen |
+| `anatomy.ts` | `port/site_data.py` `borrowed`, `end_letter` | one glyph's strokes: median, outline, and the Latin letter each end borrows |
+| `worker.ts` | none | one worker of the page's pool (`site/lib/porter.ts`): measure, anatomy, draw a batch, write |
 | `test/*.ts` | none | parity harnesses, run with `pnpm tsx` from `site/` |
 
 ## Conventions
@@ -89,9 +92,14 @@ shown as it is. The page has a case for each:
 | a font missing letters measure() reads | "Arvo has no j and x, which Byeonhwa measures." |
 | a font measure() cannot read | "… cannot be measured: its v does not show two strokes at 40% and 62% of the x-height." |
 
-A variable font is not a failure: the page notes that its default instance was measured.
+A variable font is not a failure. Python's `Font(path, 400)` reads it at wght 400, and so does
+`font.ts`: it sets fontkit's variation coordinates on the font it opened, because fontkit's
+`getVariation()` re-reads a WOFF or WOFF2 file as plain TrueType. WOFF2 decodes its glyf table
+in one pass that breaks with variations set, so `font.ts` decodes it first and applies the
+gvar deltas to each glyph itself. A variable WOFF keeps its default instance, since fontkit
+reads its gvar from the compressed stream. The page notes the weight it measured.
 
-`/convert?font=/path/to/font.ttf` runs a font this site serves the way a dropped file runs.
+`/?font=/path/to/font.ttf` runs a font this site serves the way a dropped file runs.
 The phone timings are taken this way, since a test cannot drive a phone's file picker.
 
 ## Adding Hebrew

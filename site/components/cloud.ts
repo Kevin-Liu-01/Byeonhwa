@@ -19,14 +19,14 @@ const FLOOR = 0.4; // em: no glyph is shrunk below this to clear its neighbours
 const SEED_INK = 0.47; // half of 永's ink box, in its em (0.41 to 0.465 across the inputs)
 // From the second wave on, a wave's glyphs bud where the ring has grown past the screen's edge.
 // So each later wave sends heralds: its first glyphs bud from 永 into the middle at the size
-// the Hanzi wave had, hold there in the red while the wave's caption shows, then settle to
-// their own places. Meanwhile the waves before it step back, so the red stands out.
+// the Hanzi wave had, hold there in the green while the wave's caption shows, then settle to
+// their own places. Meanwhile the waves before it step back, so the green stands out.
 const HERALDS = { wide: [0, 6, 6, 6], narrow: [0, 5, 5, 5] }; // per wave; the last wave's take its five scripts in turn
 const HERALD_REF = 0.165; // cloud scroll at which the Hanzi wave's glyphs have the heralds' size
 const SETTLE = 0.05; // share of the cloud's scroll in which heralds fly to their places
 const BACK = 0.7; // how far the earlier waves fade back while a later wave buds
 const BACK_IN = 0.03, BACK_OUT = 0.05; // the step back's ramp in, and its release after the last wave
-const CLEAR = 0.85; // how far a stepped-back glyph under a red herald fades further, so the herald stands clear
+const CLEAR = 0.85; // how far a stepped-back glyph under a lit herald fades further, so the herald stands clear
 // a herald is a whole letter: these first, where the wave has them (a dotless or joining form,
 // a vowel sign or a half form would read as something else)
 const HERALD_FIRST: Record<string, string> = { ar: "مبنت", de: "नमकत", he: "שםאב", th: "สกดม" };
@@ -272,8 +272,8 @@ export function backAt(L: Layout, i: number, v: number) {
   return into * out;
 }
 
-/** How red glyph i is at cloud scroll v. A wave's glyphs bud in the red while its caption
- * shows and settle to ink as the next wave's caption comes in; the last wave's stay red.
+/** How lit glyph i is at cloud scroll v. A wave's glyphs bud in the green while its caption
+ * shows and settle to ink as the next wave's caption comes in; the last wave's stay green.
  * 永 and the glyphs after the last wave, which repeat the waves', are ink. */
 export function redAt(L: Layout, i: number, v: number) {
   const w = L.wave[i];
@@ -303,7 +303,7 @@ export function placeAt(L: Layout, i: number, v: number, f: number): [number, nu
   if (back > 0) a *= 1 - CLEAR * back * under(L, L.x[i], L.y[i], L.s[i] * L.hw[i], L.s[i] * L.hh[i], v);
   if (!Number.isNaN(L.hx[i])) {
     // a herald: from 永 to its spot in the middle (fixed on the screen as the camera pulls
-    // back), held there in the red, then to its own place as its wave ends
+    // back), held there in the green, then to its own place as its wave ends
     const k = L.zRef / zoomAt(L, v);
     const sx = L.hx[i] * k, sy = L.hy[i] * k, ss = L.hs[i] * k;
     const end = L.anchors[L.wave[i] + 1][0];
@@ -330,7 +330,7 @@ function heraldBoxes(L: Layout, v: number) {
   return boxes;
 }
 
-/** 1 if an ink box (centre x, y, half extents in em) meets a red herald's, with GAP between,
+/** 1 if an ink box (centre x, y, half extents in em) meets a lit herald's, with GAP between,
  * else 0. */
 function under(L: Layout, x: number, y: number, bw: number, bh: number, v: number) {
   for (const [hx, hy, hw, hh] of heraldBoxes(L, v)) if (Math.abs(x - hx) < bw + hw + GAP && Math.abs(y - hy) < bh + hh + GAP) return 1;

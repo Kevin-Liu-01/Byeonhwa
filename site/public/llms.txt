@@ -11,14 +11,16 @@ Each input becomes an installable test font of about 4,000 glyphs. It covers the
 
 ## Port a font
 
-https://byeonhwa.kevinliu.studio/convert draws a CJK version of a Latin font in the browser. Nothing is uploaded.
+https://byeonhwa.kevinliu.studio draws a CJK version of a Latin font in the browser. Nothing is uploaded.
 
-1. Open the converter at https://byeonhwa.kevinliu.studio/convert and drop a .ttf, .otf, .woff or .woff2 file of up to 30 MB.
+The sample fonts are Katagami Serif, Arvo, EB Garamond, Playfair Display, Katagami Sans, Fraunces, Oswald and Katagami Round, all licensed under the SIL Open Font License 1.1. A run shows each step as it happens. The font's letters stand on a copybook's four lines with a mark where each number was taken. 永 is taken apart into its medians, with the Latin letter each stroke end borrows, and then drawn. A manuscript sheet of one square for each glyph fills as the workers draw.
+
+1. Open byeonhwa.kevinliu.studio and pick a sample font, or drop a .ttf, .otf, .woff or .woff2 file of up to 30 MB anywhere on the page.
 2. Byeonhwa measures the stems, serifs, terminals and curves of the font's H, E, the letters a to z and the period.
 3. Web Workers on your device draw about 4,000 glyphs in that style. They cover the kana, the 2,350 common Hangul syllables and the 1,000 most frequent hanzi, with Japanese forms for Japanese text.
 4. You download a TTF. Your font never leaves your device.
 
-The font must be an upright Latin font with those letters. Byeonhwa refuses italic fonts, symbol fonts and files over 30 MB, and it measures a variable font at its default instance.
+The font must be an upright Latin font with those letters. Byeonhwa refuses italic fonts, symbol fonts and files over 30 MB. It measures a variable .ttf, .otf or .woff2 font at weight 400 and a variable .woff font at its default weight.
 
 The strokes come from Noto Sans CJK, so every font Byeonhwa writes is licensed under the SIL Open Font License 1.1. You need the right to make fonts from the font you drop, which many commercial licenses forbid.
 
@@ -26,8 +28,8 @@ It stops with one message for a file over 30 MB, a file it cannot read, an itali
 
 ## Links
 
-- [Byeonhwa](https://byeonhwa.kevinliu.studio): the scroll story and hello in every script
-- [Port a font](https://byeonhwa.kevinliu.studio/convert): the converter
+- [Byeonhwa](https://byeonhwa.kevinliu.studio): the converter, with sample fonts
+- [How it works](https://byeonhwa.kevinliu.studio/how): the scroll story and hello in every script
 - [Full text](https://byeonhwa.kevinliu.studio/llms-full.txt): every word on the site, with the converter's messages
 - [Source and README](https://github.com/Kevin-Liu-01/Byeonhwa)
 

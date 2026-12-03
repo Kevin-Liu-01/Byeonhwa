@@ -4,8 +4,8 @@
 
 llms.txt is the short summary with links. llms-full.txt is every word the site shows, the
 story's captions and the finale included, with the converter's steps, limits and messages.
-howto.json holds the answer to "How do I make a CJK version of my font?", which the home
-page sets and both files repeat. Run port/story.py and port/site_data.py first.
+howto.json holds the answer to "How do I make a CJK version of my font?", which /how sets and
+both files repeat. Run port/story.py and port/site_data.py first.
 """
 
 from __future__ import annotations
@@ -19,12 +19,15 @@ from site_data import COPY, NAME, REPO, URL  # noqa: E402
 from testset import ROOT  # noqa: E402
 
 SITE = ROOT / "site"
-CONVERT = f"{URL}/convert"
+CONVERT = URL
+HOW = f"{URL}/how"
+SAMPLES = json.loads((SITE / "data/samples.json").read_text())
 
 HOWTO = {
     "question": "How do I make a CJK version of my font?",
     "steps": [
-        "Open the converter at /convert and drop a .ttf, .otf, .woff or .woff2 file of up to 30 MB.",
+        "Open byeonhwa.kevinliu.studio and pick a sample font, or drop a .ttf, .otf, .woff or .woff2 file of up to "
+        "30 MB anywhere on the page.",
         "Byeonhwa measures the stems, serifs, terminals and curves of the font's H, E, the letters a to z and the period.",
         "Web Workers on your device draw about 4,000 glyphs in that style. They cover the kana, the 2,350 common "
         "Hangul syllables and the 1,000 most frequent hanzi, with Japanese forms for Japanese text.",
@@ -32,7 +35,8 @@ HOWTO = {
     ],
     "limits": [
         "The font must be an upright Latin font with those letters. Byeonhwa refuses italic fonts, symbol fonts "
-        "and files over 30 MB, and it measures a variable font at its default instance.",
+        "and files over 30 MB. It measures a variable .ttf, .otf or .woff2 font at weight 400 and a variable .woff "
+        "font at its default weight.",
         "The strokes come from Noto Sans CJK, so every font Byeonhwa writes is licensed under the SIL Open Font "
         "License 1.1. You need the right to make fonts from the font you drop, which many commercial licenses forbid.",
     ],
@@ -55,8 +59,16 @@ FONTS = COPY["fonts"].rsplit(" These paragraphs", 1)[0]
 
 
 def howto_text() -> str:
-    steps = "\n".join(f"{i}. {s}" for i, s in enumerate(HOWTO["steps"], 1)).replace("/convert", CONVERT, 1)
+    steps = "\n".join(f"{i}. {s}" for i, s in enumerate(HOWTO["steps"], 1))
     return f"{steps}\n\n" + "\n\n".join(HOWTO["limits"])
+
+
+def live_text() -> str:
+    names = ", ".join(s["name"] for s in SAMPLES[:-1]) + " and " + SAMPLES[-1]["name"]
+    return (f"The sample fonts are {names}, all licensed under the SIL Open Font License 1.1. A run shows each "
+            "step as it happens. The font's letters stand on a copybook's four lines with a mark where each number "
+            "was taken. 永 is taken apart into its medians, with the Latin letter each stroke end borrows, and then "
+            "drawn. A manuscript sheet of one square for each glyph fills as the workers draw.")
 
 
 def short() -> str:
@@ -73,6 +85,8 @@ def short() -> str:
         "",
         f"{CONVERT} draws a CJK version of a Latin font in the browser. Nothing is uploaded.",
         "",
+        live_text(),
+        "",
         howto_text(),
         "",
         "It stops with one message for a file over 30 MB, a file it cannot read, an italic, a symbol font, "
@@ -80,8 +94,8 @@ def short() -> str:
         "",
         "## Links",
         "",
-        f"- [Byeonhwa]({URL}): the scroll story and hello in every script",
-        f"- [Port a font]({CONVERT}): the converter",
+        f"- [Byeonhwa]({URL}): the converter, with sample fonts",
+        f"- [How it works]({HOW}): the scroll story and hello in every script",
         f"- [Full text]({URL}/llms-full.txt): every word on the site, with the converter's messages",
         f"- [Source and README]({REPO})",
         "",
@@ -116,6 +130,7 @@ def full() -> str:
         "",
         f"Site: {URL}",
         f"Converter: {CONVERT}",
+        f"Story: {HOW}",
         f"Source and README: {REPO}",
         "",
         "## How Byeonhwa draws",
@@ -124,7 +139,7 @@ def full() -> str:
         "",
         "## The story",
         "",
-        f"The home page is a scroll story, drawn on a canvas in the style of the input chosen from {inputs}. "
+        f"The /how page is a scroll story, drawn on a canvas in the style of the input chosen from {inputs}. "
         "Its captions, in order:",
         "",
         *[f"{i}. {c}" for i, c in enumerate(first["captions"][:n], 1)],
@@ -147,6 +162,8 @@ def full() -> str:
         "",
         f"{CONVERT} runs Byeonhwa in the browser. A measuring worker reads the font, drawing workers redraw "
         "the strokes, and the page writes the font file. Nothing is uploaded.",
+        "",
+        live_text(),
         "",
         f"### {HOWTO['question']}",
         "",

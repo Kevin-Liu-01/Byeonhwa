@@ -1,25 +1,21 @@
 import data from "@/data/port.json";
-import seals from "@/data/seals.json";
+import mark from "@/data/mark.json";
 
-// Byeonhwa's logo (port/logo.py): seal A in the site's red, then the name in ink. It sets at
-// the em of the text it stands in, the seal from the descender line to the ascender line and
-// the name on that text's baseline; the name is in the text beside it for readers that do
-// not see the drawing.
+// Byeonhwa's mark (scripts/identity.ts): 변 and 화 drawn by Byeonhwa from Katagami Serif, each
+// in a square of manuscript paper, then the name. It sets at the em of the text it stands in;
+// the name is in the text beside it for readers that do not see the drawing.
 export function Logo() {
-  const [x, y, w, h] = seals.lockup.viewBox;
   return (
     <>
-      <svg
-        className="logo"
-        viewBox={`${x} ${y} ${w} ${h}`}
-        style={{ width: `${w / 1000}em`, height: `${h / 1000}em`, verticalAlign: `${-(y + h) / 1000}em` }}
-        aria-hidden="true"
-        focusable="false"
-      >
-        <path className="seal" fillRule="evenodd" transform={`translate(0 ${seals.lockup.shift}) scale(${seals.lockup.scale})`} d={seals.a.d} />
-        <path d={seals.lockup.word} />
+      <svg className="logo" viewBox="0 -900 2060 1040" aria-hidden="true" focusable="false">
+        {(["변", "화"] as const).map((ch, i) => (
+          <g key={ch} transform={`translate(${i * 1040 + 10} 0)`}>
+            <rect className="logo-cell" x={0} y={-880} width={1000} height={1000} />
+            <path transform="translate(80 -61) scale(0.84)" d={mark[ch]} />
+          </g>
+        ))}
       </svg>
-      <span className="unseen">{data.name}</span>
+      <span className="logo-name">{data.name}</span>
     </>
   );
 }

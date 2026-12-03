@@ -1,0 +1,90 @@
+[
+ {
+  "id": "katagami-serif",
+  "name": "Katagami Serif",
+  "file": "katagami-serif.woff2",
+  "license": "OFL-Katagami.txt",
+  "family": "Katagami Serif",
+  "width": 6598,
+  "top": -708,
+  "bottom": 207,
+  "box": "0 -738 6598 975"
+ },
+ {
+  "id": "arvo",
+  "name": "Arvo",
+  "file": "arvo.ttf",
+  "license": "OFL-Arvo.txt",
+  "family": "Arvo",
+  "width": 2357,
+  "top": -740,
+  "bottom": 15,
+  "box": "0 -770 2357 815"
+ },
+ {
+  "id": "eb-garamond",
+  "name": "EB Garamond",
+  "file": "eb-garamond.woff2",
+  "license": "OFL-EB-Garamond.txt",
+  "family": "EB Garamond",
+  "width": 5519,
+  "top": -704,
+  "bottom": 19,
+  "box": "0 -734 5519 783"
+ },
+ {
+  "id": "playfair-display",
+  "name": "Playfair Display",
+  "file": "playfair-display.woff2",
+  "license": "OFL-Playfair-Display.txt",
+  "family": "Playfair Display",
+  "width": 7022,
+  "top": -784,
+  "bottom": 188,
+  "box": "0 -814 7022 1032"
+ },
+ {
+  "id": "katagami-sans",
+  "name": "Katagami Sans",
+  "file": "katagami-sans.woff2",
+  "license": "OFL-Katagami.txt",
+  "family": "Katagami Sans",
+  "width": 7011,
+  "top": -751,
+  "bottom": 216,
+  "box": "0 -781 7011 1027"
+ },
+ {
+  "id": "fraunces",
+  "name": "Fraunces",
+  "file": "fraunces.woff2",
+  "license": "OFL-Fraunces.txt",
+  "family": "Fraunces",
+  "width": 4327,
+  "top": -720,
+  "bottom": 12,
+  "box": "0 -750 4327 792"
+ },
+ {
+  "id": "oswald",
+  "name": "Oswald",
+  "file": "oswald.woff",
+  "license": "OFL-Oswald.txt",
+  "family": "Oswald",
+  "width": 2581,
+  "top": -817,
+  "bottom": 9,
+  "box": "0 -847 2581 886"
+ },
+ {
+  "id": "katagami-round",
+  "name": "Katagami Round",
+  "file": "katagami-round.woff2",
+  "license": "OFL-Katagami.txt",
+  "family": "Katagami Round",
+  "width": 7684,
+  "top": -751,
+  "bottom": 216,
+  "box": "0 -781 7684 1027"
+ }
+]

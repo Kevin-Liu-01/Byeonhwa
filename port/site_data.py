@@ -69,7 +69,8 @@ characters the page sets.
 | Files | Source | License |
 | --- | --- | --- |
 | `port-*.woff2` | the Byeonhwa test fonts, drawn from Noto Sans CJK's strokes | `OFL-Noto-Sans-CJK.txt` (Reserved Font Name "Source") |
-| `ui-sans.woff2`, `ui-mono.woff2`, `latin-ksans.woff2`, `latin-kserif.woff2` | Katagami Sans, Mono and Serif | `OFL-Katagami.txt` |
+| `ui-sans.woff2`, `ui-serif.woff2`, `ui-mono.woff2`, `latin-ksans.woff2`, `latin-kserif.woff2` | Katagami Sans, Serif and Mono | `OFL-Katagami.txt` |
+| `ui-port.ttf` | the headline's CJK and the mark, drawn by Byeonhwa from Katagami Serif (`site/scripts/identity.ts`) | `OFL-Noto-Sans-CJK.txt` |
 | `latin-arvo.woff2` | Arvo | `OFL-Arvo.txt` (Reserved Font Name "Arvo") |
 | `latin-garamond.woff2` | EB Garamond | `OFL-EB-Garamond.txt` |
 """
@@ -210,6 +211,11 @@ def source_stages(med) -> dict:
     return {"contours": contours, "medians": medians}
 
 
+# the layout features the interface sets: kerning, ligatures, contextual forms, tabular figures
+# for the counts, and capital-height punctuation
+UI_FEATURES = ["kern", "liga", "calt", "tnum", "case"]
+
+
 def cut_font(src_path, out, text: str, wght=None, features="*"):
     font = TTFont(str(src_path), recalcTimestamp=False)  # the same font cuts to the same bytes
     if wght is not None and "fvar" in font:
@@ -237,8 +243,10 @@ def main():
     ascii_ = "".join(chr(c) for c in range(0x20, 0x7F)) + "°×·’“”…"
     cjk = "".join(sorted(set(TEXTS["zh"] + TEXTS["ja"] + TEXTS["ko"] + ROW + CHAR) - set(ascii_)))
     sizes = {}
-    sizes["ui-sans"] = cut_font(KATAGAMI / "sans/KatagamiSans[wght].ttf", fonts / "ui-sans.woff2", ascii_)
-    sizes["ui-mono"] = cut_font(KATAGAMI / "mono/KatagamiMono[wght].ttf", fonts / "ui-mono.woff2", ascii_)
+    # the interface's faces keep their weight axis and cover Latin-1 and the page's marks
+    ui = ascii_ + "".join(chr(c) for c in range(0xA0, 0x100)) + "‘’“”…·×←↑→↓−•"
+    for name, member in (("ui-sans", "sans/KatagamiSans"), ("ui-serif", "serif/KatagamiSerif"), ("ui-mono", "mono/KatagamiMono")):
+        sizes[name] = cut_font(KATAGAMI / f"{member}[wght].ttf", fonts / f"{name}.woff2", ui, features=UI_FEATURES)
     for (label, path, _), i in zip(INPUTS, inputs):
         names = "".join(x["name"] for x in inputs)
         sizes[f"latin-{i['id']}"] = cut_font(path, fonts / f"latin-{i['id']}.woff2", ascii_ + LATIN + names, wght=400)
@@ -252,7 +260,6 @@ def main():
         (fonts / name).write_bytes(src.read_bytes())
     (fonts / "README.md").write_text(FONT_LICENSES)
     data = {"name": NAME, "repo": REPO, "url": URL, "aliases": ALIASES, **COPY, "letters": LETTERS, "row": ROW,
-            "ui": {"sans": "/fonts/ui-sans.woff2", "mono": "/fonts/ui-mono.woff2"},
             "source": source_stages(med), "inputs": inputs,
             "texts": {"latin": LATIN, "zh": TEXTS["zh"], "ja": TEXTS["ja"], "ko": TEXTS["ko"]}}
     (SITE / "data").mkdir(exist_ok=True)
