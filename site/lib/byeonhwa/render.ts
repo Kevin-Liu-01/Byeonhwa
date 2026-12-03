@@ -1967,7 +1967,7 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
   // there, but Ming holds its 撇 and 提 near its stem (Hiragino Mincho's 撇 0.87 to 0.95 of
   // 十's upright at the head): only a level stroke keeps the hairline. In the share an input
   // is Ming-like, a stroke slanting t degrees runs toward 0.9 of the stem by 35 degrees
-  const brush = script === "han" || script === "hangul" ? mingness(s) : 0;
+  const brush = script === "han" ? mingness(s) : 0;
   const bar = styleWidth(s, 0), stemW = styleWidth(s, 90);
   const toward = (a: number, w: number) => {
     if (brush <= 0) return w;
@@ -1979,7 +1979,10 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
     const fn = bends[i] ? curveWidth : styleWidth;
     return gradient(c).map(([x, y]) => {
       const a = degrees(Math.atan2(y, x));
-      const w = toward(a, fn(s, a));
+      // Hangul bars hold about half the stem in a serif (AppleMyungjo's, against kanji's
+      // 0.29), so ㅊ's and ㅎ's top bars stay in a small size. 0.42 keeps a heavy input's
+      // Korean within professional gray (1.10 to 1.21 of its Latin)
+      const w = script === "hangul" ? Math.max(fn(s, a), 0.42 * stemW) : toward(a, fn(s, a));
       return kana ? (bends[i] ? Math.max(w, 0.85 * kana) : kana) : w;
     });
   });
@@ -2102,11 +2105,14 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
       miters.push(miter(last(a), ua, wa, b[0], ub, wb));
       mitered.push(i);
     }
-    if (ming >= 0.4 && script === "han" && ua[0] > 0.9 && ub[1] < -0.9 && polyLength(a) > 1.5 * wb && polyLength(b) > 1.5 * wb) {
+    // a median may run either way through the corner: 書's ヨ runs up its side into its top
+    const downward = ua[0] > 0.9 && ub[1] < -0.9, upward = ub[0] < -0.9 && ua[1] > 0.9;
+    const [barW, upW] = downward ? [wa, wb] : [wb, wa];
+    if (ming >= 0.4 && script === "han" && (downward || upward) && polyLength(a) > 1.5 * upW && polyLength(b) > 1.5 * upW) {
       // Ming turns a bar down (口's, 月's 横折) on a shoulder (Hiragino Mincho's 口): the bar's
       // top rises a quarter of the upright's width over it, and a rounded ear stands out a
       // third of a width past its outer edge, back in a width down
-      const C = last(a), top = C[1] + wa / 2, x0 = C[0] - wb / 2, x1 = C[0] + wb / 2;
+      const wb = upW, C = last(a), top = C[1] + barW / 2, x0 = C[0] - wb / 2, x1 = C[0] + wb / 2;
       const ear = 0.32 * wb * ming;
       shoulders.push([
         [x0, top - 1], [C[0] - 0.05 * wb, top + 0.24 * wb * ming], [C[0] + 0.4 * wb, top],
@@ -2214,8 +2220,28 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
         // Ming's free foot is the stem cut off, 1.05 to 1.1 stems wide at most (Hiragino
         // Mincho's 目 and 口 run their uprights past the bottom bar with none), so a
         // Ming-like input takes no Latin foot either
-        const spec = kind === "v_top" ? s.head : script === "han" && mingness(s) < 0.4 ? s.foot : null;
-        if (spec && !plain) {
+        const mingHead = kind === "v_top" && script === "han" && ming >= 0.4 && !plain;
+        const spec = kind === "v_top" ? (mingHead ? null : s.head) : script === "han" && ming < 0.4 ? s.foot : null;
+        if (mingHead) {
+          // Ming's free top (Hiragino Mincho's 十): cut falling to the right, 0.18 of the
+          // stem over 1.24 stems, with a rounded ear on the right, 1.5 stems wide in all,
+          // back into the stem 0.69 stems down. The Latin l's head flags the other way. The
+          // ear goes where it would run into another stroke
+          const fall = 0.18 / 1.24;
+          angle = -degrees(Math.atan(fall)) * ming;
+          const x0 = P[0] - w / 2, y0 = P[1] + (w / 2) * fall * ming;
+          const out = (x: number) => 1 + (x - 1) * ming; // the ear's reach past the stem, in the Ming share
+          const head = (ear: number): Pt[] =>
+            ([[0, 0], [1.24, -0.18], [1.38, -0.2], [1.47, -0.24], [1.51, -0.3], [1.5, -0.36], [1.44, -0.42], [1.0, -0.69], [0, -0.69]] as Pt[])
+              .map(([x, y]): Pt => [x0 + w * (x > 1 ? 1 + (out(x) - 1) * ear : x), y0 + w * y * (x > 0 ? ming : 1)]);
+          let pts = head(1);
+          if (clearK) {
+            const hp = polyPath(pts);
+            if (Path_intersects(clearK, hp)) pts = head(0);
+            hp.delete();
+          }
+          sf = pts;
+        } else if (spec && !plain) {
           const slope = kind === "v_top" ? (spec.slope_deg ?? 0.0) : 0.0;
           angle = slope;
           const acrossW: Pt = [1.0, 0.0];
@@ -2230,6 +2256,19 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
         angle = 60.0;
       } else if (kind === "h_right" || kind === "h_left") {
         angle = 90.0;
+        const flat = Math.abs(degrees(Math.atan2(last(c)[1] - c[0][1], Math.abs(last(c)[0] - c[0][0])))) < 12;
+        if (kind === "h_left" && ming >= 0.4 && script === "han" && !plain && flat && polyLength(c) > 2.5 * s.stem) {
+          // Ming enters a bar on a flare (Hiragino Mincho's 書 and 三): its start stands 1.7
+          // bars tall, the top edge rising 0.45 of the bar and the bottom falling 0.27, cut
+          // leaning back at the top, both edges curving in to the bar over 1.3 stems
+          const L = 1.3 * s.stem, top = P[1] + w / 2, bot = P[1] - w / 2;
+          const quad = (a: Pt, b: Pt, q: Pt, n = 10) =>
+            linspace(0, 1, n).map((t): Pt => [(1 - t) ** 2 * a[0] + 2 * (1 - t) * t * q[0] + t * t * b[0], (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * q[1] + t * t * b[1]]);
+          const upper = quad([P[0] + L, top - 1], [P[0] - 0.28 * w * ming, top + 0.45 * w * ming], [P[0] + 0.3 * L, top]);
+          const lower = quad([P[0], bot - 0.27 * w * ming], [P[0] + 0.8 * L, bot + 1], [P[0] + 0.25 * L, bot]);
+          extras.push({ kind: "poly", pts: [...upper, ...lower] });
+          kinds.push([k, "entry"]);
+        }
         // a beak ends a bar: 2.5 stems at least, within 12 degrees of level. The short level
         // foot a 捺 flattens into (大, 人) and a 提 rising to the right (长, 以) are no bars,
         // and a beak on them stood as a stub or a triangle
@@ -2253,8 +2292,11 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
             const V = s.stem, top = P[1] + w / 2, bottom = P[1] - w / 2;
             const grown = clearK ? reach_ * V : 0;
             for (const size of [polyLength(c) < 5 * V ? 0.85 : 1.0, 0.75, 0.55]) {
+              // the ground is grown sideways as much as up: an upright standing 1.35 stems
+              // back from the bar's end (書's ヨ over its long bar) leaves room for one
               const high = Math.max(0.15 * V, (1.0 * size + 0.25) * V - grown);
-              const box = polyPath([[P[0] - 1.9 * V * size, top + 1], [P[0] + 0.2 * V, top + 1], [P[0] + 0.2 * V, top + high], [P[0] - 1.9 * V * size, top + high]]);
+              const back = Math.max(0.3 * V, 1.9 * V * size - grown);
+              const box = polyPath([[P[0] - back, top + 1], [P[0] + 0.2 * V, top + 1], [P[0] + 0.2 * V, top + high], [P[0] - back, top + high]]);
               const blocked = clearK ? Path_intersects(clearK, box) : false;
               box.delete();
               if (blocked) continue;

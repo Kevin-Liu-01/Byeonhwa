@@ -14,7 +14,8 @@ import { matchGray } from "../gray";
 const ck = await loadCK();
 const { med, source } = loadDataNode("public/port");
 const texts = JSON.parse(readFileSync("data/port.json", "utf8")).texts as Record<string, string>;
-const SAMPLES = ["katagami-serif.woff2", "katagami-sans.woff2", "arvo.ttf", "eb-garamond.woff2", "playfair-display.woff2", "oswald.woff"];
+const ALL = ["katagami-serif.woff2", "katagami-sans.woff2", "arvo.ttf", "eb-garamond.woff2", "playfair-display.woff2", "oswald.woff"];
+const SAMPLES = process.argv.length > 2 ? process.argv.slice(2) : ALL; // or name some samples
 const PX = 0.1; // pixels per unit
 
 /** The share of a run's box (advances times the em) that its outlines cover. */
