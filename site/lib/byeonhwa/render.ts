@@ -617,6 +617,28 @@ function simplified(p: Path): Path {
  * the corner to `radius` after it (from the middle of a line shorter than twice the radius);
  * curves are copied. It walks the path as SkPath::Iter does without forcing contours closed:
  * a closed contour gets a line back to its start when its last point is elsewhere. */
+/** Each contour's bounds, [x0, y0, x1, y1], read from its points. */
+function contourBounds(p: Path): number[][] {
+  const ck = CK(), cmds = p.toCmds(), out: number[][] = [];
+  let b: number[] | null = null;
+  const take = (x: number, y: number) => {
+    if (!b) b = [x, y, x, y];
+    else b = [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)];
+  };
+  for (let i = 0; i < cmds.length; ) {
+    const v = cmds[i++];
+    if (v === ck.MOVE_VERB && b) {
+      out.push(b);
+      b = null;
+    }
+    const n = v === ck.MOVE_VERB || v === ck.LINE_VERB ? 1 : v === ck.QUAD_VERB || v === ck.CONIC_VERB ? 2 : v === ck.CUBIC_VERB ? 3 : 0;
+    for (let j = 0; j < n; j++, i += 2) take(cmds[i], cmds[i + 1]);
+    if (v === ck.CONIC_VERB) i++;
+  }
+  if (b) out.push(b);
+  return out;
+}
+
 export function cornerRound(src: Path, radius: number): Path {
   const ck = CK();
   const out = new ck.Path();
@@ -1953,7 +1975,8 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
     }
     let c = catmull(v, STEP, loop);
     const bent = totalTurn(c) > 30 || loop;
-    if (bent) c = warp(c, square, loop);
+    // a Myungjo ㅇ is a round ring: a Ming-like input's squared o would square it into lumps
+    if (bent) c = warp(c, loop && script === "hangul" ? square * (1 - mingness(s)) : square, loop);
     curves.push(c);
     bends.push(totalTurn(c) > 60 || loop);
   }
@@ -1967,7 +1990,7 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
   // there, but Ming holds its 撇 and 提 near its stem (Hiragino Mincho's 撇 0.87 to 0.95 of
   // 十's upright at the head): only a level stroke keeps the hairline. In the share an input
   // is Ming-like, a stroke slanting t degrees runs toward 0.9 of the stem by 35 degrees
-  const brush = script === "han" ? mingness(s) : 0;
+  const brush = script === "han" ? mingness(s) : 0, brushH = script === "hangul" ? mingness(s) : 0;
   const bar = styleWidth(s, 0), stemW = styleWidth(s, 90);
   const toward = (a: number, w: number) => {
     if (brush <= 0) return w;
@@ -1982,7 +2005,10 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
       // Hangul bars hold about half the stem in a serif (AppleMyungjo's, against kanji's
       // 0.29), so ㅊ's and ㅎ's top bars stay in a small size. 0.42 keeps a heavy input's
       // Korean within professional gray (1.10 to 1.21 of its Latin)
-      const w = script === "hangul" ? Math.max(fn(s, a), 0.42 * stemW) : toward(a, fn(s, a));
+      // and a Myungjo ㅇ is a nearly even ring (AppleMyungjo's), where the Latin o's contrast
+      // drew a hairline top: a loop runs toward 0.62 of the stem in the Ming share
+      const ring = script === "hangul" && loop ? (fn(s, a) + (0.62 * stemW - fn(s, a)) * brushH) : fn(s, a);
+      const w = script === "hangul" ? Math.max(ring, 0.42 * stemW) : toward(a, fn(s, a));
       return kana ? (bends[i] ? Math.max(w, 0.85 * kana) : kana) : w;
     });
   });
@@ -2065,6 +2091,35 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
         const out = ws.map((w, j) => (prof[j] > w ? w + (prof[j] - w) * ming : w));
         widths[ci] = k === 0 ? reversed(out) : out;
         break;
+      }
+    }
+  }
+  // a Ming kana presses the free right end of a level bar (Hiragino Mincho's ニ, サ and ユ:
+  // 48 to 55 units running, 85 at the end): the bar's last 45% swells to 1.6 of its width and
+  // ends round
+  const pressed = new Set<number>();
+  if (ming >= 0.4 && (script === "kana" || script === "hangul") && !st.closed && hooks.size === 0) {
+    // a Myungjo bar enters heavy and presses at its end (AppleMyungjo's 32 to 36 running, 55
+    // at its entry, 64 to 67 at its end), where a kana's enters light
+    for (const k of [0, 1]) {
+      if (st.ends[k] !== "free") continue;
+      const ci = k === 0 ? 0 : curves.length - 1;
+      const cc = k === 0 ? reversed(curves[ci]) : curves[ci]; // toward end k
+      const d = sub(last(cc), cc[0]), L = polyLength(cc);
+      if (!(d[0] > 0.9 * L && Math.abs(degrees(Math.atan2(d[1], d[0]))) < 15 && L > 2 * s.stem)) continue;
+      pressed.add(k);
+      const sl = runLengths(cc);
+      const press = script === "hangul" ? 0.85 : 0.6, entry = script === "hangul" ? 0.55 : -0.35;
+      const ramp = sl.map((x) => {
+        const t = Math.max(0, (x / L - 0.55) / 0.45);
+        return 1 + press * ming * t * t;
+      });
+      scaleEnd(ci, k, reversed(ramp)); // scaleEnd reads from end k inward
+      // and its free left end enters where the brush lands, light in a kana and heavy in Hangul,
+      // back to the bar's width by 30% of its length
+      if (curves.length === 1 && st.ends[1 - k] === "free") {
+        const fromLeft = runLengths(k === 0 ? reversed(curves[0]) : curves[0]);
+        scaleEnd(0, 1 - k, fromLeft.map((x) => 1 + entry * ming * Math.max(0, 1 - x / (0.3 * L)) ** 2));
       }
     }
   }
@@ -2220,6 +2275,13 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
         // Ming's free foot is the stem cut off, 1.05 to 1.1 stems wide at most (Hiragino
         // Mincho's 目 and 口 run their uprights past the bottom bar with none), so a
         // Ming-like input takes no Latin foot either
+        if (kind === "v_bottom" && script === "hangul" && ming >= 0.4) {
+          // a Myungjo upright's foot tapers (AppleMyungjo's ㅣ, 63 thinning to 41) over its
+          // last two stems, in the Ming share
+          const share = 1 - 0.35 * ming;
+          taperBack(k, share, 2 * s.stem);
+          w = w * share;
+        }
         const mingHead = kind === "v_top" && script === "han" && ming >= 0.4 && !plain;
         const spec = kind === "v_top" ? (mingHead ? null : s.head) : script === "han" && ming < 0.4 ? s.foot : null;
         if (mingHead) {
@@ -2251,6 +2313,11 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
                                       spec.reach_left, spec.reach_right);
           sf = toWorld(serif(w, s.stem, rl, rr, spec.depth, spec.tip, sl0), P, uu, acrossW);
         }
+      } else if (pressed.has(k) && kind === "h_right") {
+        // a kana bar's pressed end is round: a half disc of lines, since the corner rounding
+        // misreads the conics a circle's union leaves and drops the stroke (Garamond's 글)
+        angle = 90.0;
+        extras.push({ kind: "poly", pts: linspace(-Math.PI / 2, Math.PI / 2, 13).map((t): Pt => [P[0] + (Math.cos(t) * w) / 2, P[1] + (Math.sin(t) * w) / 2]) });
       } else if (k === flatNa && kind === "h_right") {
         // a flat 捺's foot is cut on a slant, its top edge running out farthest
         angle = 60.0;
@@ -3037,11 +3104,18 @@ export function drawGlyph(strokes: Stroke[], s: Style, ch = "永", advance = 100
     // keep a crisp corner under every junction. Rounding an outer corner only takes ink away
     // and filling an inner one only adds it, so what the rounded and the plain outline share
     // has the outer corners round and the inner ones crisp
+    // Rounding only shaves corners: a piece it takes away that runs longer than three radii is
+    // the rounding misreading a contour (Garamond's 글 lost its ㄹ), and the glyph stays plain
     const rounded = cornerRound(out, s.corner);
     const outer = op(out, rounded, CK().PathOp.Intersect);
     rounded.delete();
-    out.delete();
-    out = outer;
+    const lost = op(out, outer, CK().PathOp.Difference);
+    const sound = contourBounds(lost).every(([x0, y0, x1, y1]) => Math.max(x1 - x0, y1 - y0) <= 3 * s.corner);
+    lost.delete();
+    if (sound) {
+      out.delete();
+      out = outer;
+    } else outer.delete();
   }
   const sharp = drawn.map((d) => d.sharp).filter((p) => !p.isEmpty());
   if (sharp.length) {
