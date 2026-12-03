@@ -1,4 +1,5 @@
-// Glyph outlines from a font at its default instance: flattened polygons for measuring,
+// Glyph outlines from a font at wght 400 when it is variable, as Python's Font(path, 400) reads
+// it, and at its only instance otherwise: flattened polygons for measuring,
 // CanvasKit paths for drawing. Every coordinate is scaled to a 1000-unit em, y up. A port of
 // port/glyphs.py's Font on fontkit, which reads TrueType, OpenType (CFF), WOFF and WOFF2.
 //
@@ -14,6 +15,8 @@ import { CK } from "./ck";
 import type { Poly, Pt } from "./geom";
 
 export const EM = 1000;
+/** The weight Python's Font reads a variable font at. */
+const READ_AT = 400;
 
 export type Line = [Pt, Pt];
 
@@ -155,12 +158,39 @@ interface TTDecoded {
   components?: TTComponent[];
 }
 interface TTGlyph extends FKGlyph {
+  type?: string;
   _decode?: () => TTDecoded | null;
   _getMetrics?: () => { leftBearing: number };
 }
 
 // fontTools' Transform: x' = xx x + yx y + dx, y' = xy x + yy y + dy
 type Xf = [number, number, number, number, number, number];
+
+/** A point as fontkit's gvar processor moves it: x and y, and a copy() for its untouched
+ * originals. */
+function gvPoint(x: number, y: number, onCurve = true, endContour = false) {
+  const p = { x, y, onCurve, endContour, copy: () => gvPoint(p.x, p.y, p.onCurve, p.endContour) };
+  return p;
+}
+
+/** A WOFF2 glyph moved to the font's variation coordinates, as fontkit's TrueType decoder
+ * moves the glyphs it reads: the points, or a composite's component offsets, with four
+ * phantom points after them. The phantoms only carry the advance, which hmtx and HVAR give. */
+function varied(fk: FKFont, gid: number, d: TTDecoded): TTDecoded {
+  const vp = (fk as unknown as { _variationProcessor?: { transformPoints(gid: number, pts: ReturnType<typeof gvPoint>[]): void } })._variationProcessor;
+  if (!vp) return d;
+  const phantoms = () => [0, 1, 2, 3].map(() => gvPoint(0, 0, false, true)); // each its own contour, as fontkit makes them
+  if (d.numberOfContours < 0) {
+    const comps = d.components ?? [];
+    const pts = [...comps.map((c) => gvPoint(c.dx, c.dy)), ...phantoms()];
+    vp.transformPoints(gid, pts);
+    return { ...d, components: comps.map((c, i) => ({ ...c, dx: pts[i].x, dy: pts[i].y })) };
+  }
+  const own = d.points ?? [];
+  const pts = [...own.map((p) => gvPoint(p.x, p.y, p.onCurve, p.endContour)), ...phantoms()];
+  vp.transformPoints(gid, pts);
+  return { ...d, points: pts.slice(0, own.length) };
+}
 
 /** outer.transform(inner), as TransformPen.addComponent combines nested components. */
 function compose(outer: Xf, inner: Xf): Xf {
@@ -228,7 +258,7 @@ export class Font {
   readonly fk: FKFont;
   readonly k: number;
   readonly variable: boolean;
-  /** The default instance's weight for a variable font, as Python reports the weight it set. */
+  /** The weight a variable font is read at: 400, or the nearest its wght axis reaches. */
   readonly wght: number | null;
   readonly family: string;
   readonly italic: boolean;
@@ -242,7 +272,9 @@ export class Font {
     this.fk = fk;
     this.k = EM / fk.unitsPerEm;
     this.variable = Boolean(fk.directory.tables.fvar);
-    this.wght = this.variable ? (fk.variationAxes.wght?.default ?? null) : null;
+    const axis = fk.variationAxes.wght;
+    const set = fk.fvar?.axis.findIndex((a) => a.axisTag.trim() === "wght") ?? -1;
+    this.wght = !this.variable || !axis ? null : fk.variationCoords && set >= 0 ? fk.variationCoords[set] : axis.default;
     this.family = fk.getName("preferredFamily") || fk.getName("fontFamily") || "";
     this.italic = Boolean(fk["OS/2"]?.fsSelection?.italic || fk.head.macStyle?.italic);
     let n = 0;
@@ -253,11 +285,30 @@ export class Font {
       !maps.some((t) => t.platformID === 0 || (t.platformID === 3 && (t.encodingID === 1 || t.encodingID === 10)));
   }
 
-  /** Reads a .ttf, .otf, .woff or .woff2 file (the first font of a collection). */
-  static fromBytes(bytes: Uint8Array): Font {
+  /** Reads a .ttf, .otf, .woff or .woff2 file (the first font of a collection), a variable
+   * one at wght 400 unless told another. fontkit applies gvar to the points it decodes, so the outlines drawn
+   * below are the instance's. Its getVariation() re-reads the file as plain TrueType and
+   * fails on WOFF and WOFF2, so the coordinates are set on the font it opened, before its
+   * variation processor is first built and cached.
+   * - WOFF2 decodes its whole glyf table at once through a path that breaks with variations
+   *   set, so the table is decoded first, with no processor, and drawTT applies the deltas.
+   * - WOFF reads gvar from its compressed stream, so a variable WOFF is read at its default
+   *   instance, and `wght` says so. */
+  static fromBytes(bytes: Uint8Array, wght = READ_AT): Font {
     const got = create(bytes);
     const fk = "fonts" in got ? got.fonts[0] : got;
     if (!fk) throw new Error("the file holds no font");
+    if (fk.directory.tables.fvar && fk.fvar && fk.type !== "WOFF") {
+      if (fk.type === "WOFF2") {
+        // fontkit caches the processor on first read, so it reads null under this shadow
+        Object.defineProperty(fk, "_variationProcessor", { value: null, configurable: true, writable: true });
+        fk.getGlyph(0);
+        delete (fk as { _variationProcessor?: unknown })._variationProcessor;
+      }
+      fk.variationCoords = fk.fvar.axis.map((a) =>
+        a.axisTag.trim() === "wght" ? Math.min(Math.max(wght, a.minValue), a.maxValue) : a.defaultValue,
+      );
+    }
     return new Font(fk);
   }
 
@@ -321,8 +372,9 @@ export class Font {
   /** A TrueType glyph as fontTools draws it: components through a TransformPen, the glyph
    * itself shifted by hmtx's left side bearing less its xMin at the top level. */
   private drawTT(g: TTGlyph, pen: SegmentPen, xf: Xf | null, depth: number) {
-    const d = g._decode!();
+    let d = g._decode!();
     if (!d) return;
+    if (g.type === "WOFF2" && this.fk.variationCoords) d = varied(this.fk, g.id, d);
     if (d.numberOfContours < 0) {
       for (const c of d.components ?? []) {
         // fontTools' component transform: [[xscale, scale01], [scale10, yscale]]

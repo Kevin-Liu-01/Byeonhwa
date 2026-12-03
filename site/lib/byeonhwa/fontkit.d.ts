@@ -37,6 +37,9 @@ declare module "fontkit" {
     getName(key: string, lang?: string): string | null;
     glyphForCodePoint(codePoint: number): Glyph;
     getGlyph(id: number): Glyph;
+    fvar?: { axis: { axisTag: string; minValue: number; defaultValue: number; maxValue: number }[] };
+    /** User-space axis values, in fvar's axis order; read when the variation processor is built. */
+    variationCoords?: number[] | null;
   }
 
   export interface FontCollection {
