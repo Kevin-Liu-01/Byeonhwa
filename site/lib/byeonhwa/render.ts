@@ -791,6 +791,40 @@ function snap(pts0: Pt[], closed: boolean, short: number): Pt[] {
   return pts;
 }
 
+/** Thinning rounds a written turn (女's 撇点, 辶's bend into its sweep) over several short
+ * segments, each under split's corner angle, so the turn is drawn as a curve too tight for
+ * the stroke's width: its inside folds over and its outside goes flat. Where the lines coming
+ * in and going out, each read between 0.45 and 1.1 stems from a vertex, turn 50 to 140
+ * degrees and cross within 0.6 of a stem of it, the bend between them becomes the point
+ * where they cross, as Ming turns a stroke there. */
+function sharpen(pts0: Pt[], stem: number): Pt[] {
+  let pts = pts0;
+  const r = 0.45 * stem;
+  for (let pass = 0; pass < 4; pass++) {
+    const sl = runLengths(pts), L = last(sl);
+    let best: { turn: number; i: number; X: Pt; a: number; b: number } | null = null;
+    for (let i = 1; i + 1 < pts.length; i++) {
+      if (sl[i] < 2.5 * r || L - sl[i] < 2.5 * r) continue;
+      const A0 = at(pts, sl, sl[i] - 2.5 * r), A1 = at(pts, sl, sl[i] - r);
+      const B1 = at(pts, sl, sl[i] + r), B0 = at(pts, sl, sl[i] + 2.5 * r);
+      const u = unit(sub(A1, A0)), v = unit(sub(B0, B1));
+      const t = Math.abs(turn(u, v));
+      if (t < 50 || t > 140) continue;
+      const den = u[0] * v[1] - u[1] * v[0];
+      if (Math.abs(den) < 1e-6) continue;
+      const k = ((B1[0] - A1[0]) * v[1] - (B1[1] - A1[1]) * v[0]) / den;
+      const X = add(A1, mul(u, k));
+      if (k < 0 || dist(X, pts[i]) > 0.6 * stem) continue;
+      if (!best || t > best.turn) best = { turn: t, i, X, a: sl[i] - r, b: sl[i] + r };
+    }
+    if (!best) break;
+    const b = best;
+    const before = pts.filter((_, n) => sl[n] < b.a), after = pts.filter((_, n) => sl[n] > b.b);
+    pts = [...before, at(pts, sl, b.a), b.X, at(pts, sl, b.b), ...after];
+  }
+  return pts;
+}
+
 /** Split a median at its corners. Returns segments, the turn at the end of each, and
  * whether it is a closed loop with no corner. */
 function split(pts: Pt[], closed: boolean, cornerDeg = 38.0, close = 30.0): [Pt[][], (number | null)[], boolean] {
@@ -1357,6 +1391,81 @@ function through(strokes: Stroke[]): Stroke[] {
   return [...strokes.filter((_, n) => !used.has(n)), ...merged];
 }
 
+/** A written stroke that turns back sharply (比's and 长's 竖提, 么's 撇折) comes out of
+ * thinning as two strokes whose joined ends meet near the turn, each running past the
+ * other, so the corner shows a spur and a notch. Two joined or junction ends within 0.8 of a
+ * stem, whose strokes leave the corner less than 80 degrees apart, with no third stroke
+ * there, are one stroke again, turning at the point where their lines cross, and the corner
+ * is mitred as a written turn is. 口's corners meet at 90 degrees and stay apart: Ming runs
+ * the upright past the bar there. */
+function corners(strokes: Stroke[]): Stroke[] {
+  const into = (st: Stroke, k: number): Pt => {
+    const rq = k === 1 ? reversed(st.pts) : st.pts;
+    const sl = runLengths(rq);
+    return unit(sub(rq[0], at(rq, sl, Math.min(1.5 * JOIN_REACH, last(sl)))));
+  };
+  const endAt = (st: Stroke, k: number) => (k === 0 ? st.pts[0] : last(st.pts));
+  const ends: [number, number][] = [];
+  strokes.forEach((st, i) => {
+    if (st.closed || st.pts.length < 2) return;
+    for (const k of [0, 1]) if (st.ends[k] === "joined" || st.ends[k] === "junction") ends.push([i, k]);
+  });
+  const pairs: [number, number, number, number, number][] = [];
+  for (let x = 0; x < ends.length; x++) {
+    for (let y = x + 1; y < ends.length; y++) {
+      const [i, ki] = ends[x], [j, kj] = ends[y];
+      if (i === j) continue;
+      const Pi = endAt(strokes[i], ki), Pj = endAt(strokes[j], kj);
+      if (dist(Pi, Pj) > 0.8 * SOURCE_STEM) continue;
+      const apart = degrees(Math.acos(Math.max(-1, Math.min(1, dot(into(strokes[i], ki), into(strokes[j], kj))))));
+      if (apart >= 80) continue;
+      const mid = mul(add(Pi, Pj), 0.5);
+      const crowded = strokes.some((st, n) => n !== i && n !== j && st.pts.length >= 2 && dist(mid, foot(mid, st.pts)) < 0.6 * SOURCE_STEM);
+      if (!crowded) pairs.push([apart, i, ki, j, kj]);
+    }
+  }
+  pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3] || a[4] - b[4]);
+  const used = new Set<number>(), merged: Stroke[] = [];
+  for (const [, i, ki, j, kj] of pairs) {
+    if (used.has(i) || used.has(j)) continue;
+    used.add(i);
+    used.add(j);
+    const a = strokes[i], b = strokes[j];
+    const qa = ki === 1 ? a.pts : reversed(a.pts); // runs into the corner
+    const qb = kj === 0 ? b.pts : reversed(b.pts); // runs out of it
+    // each stroke's last stretch bends toward the other's end, as thinning leaves a joint,
+    // and straighten() may have run it on along that bend. Each stroke's line is read from
+    // farther back, between 100 and 300 units from the corner (less on a short stroke), and
+    // the two lines run straight to where they cross
+    const line = (q: Pt[]): [Pt, Pt, Pt[]] | null => {
+      const sl = runLengths(q), L = last(sl);
+      const d1 = Math.min(100, 0.3 * L), d2 = Math.min(300, 0.8 * L);
+      if (d2 - d1 < 40) return null;
+      const P1 = at(q, sl, d1), P2 = at(q, sl, d2);
+      return [P1, unit(sub(P1, P2)), [P1, ...q.filter((_, n) => sl[n] > d1)]];
+    };
+    const la = line(reversed(qa)), lb = line(qb);
+    if (!la || !lb) {
+      used.delete(i);
+      used.delete(j);
+      continue;
+    }
+    const [Pa, ua, restA] = la, [Pb, ub, keepB] = lb;
+    const keepA = reversed(restA);
+    const den = ua[0] * ub[1] - ua[1] * ub[0];
+    let C: Pt = mul(add(Pa, Pb), 0.5);
+    if (Math.abs(den) > 1e-6) {
+      const t = ((Pb[0] - Pa[0]) * ub[1] - (Pb[1] - Pa[1]) * ub[0]) / den;
+      const X = add(Pa, mul(ua, t));
+      if (t > 0 && dist(X, Pa) < 2 * SOURCE_STEM && dist(X, Pb) < 2 * SOURCE_STEM) C = X;
+    }
+    const heavy = polyLength(qa) >= polyLength(qb) ? a.heavy : b.heavy;
+    merged.push(makeStroke([...keepA, C, ...keepB], false, [a.ends[1 - ki], b.ends[1 - kj]], heavy));
+  }
+  if (!merged.length) return strokes;
+  return [...strokes.filter((_, n) => !used.has(n)), ...merged];
+}
+
 export const FLATTEST = 40.0; // degrees: the least angle a cut end makes with its stroke
 export const ENTRY_SPUR = 33.0; // degrees: a stroke's start turning less is the source's slanted entry cut; more, its own curl
 export const WOBBLE = 4.5; // face units: a segment whose median strays less than this from its chord is straight
@@ -1487,11 +1596,12 @@ function cornerPieces(strokes: Stroke[], drawn: Drawn[], s: Style): Map<number, 
  * 40 degrees, as 永's 捺 leaves the vertical) and sticks out of it, and the share of its
  * width at which it must start to stay inside. A stroke that meets another across it
  * keeps its width. */
-function joins(strokes: Stroke[], drawn: Drawn[], s: Style): Map<number, Map<number, number>> {
+function joins(strokes: Stroke[], drawn: Drawn[], s: Style): [Map<number, Map<number, number>>, Map<number, Pt[][]>] {
   const bodies = drawn.map((d) => d.body);
   const face = faceOf(s);
   const medians = strokes.map((st) => st.pts.map(face));
   const out = new Map<number, Map<number, number>>();
+  const clips = new Map<number, Pt[][]>();
   strokes.forEach((st, i) => {
     if (st.closed || st.pts.length < 2) return;
     const pts = medians[i];
@@ -1500,10 +1610,16 @@ function joins(strokes: Stroke[], drawn: Drawn[], s: Style): Map<number, Map<num
       let [P, nb] = k === 0 ? [pts[0], pts[1]] : [last(pts), pts[pts.length - 2]];
       const u = unit(sub(P, nb));
       P = sub(P, mul(u, 2)); // just inside the stroke's own end
-      const hit: number[] = [];
-      bodies.forEach((b, j) => {
-        if (j !== i && b.contains(P[0], P[1])) hit.push(j);
-      });
+      let hit: number[] = [];
+      const hits = (Q: Pt) => bodies.flatMap((b, j) => (j !== i && b.contains(Q[0], Q[1]) ? [j] : []));
+      hit = hits(P);
+      // an end that runs on past a hairline (亻's upright over Playfair's 撇) stands outside
+      // the stroke it crossed: walk back along it into that stroke
+      for (let t = 2; !hit.length && t < 1.5 * s.stem; t += 2) {
+        const Q = sub(P, mul(u, t));
+        hit = hits(Q);
+        if (hit.length) P = Q;
+      }
       if (!hit.length) continue;
       const tj = nearestHeading(P, hit.map((j) => medians[j]));
       if (Math.abs(dot(u, tj)) < Math.cos(radians(40))) continue; // it meets that stroke across it
@@ -1518,13 +1634,26 @@ function joins(strokes: Stroke[], drawn: Drawn[], s: Style): Map<number, Map<num
       const inside = (x: Pt) => others.some((b) => b.contains(x[0], x[1]));
       let r = 1.0;
       for (const v of [n, neg(n)]) r = Math.min(r, (run(inside, v) + 2) / Math.max(run(own, v), 1.0));
-      if (r < 0.95) {
+      if (r < 0.95 && Math.abs(u[0]) < Math.sin(radians(25))) {
+        // an upright hanging from a 撇 (亻, 彳) keeps its full width, as Ming draws it, and
+        // stops at the 撇's centre line, cut along it: the 撇 covers everything below that
+        // line, so the upright neither pinches nor shows above the 撇, even when it is
+        // wider than a hairline 撇 (Playfair Display)
+        const near = hit.reduce((b, j) => (dist(P, foot(P, medians[j])) < dist(P, foot(P, medians[b])) ? j : b), hit[0]);
+        const far = foot(P, medians[near]);
+        const t = dot(tj, u) < 0 ? neg(tj) : tj;
+        const side: Pt = [-t[1], t[0]];
+        const away = dot(side, u) > 0 ? side : neg(side);
+        const R = 3 * s.stem;
+        if (!clips.has(i)) clips.set(i, []);
+        clips.get(i)!.push([sub(far, mul(t, R)), add(far, mul(t, R)), add(add(far, mul(t, R)), mul(away, R)), add(sub(far, mul(t, R)), mul(away, R))]);
+      } else if (r < 0.95) {
         if (!out.has(i)) out.set(i, new Map());
         out.get(i)!.set(k, Math.max(0.3, r));
       }
     }
   });
-  return out;
+  return [out, clips];
 }
 
 /** The Latin curved terminal that points the way this stroke end does. */
@@ -1686,13 +1815,40 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
         const short = Math.hypot(e[0] - p1[0], e[1] - p1[1]) < 0.6 * SOURCE_STEM;
         if (short && 30 < tt && tt < 75 && d[0] < -0.2 && d[1] < -0.2 && sp[0] < 0 && Math.abs(sp[1]) < Math.abs(d[1])) {
           pts = k === 0 ? pts.slice(1) : pts.slice(0, -1);
-        } else if (short && k === upper && 20 < tt && tt < ENTRY_SPUR) {
+          continue;
+        }
+        // the same cut's lower corner can pull the end the other way, steeper, over two or
+        // three points (亻's 撇: 40 units turning 28 degrees down): read over its last 0.6
+        // stem, a down-left stroke whose end turns 15 to 75 degrees toward plumb loses that
+        // stretch, or the point keeps a bulb. A 撇 never curls that way of its own
+        const q = k === 0 ? pts : reversed(pts);
+        const sl = runLengths(q);
+        const reach = 0.6 * SOURCE_STEM;
+        let j = 0;
+        while (j + 1 < q.length && sl[j + 1] <= reach) j++; // the last point within the reach
+        if (j > 0 && sl[j] > 0.4 * reach && j + 1 < q.length && sl[sl.length - 1] > 3 * reach) {
+          const back = at(q, sl, sl[j] + 60);
+          const dd = unit(sub(q[j], back)), spur = unit(sub(q[0], q[j]));
+          const steer = Math.abs(turn(dd, spur));
+          // a falling end, left or right, whose last stretch turns steeper (亻's 撇, 女's 撇点)
+          const steeper = Math.abs(dd[0]) > 0.2 && dd[1] < -0.2 && 15 < steer && steer < 75 && Math.abs(spur[0]) < Math.abs(dd[0]) && spur[1] < dd[1];
+          // a hanzi stroke rising to its last end (比's 竖弯钩, a 提) that curls back there:
+          // the curl is the source's cut, and kept it leaves a knob on the end
+          const rising = script === "han" && k !== upper && dd[1] > 0.3 && 20 < steer && steer < 75;
+          if (steeper || rising) {
+            const kept = q.slice(j);
+            pts = k === 0 ? kept : reversed(kept);
+            continue;
+          }
+        }
+        if (short && k === upper && 20 < tt && tt < ENTRY_SPUR) {
           const end = add(p1, mul(d, Math.max(dot(sub(e, p1), d), 0.0)));
           pts = k === 0 ? [end, ...pts.slice(1)] : [...pts.slice(0, -1), end];
         }
       }
     }
   }
+  if (!st.closed && (script === "han" || script === "hangul")) pts = sharpen(pts, s.stem);
   pts = snap(pts, st.closed, 0.75 * s.stem);
   let [segs, turns, loop] = split(pts, st.closed, 38.0, 0.45 * s.stem);
   if (st.closed && !loop && segs.length === 1) {
@@ -1820,6 +1976,38 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
         heading = k === 0 ? unit(sub(c[0], last(c))) : unit(sub(last(c), c[0]));
         kind = endKind(heading);
       }
+      if (kind === "v_top" || kind === "v_bottom") {
+        // l's serifs belong to a straight upright: the end's whole segment runs within 15
+        // degrees of plumb and hardly bends. A 撇 that starts steep (尔's ⺈) or the curl
+        // thinning leaves at a 撇's foot (亻) is classed by where its segment heads, as Ming
+        // gives a 撇 a pressed head and a point, never a serif
+        // read over the stretch next to the end, 2.5 stems long, so an upright that bends
+        // further on (匕's 竖弯钩) keeps its head
+        const fromEnd = k === 0 ? c : reversed(c);
+        const sl = runLengths(fromEnd);
+        const stretch = fromEnd.filter((_, j) => sl[j] <= 2.5 * s.stem);
+        const tail = stretch.length >= 2 ? stretch : fromEnd.slice(0, 2);
+        const chord = unit(sub(tail[0], last(tail)));
+        if (Math.abs(chord[0]) > Math.sin(radians(15)) || totalTurn(tail) > 20) {
+          heading = chord;
+          kind = endKind(heading);
+          if (kind === "v_top") kind = "diag_top";
+          else if (kind === "v_bottom") kind = chord[0] <= 0 ? "tail" : "leg";
+        }
+      }
+      if (k === 1 && curves.length > 1 && (kind === "v_bottom" || kind === "leg") && u[1] < -0.5 && u[0] <= 0.25) {
+        // a short leg turned down from a bar (尔's ⺈, 又, 了): the brush turns at the corner
+        // and lifts, so the leg ends like a 撇, never on a foot serif
+        // short against the bar it turns from, and short outright: 口's right side is a long
+        // leg of one stroke with its left side and top, and keeps its foot
+        const prev = curves[curves.length - 2];
+        const bar = unit(sub(last(prev), prev[0]));
+        const leg = polyLength(c);
+        if (leg < 0.45 * (polyLength(prev) + leg) && leg < 3.5 * s.stem && Math.abs(bar[1]) < Math.sin(radians(25))) {
+          kind = "tail";
+          heading = u;
+        }
+      }
       kinds.push([k, kind]);
       // serifs and beaks go on straight strokes only, as Latin puts them on stems and
       // arms and leaves curves to their terminals; a stroke under three stems long
@@ -1877,12 +2065,19 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
           angle = null;
           extras.push({ kind: "circle", c: P, r: w / 2 });
         } else {
-          angle = cut;
+          // the Latin's cut angle does not travel: a CJK face cuts a stroke's end square to
+          // the stroke (TPTQ Sans CJK's "cut angle follows the habits of Chinese characters"),
+          // where a's level cut would leave a 撇 standing on a foot
+          void cut;
+          angle = degrees(Math.atan2(heading[1], heading[0])) + 90;
         }
       } else if (kind === "leg") {
-        angle = 0.0;
+        // a 捺 is cut level for its foot; a leg after a turn ends square to itself
+        angle = curves.length > 1 ? degrees(Math.atan2(heading[1], heading[0])) + 90 : 0.0;
         const steep = Math.abs(degrees(Math.atan2(u[1], u[0]))) > 120 || Math.abs(u[1]) > Math.sin(radians(30));
-        if (s.foot && steep && !plain && script === "han") {
+        // a 捺 standing alone stands on a foot; the down-right half of a 撇点 (女's く) ends
+        // like the dot it is, with none
+        if (s.foot && steep && !plain && script === "han" && curves.length === 1) {
           const wl = w / Math.max(Math.abs(u[1]), 0.3);
           const foot = s.foot;
           const [rl, rr] = clearReach(clearK, (a, b) => toWorld(serif(wl, s.stem, a, b, foot.depth, foot.tip), P, [0.0, -1.0], [1.0, 0.0]),
@@ -2126,7 +2321,7 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
   const s = thinned(s0, strokes0, ch);
   const cjk = !["other", "latin"].includes(scriptOf(ch));
   let strokes = crossings(strokes0.map(despur)).map((st) => straighten(st, JOIN_REACH, cjk));
-  if (cjk) strokes = through(strokes); // letters keep the strokes thinning gives
+  if (cjk) strokes = corners(through(strokes)); // letters keep the strokes thinning gives
   if (s.foot && scriptOf(ch) === "han") strokes = roofs(strokes);
   const script = scriptOf(ch), punct = isPunct(ch);
   const drawn = strokes.map((st) => drawStroke(st, s, script, punct));
@@ -2135,10 +2330,17 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
     freeDrawn(drawn[i]);
     drawn[i] = drawStroke(st, s, script, punct);
   }
-  const tapers = joins(strokes, drawn, s);
+  const [tapers, clips] = joins(strokes, drawn, s);
   for (const [i, taper] of tapers) {
     freeDrawn(drawn[i]);
     drawn[i] = drawStroke(strokes[i], s, script, punct, taper);
+  }
+  for (const [i, polys] of clips) {
+    for (const poly of polys) {
+      const cp = polyPath(poly);
+      drawn[i] = { ...drawn[i], body: opInto(drawn[i].body, cp, CK().PathOp.Difference) };
+      cp.delete();
+    }
   }
   // a serif or a beak that runs within a fifth of a stem of another stroke (隹's bars under
   // Arvo's beak, 口's feet under its bottom bar), or reaches past the middle of the ground
@@ -2545,10 +2747,16 @@ export function drawGlyph(strokes: Stroke[], s: Style, ch = "永", advance = 100
   let out = dejog(bodies);
   bodies.delete();
   if (s.corner > 0.5) {
-    // round the bodies' corners, as Katagami Round's corner_radius does
+    // round the bodies' outer corners, as Katagami Round's corner_radius does. Rounding fills
+    // the inner corners where strokes meet as well, and no CJK face does that: Ming and Gothic
+    // keep a crisp corner under every junction. Rounding an outer corner only takes ink away
+    // and filling an inner one only adds it, so what the rounded and the plain outline share
+    // has the outer corners round and the inner ones crisp
     const rounded = cornerRound(out, s.corner);
+    const outer = op(out, rounded, CK().PathOp.Intersect);
+    rounded.delete();
     out.delete();
-    out = rounded;
+    out = outer;
   }
   const sharp = drawn.map((d) => d.sharp).filter((p) => !p.isEmpty());
   if (sharp.length) {
