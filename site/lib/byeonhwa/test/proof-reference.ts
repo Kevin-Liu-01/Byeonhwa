@@ -6,6 +6,7 @@ import { loadCK } from "./load-ck";
 import { loadDataNode } from "../data";
 import { Font } from "../font";
 import { measure } from "../measure";
+import { matchGray } from "../gray";
 import { drawGlyph, styleFrom } from "../render";
 
 const [refFile, out, chars, ...inputs] = process.argv.slice(2);
@@ -28,7 +29,7 @@ list.forEach((ch, i) => {
   rp.delete();
 });
 inputs.forEach((file, row) => {
-  const style = styleFrom(measure(Font.fromBytes(new Uint8Array(readFileSync(file)))), source.measure, source.cjk);
+  const style = (() => { const font = Font.fromBytes(new Uint8Array(readFileSync(file))); return matchGray(styleFrom(measure(font), source.measure, source.cjk), font, med); })();
   list.forEach((ch, i) => {
     const p = drawGlyph(med.get(ch)!, style, ch, med.adv(ch));
     place(p, i, row + 1);

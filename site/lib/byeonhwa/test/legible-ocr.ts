@@ -9,6 +9,7 @@ import { loadCK } from "./load-ck";
 import { loadDataNode } from "../data";
 import { Font } from "../font";
 import { measure } from "../measure";
+import { matchGray } from "../gray";
 import { drawGlyph, styleFrom } from "../render";
 
 const out = process.argv[2];
@@ -25,7 +26,7 @@ for (const file of SAMPLES) {
   const m = measure(Font.fromBytes(new Uint8Array(readFileSync(`public/samples/${file}`))));
   {
     const engine = "now";
-    const style = styleFrom(m, source.measure, source.cjk);
+    const style = matchGray(styleFrom(m, source.measure, source.cjk), Font.fromBytes(new Uint8Array(readFileSync(`public/samples/${file}`))), med);
     for (const [key, lang] of LANGS) {
       const chars = [...texts[key]].filter((c) => med.get(c)).slice(0, 24);
       const paths = chars.map((c) => drawGlyph(med.get(c)!, style, c, med.adv(c)));

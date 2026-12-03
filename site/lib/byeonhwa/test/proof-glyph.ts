@@ -6,6 +6,7 @@ import { loadCK } from "./load-ck";
 import { loadDataNode } from "../data";
 import { Font } from "../font";
 import { measure } from "../measure";
+import { matchGray } from "../gray";
 import { CENTER, drawGlyph, styleFrom } from "../render";
 
 const [out, ch, ...files] = process.argv.slice(2);
@@ -23,7 +24,7 @@ const paint = (r: number, g: number, b: number, a = 1, stroke = 0) => {
 const ink = paint(27, 31, 28, 0.88), line = paint(40, 150, 80, 1, 2);
 const endColor = { free: paint(255, 255, 255), joined: paint(240, 140, 20), junction: paint(220, 30, 30), closed: paint(90, 90, 200) };
 files.forEach((file, i) => {
-  const style = styleFrom(measure(Font.fromBytes(new Uint8Array(readFileSync(file)))), source.measure, source.cjk);
+  const style = (() => { const font = Font.fromBytes(new Uint8Array(readFileSync(file))); return matchGray(styleFrom(measure(font), source.measure, source.cjk), font, med); })();
   const p = drawGlyph(med.get(ch)!, style, ch, med.adv(ch));
   const k = (S * 0.9) / 1000, x0 = i * S + S * 0.05, y0 = S * 0.05 + 880 * k;
   c.save(); c.translate(x0, y0); c.scale(k, -k); c.drawPath(p, ink); c.restore();

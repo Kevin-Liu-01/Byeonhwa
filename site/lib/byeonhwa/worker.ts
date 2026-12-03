@@ -14,6 +14,7 @@ import { ttContours } from "./contours";
 import { writeTTF } from "./ttf";
 import { specimen } from "./probes";
 import { anatomy } from "./anatomy";
+import { matchGray } from "./gray";
 
 let ready: Promise<{ med: Medians; source: SourceData }> | null = null;
 
@@ -40,7 +41,7 @@ function hash(s: string) {
 }
 
 async function onMeasure(run: number, bytes: ArrayBuffer, fileName: string) {
-  const { source } = await boot();
+  const { source, med } = await boot();
   let font: Font;
   try {
     font = Font.fromBytes(new Uint8Array(bytes));
@@ -62,7 +63,7 @@ async function onMeasure(run: number, bytes: ArrayBuffer, fileName: string) {
     throw new Error(`${font.family} has no Latin letters to measure, so it may be a symbol font. Byeonhwa measures H, E, the letters a to z and the period.`);
   }
   const m = measure(font);
-  const style = styleFrom(m, source.measure, source.cjk);
+  const style = matchGray(styleFrom(m, source.measure, source.cjk), font, med);
   const stress = Math.round(m.stress_deg) || 0;
   const numbers = `stem ${m.stem.toFixed(0)} · contrast ${m.contrast_straight.toFixed(2)} · stress ${stress}° · corner ${m.corner_radius.toFixed(2)} stems · face ${style.sx.toFixed(2)} × ${style.sy.toFixed(2)}`;
   const tag = hash(numbers).slice(0, 6);

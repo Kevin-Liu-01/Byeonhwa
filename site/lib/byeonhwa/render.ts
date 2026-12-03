@@ -394,7 +394,12 @@ export function warpFor(n: number): number {
 
 /** m: the target Latin's measures; src: the CJK source's Latin; cjk: the source's CJK widths. */
 export function styleFrom(m: LatinMeasure, src: LatinMeasure, cjk: CJKWidths): Style {
-  const wv = (cjk.v * m.stem) / src.stem;
+  // the CJK vertical against the Latin l: Noto's sans pairing (0.86) for an even input, and
+  // toward 0.99 for a high-contrast one, as Ming's verticals run 0.95 to 1.03 of the stem
+  // beside a hairline bar (Hiragino Mincho, Songti); otherwise a serif input's CJK is 15 to
+  // 25% lighter than its Latin text
+  const contrastShare = Math.min(1, Math.max(0, (0.95 - m.contrast_straight) / 0.6));
+  const wv = m.stem * ((cjk.v / src.stem) + (0.99 - cjk.v / src.stem) * contrastShare);
   const wh = (cjk.h * m.bar) / src.bar;
   const wdl = (cjk.dl * m.diag_down_left) / src.diag_down_left;
   const wdr = (cjk.dr * m.diag_down_right) / src.diag_down_right;
@@ -404,8 +409,11 @@ export function styleFrom(m: LatinMeasure, src: LatinMeasure, cjk: CJKWidths): S
   // the face: Noto pairs its CJK with its Latin; keep that pairing through the cap height
   // and x-height, three parts caps to one part x-height so a short x-height (Garamond's)
   // does not shrink the CJK, and narrow or widen it by the Latin's side bearings (o's)
-  const sy = (CAP_WEIGHT * m.cap) / src.cap + ((1 - CAP_WEIGHT) * m.xheight) / src.xheight;
-  const sx = (sy * (1 - m.o_sidebearings)) / (1 - src.o_sidebearings);
+  // held within a few percent of Noto's face, which fills 0.87 to 0.92 of the em as every
+  // professional CJK face does: a Latin with small capitals (EB Garamond's) shrank its CJK to
+  // 0.73 of the em, where families adapt the Latin to the CJK instead
+  const sy = Math.min(1.03, Math.max(0.96, (CAP_WEIGHT * m.cap) / src.cap + ((1 - CAP_WEIGHT) * m.xheight) / src.xheight));
+  const sx = Math.min(1.05, Math.max(0.93, (sy * (1 - m.o_sidebearings)) / (1 - src.o_sidebearings)));
   const terms: Terminal[] = [];
   for (const [key, t] of Object.entries(m.terminals)) {
     const ref = src.terminals[key];
