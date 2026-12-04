@@ -49,15 +49,31 @@ p { margin: 0; max-width: 62ch; }
 button { font: inherit; color: inherit; cursor: pointer; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* the top row: the mark and two links, in the layout so it never redraws */
+/* the top row: the mark, then the way into the converter (or back to the story) and the
+   source, in the layout so it never redraws. The mark scrolls away with the page; the top
+   right stays, on a slip of paper, so either screen is one press away from anywhere in the
+   story or the sheet. */
 .top {
-  position: relative; z-index: 3; display: flex; justify-content: space-between; align-items: center;
+  position: relative; z-index: 3; display: flex; align-items: center; min-height: 76px;
   padding: 16px var(--gutter); background: var(--paper);
 }
 .top .name { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-size: var(--step-1); font-weight: 600; }
 .top .name:hover { color: inherit; }
-.top .links { display: flex; gap: 22px; }
-.top .links a { text-decoration: none; font-weight: 500; }
+.top .links {
+  position: fixed; z-index: 30; top: max(16px, env(safe-area-inset-top)); right: calc(var(--gutter) - 10px);
+  display: flex; align-items: center; gap: 2px; padding-left: 4px; background: var(--paper);
+}
+.top .go {
+  display: grid; place-items: center; height: 44px; padding: 0 10px; text-decoration: none; font-weight: 600;
+  transition: color 120ms;
+}
+.top .repo { display: grid; place-items: center; width: 44px; height: 44px; color: var(--ink-2); transition: color 120ms; }
+.top .repo:hover { color: var(--ink); }
+.top .repo svg { width: 22px; height: 22px; fill: currentColor; }
+[data-screen="port"] .to-port, :root:not([data-screen="port"]) .to-story { display: none; }
+
+/* the converter's own screen: the story and its finale step aside */
+[data-screen="port"] :is(.story, .stills, .finale) { display: none; }
 .logo { display: block; height: 1.45em; width: auto; fill: var(--ink); overflow: visible; }
 .logo-cell { fill: none; stroke: var(--green); stroke-width: 56; }
 
@@ -68,6 +84,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
   grid-template-areas: "intro big" "read big" "sheet sheet" "tester tester";
   column-gap: var(--gutter); padding: clamp(96px, 12vw, 160px) var(--gutter) 0;
 }
+[data-screen="port"] .bench { padding-top: clamp(8px, 2vw, 24px); }
+/* an address ending in #port keeps the top row in view */
+#port { scroll-margin-top: 76px; }
 .intro { grid-area: intro; padding-top: clamp(8px, 3vw, 40px); }
 
 /* each sample is its own name drawn from its own outlines; the file picker sits last */

@@ -6,10 +6,12 @@ import type { Anatomy } from "@/lib/byeonhwa/anatomy";
 import Specimen from "./Specimen";
 import BigCell from "./BigCell";
 import { Sheet } from "./field";
+import { openPort } from "@/lib/screen";
 
-// The converter as the page: pick a sample or drop a font anywhere, and watch Byeonhwa read
-// its letters, take 永 apart and fill a manuscript sheet with every glyph of the new font.
-// Everything runs on this device in Web Workers. Nothing is uploaded.
+// The converter, under the story and as its own screen at #port: pick a sample or drop a font
+// anywhere, and watch Byeonhwa read its letters, take 永 apart and fill a manuscript sheet
+// with every glyph of the new font. Everything runs on this device in Web Workers. Nothing is
+// uploaded.
 
 export type Sample = { id: string; name: string; file: string; license: string; width: number; top: number; bottom: number; box: string };
 
@@ -185,6 +187,7 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
   useEffect(() => {
     const path = new URLSearchParams(window.location.search).get("font");
     if (path && path.startsWith("/") && !path.startsWith("//")) {
+      openPort();
       fetch(path)
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${path} returned ${r.status}.`))))
         .then((b) => run(b, path.split("/").pop() || "font", path.split("/").pop() || "font", "file", true))
@@ -230,7 +233,9 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
       depth = 0;
       setDropping(false);
       const f = e.dataTransfer?.files?.[0];
-      if (f) runFile(f);
+      if (!f) return;
+      openPort();
+      runFile(f);
     };
     window.addEventListener("dragenter", enter);
     window.addEventListener("dragover", over);

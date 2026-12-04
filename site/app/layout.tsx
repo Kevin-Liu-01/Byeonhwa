@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import data from "@/data/port.json";
 import { Logo } from "@/components/Logo";
+import Screens from "@/components/Screens";
 import "./site.css";
 
 export const viewport: Viewport = {
@@ -29,9 +30,11 @@ export const metadata: Metadata = {
   applicationName: data.name,
 };
 
-// The saved theme and the story's input, set before the first paint so neither pops.
+// The saved theme, the story's input and the screen (#port is the converter's), set before
+// the first paint so none of them pops.
 const EARLY =
-  '(function(){var d=document.documentElement;try{var t=localStorage.getItem("port-theme");' +
+  '(function(){var d=document.documentElement;if(location.hash==="#port")d.dataset.screen="port";' +
+  'try{var t=localStorage.getItem("port-theme");' +
   'if(t==="light"||t==="dark")d.dataset.theme=t;var i=localStorage.getItem("port-input");' +
   `if(${JSON.stringify(data.inputs.map((i) => i.id))}.indexOf(i)>=0)d.dataset.input=i}catch(e){}})()`;
 
@@ -78,11 +81,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <a className="name" href="/" aria-label={data.name}>
             <Logo />
           </a>
-          <nav className="links">
-            <a href={data.repo} target="_blank" rel="noopener noreferrer">
-              GitHub
-            </a>
-          </nav>
+          <Screens repo={data.repo} name={data.name} />
         </header>
         {children}
         <footer className="foot">
