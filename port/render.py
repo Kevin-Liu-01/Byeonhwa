@@ -2135,7 +2135,7 @@ def _covers(out: skia.Path, part: skia.Path, k: float = 0.25) -> bool:
 
 
 KNOT_NECK = 0.62  # stems: the radius of the disks that fit a knot's taper, joined to its core (0.75)
-KNOT_FILLET = 0.5  # stems: the radius of the fillet where a knot meets its strokes, and how far from it Noto's outline holds
+KNOT_FILLET = 0.55  # stems: the radius of the fillet where a knot meets its strokes, and how far from it Noto's outline holds
 KNOT_EDGE = 3.0  # units: how far past Noto's outline at the port's weight the port may reach near a knot
 KNOT_REACH = 1.5  # fillet radii: how far from a knot its corners are filled
 KNOT_PX = 2.0  # raster pixels per unit for a knot's fillets
