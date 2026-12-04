@@ -244,6 +244,12 @@ function hold(px: Float32Array, py: Float32Array, floor: number) {
       }
     }
     if (!any) return;
+    // a side sample beside the first or last point read takes its push partly from the points
+    // past it: they get the same push, or a dip there never closes
+    for (let d = 1; d <= 2; d++) {
+      if (j0 - d >= 0) NEED[j0 - d] = NEED[j0];
+      if (j1 + d <= N - 1) NEED[j1 + d] = NEED[j1];
+    }
     for (const [i0, i1] of [[0, SIDE - 1], [SIDE + CAP, 2 * SIDE + CAP - 1]]) {
       for (let i = i0; i <= i1; i++) {
         // where on the median this sample sits (nearest point, between two of its points),
