@@ -280,8 +280,9 @@ def knot_dent(port: skia.Path, source: skia.Path, s, debug: Path | None = None) 
     finale's 1440 crop at 4x. The port's knot is its ink within KNOT_NEAR strokes of the
     source's knot (render._knot_regions). A dent is a concave turn of its outline tighter
     than DENT_TURN strokes across (a cleft, a notch, the scallop between two disks): what a
-    closing of that radius fills, as deep as it goes. A fillet as wide as that, where the
-    knot narrows into its bar, is no dent."""
+    closing of that radius fills, as deep as it goes, where the source has no such turn
+    within a stroke. Noto's knot meets its strokes in square corners (न, म), and the
+    port keeps them; a fillet as wide as DENT_TURN is no dent either."""
     knots = _knot_regions(source, SOURCE_STEM, k=0.25)
     if not knots:
         return 0.0
@@ -291,6 +292,7 @@ def knot_dent(port: skia.Path, source: skia.Path, s, debug: Path | None = None) 
     rho = DENT_TURN * wp
     worst = 0.0
     img = np.where(P, 170, 255).astype(np.uint8)[:, :, None].repeat(3, 2) if debug else None
+    S = f.draw(source)
     for region, _ in knots:
         core = f.draw(region)
         near = dist_to(core) <= KNOT_NEAR * wp
@@ -299,7 +301,11 @@ def knot_dent(port: skia.Path, source: skia.Path, s, debug: Path | None = None) 
             continue
         piece = lab == int(np.bincount(lab[core & (lab > 0)], minlength=n + 1).argmax())
         closed = dist_to(~(dist_to(piece) <= rho)) > rho
-        fill = closed & ~piece & near
+        # the source's own concave turns there, grown by a stroke (the port's heavier strokes
+        # move them): the port may keep them
+        src = S & near
+        own = (dist_to(~(dist_to(src) <= rho)) > rho) & ~src & near
+        fill = closed & ~piece & near & ~(dist_to(own) <= wp)
         if fill.any():
             worst = max(worst, float(dist_to(piece)[fill].max()) / wp)
         if img is not None:
