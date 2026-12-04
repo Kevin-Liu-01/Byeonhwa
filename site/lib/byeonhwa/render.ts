@@ -2753,12 +2753,14 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
       cp.delete();
     }
   }
-  // a butted end stops at the far edge of the stroke that ends against it: past where that
-  // stroke meets it, what lies outside that stroke goes. 糸's last 点 crossed its 提 and hung
-  // below it as a step (a free end may stop 1.5 strokes short of its source)
+  // a dot's butted end stops at the far edge of the stroke that ends against it: past where
+  // that stroke meets it, what lies outside that stroke goes. 糸's last 点 crossed its 提 and
+  // hung below it as a step (a free end may stop 1.5 strokes short of its source). An upright
+  // keeps its overrun: 日's sides run on below the bottom bar that ends against them
   {
     const faceB = faceOf(s);
     against.forEach((m, i) => {
+      if (!drawn[i].kinds.some(([, kind]) => kind === "dot")) return;
       for (const [k, [j, Q0]] of m) {
         const st = strokes[i];
         const [P0, N0] = k === 0 ? [st.pts[0], st.pts[1]] : [last(st.pts), st.pts[st.pts.length - 2]];
