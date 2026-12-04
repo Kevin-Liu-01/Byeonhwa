@@ -162,7 +162,9 @@ The set was sized by build time. Medians for the whole set take about 4 minutes 
 
 ## Site
 
-`site/` is the Next.js site at byeonhwa.kevinliu.studio, one page set on manuscript paper (원고지): green squares for Chinese, Japanese and Korean, a copybook's four ruled lines for Latin, and ink. It opens on a scroll story and ends on the converter. In the converter, pick one of eight sample fonts or drop a .ttf, .otf, .woff or .woff2 file anywhere on the page, and each step of the port shows as it happens.
+`site/` is the Next.js site at byeonhwa.kevinliu.studio, one page set on manuscript paper (원고지): green squares for Chinese, Japanese and Korean, a copybook's four ruled lines for Latin, and ink. It opens on a scroll story and ends on the converter. Convert, at the top right, opens the converter as its own screen at `/#port`, and Story or Back returns to the place in the story it was left. In the converter, pick one of eight sample fonts or drop a .ttf, .otf, .woff or .woff2 file anywhere on the page, and each step of the port shows as it happens.
+
+The page stands on one sheet of 원고지. Its squares carry the page's own Chinese, Japanese and Korean paragraphs, one character a square, in Byeonhwa's port of the chosen input and in the squares' pale green, as a copybook prints its model (`site/components/Ground.tsx`). Picking an input under the story writes the sheet again square by square, and so does a finished port, in the font the converter has just written. With reduced motion asked for, the sheet changes at once.
 
 ![Byeonhwa's home page card: Katagami Serif's letters on the copybook lines with a mark where each number was taken, 永 taken apart in a manuscript square, and a row of glyphs Byeonhwa drew from it](site/public/og.png)
 
