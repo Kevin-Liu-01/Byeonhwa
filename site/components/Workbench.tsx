@@ -10,7 +10,8 @@ import { openPort } from "@/lib/screen";
 
 // The converter, under the story and as its own screen at #port: pick a sample or drop a font
 // anywhere, and watch Byeonhwa read its letters, take 永 apart and fill a manuscript sheet
-// with every glyph of the new font. Everything runs on this device in Web Workers. Nothing is
+// with every glyph of the new font. The finished font is handed to the page's ground, which
+// writes itself again in it. Everything runs on this device in Web Workers. Nothing is
 // uploaded.
 
 export type Sample = { id: string; name: string; file: string; license: string; width: number; top: number; bottom: number; box: string };
@@ -150,6 +151,7 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
                 document.fonts.add(f);
                 setFont({ url, file: w.file, face, latin });
                 setPhase("done");
+                dispatchEvent(new CustomEvent("byeonhwa:face", { detail: face }));
               },
               () => fail("The browser refused the font Byeonhwa wrote. This is a bug in Byeonhwa, not in your font."),
             );

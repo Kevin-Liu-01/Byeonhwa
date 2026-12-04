@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import data from "@/data/port.json";
 import { Logo } from "@/components/Logo";
+import Ground from "@/components/Ground";
 import Screens from "@/components/Screens";
 import "./site.css";
 
@@ -77,6 +78,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <style dangerouslySetInnerHTML={{ __html: faces }} />
       </head>
       <body>
+        <Ground paras={[data.texts.zh, data.texts.ja, data.texts.ko]} />
         <header className="top">
           <a className="name" href="/" aria-label={data.name}>
             <Logo />

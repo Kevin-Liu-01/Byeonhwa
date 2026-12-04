@@ -1,7 +1,12 @@
-/* Byeonhwa is set on manuscript paper (원고지): warm paper, a green grid of squares for CJK,
-   the four ruled lines a copybook gives Latin, and ink. Green marks what Byeonhwa is reading
-   or drawing now. Dark is the same sheet as a blackboard. The page's type is Katagami: Sans
-   for the interface and Mono for numbers. */
+/* Byeonhwa is set on manuscript paper (원고지): warm paper with its fibre, a green grid of
+   squares for CJK, the four ruled lines a copybook gives Latin, and ink. The squares carry the
+   page's own paragraphs in Byeonhwa's port of the chosen typeface, printed in the squares'
+   own pale green as a copybook prints its model (components/Ground.tsx), so the ink written
+   over them stands apart. Green marks what Byeonhwa is reading or drawing now. Dark is the
+   same sheet as a blackboard. The page's type is Katagami: Sans for the interface and Mono
+   for numbers. */
+@property --sq { syntax: "<length>"; inherits: true; initial-value: 30px; }
+@property --band { syntax: "<length>"; inherits: true; initial-value: 8px; }
 :root {
   --paper: #f4f1e6;
   --wash: #ebe7d8;
@@ -10,6 +15,10 @@
   --rule: #a8cbb2;
   --green: #2c7549;
   --on-green: #f4f1e6;
+  --grid: #dce7da;
+  --model: #2c7549;
+  --model-alpha: 0.12;
+  --fibre: 0.07;
   --sans: "UI Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "UI Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --gutter: clamp(16px, 3vw, 48px);
@@ -22,12 +31,14 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --paper: #111814; --wash: #18211c; --ink: #e6ebe3; --ink-2: #98a399; --rule: #2d4636;
-    --green: #7fd09c; --on-green: #111814; color-scheme: dark;
+    --green: #7fd09c; --on-green: #111814; --grid: #1d2b22; --model: #7fd09c; --model-alpha: 0.075;
+    --fibre: 0.1; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --paper: #111814; --wash: #18211c; --ink: #e6ebe3; --ink-2: #98a399; --rule: #2d4636;
-  --green: #7fd09c; --on-green: #111814; color-scheme: dark;
+  --green: #7fd09c; --on-green: #111814; --grid: #1d2b22; --model: #7fd09c; --model-alpha: 0.075;
+  --fibre: 0.1; color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -49,13 +60,33 @@ p { margin: 0; max-width: 62ch; }
 button { font: inherit; color: inherit; cursor: pointer; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* the top row: the mark, then the way into the converter (or back to the story) and the
-   source, in the layout so it never redraws. The mark scrolls away with the page; the top
-   right stays, on a slip of paper, so either screen is one press away from anywhere in the
-   story or the sheet. */
+/* the sheet under everything: the squares in rows with a band between them, centred on the
+   page, printed by the CSS from the first paint; Ground's canvas writes the characters in */
+.ground {
+  --sq: round(clamp(22px, 2.1vw, 34px), 1px);
+  --band: round(calc(var(--sq) * 0.28), 1px);
+  --tile: var(--sq) calc(var(--sq) + var(--band));
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    linear-gradient(to bottom, var(--paper) var(--band), transparent 0) 50% 0 / var(--tile),
+    linear-gradient(to right, var(--grid) 1px, transparent 0) 50% 0 / var(--tile),
+    linear-gradient(to bottom, transparent var(--band), var(--grid) 0 calc(var(--band) + 1px), transparent 0 calc(100% - 1px), var(--grid) 0) 50% 0 / var(--tile);
+}
+.ground canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 600ms ease-out; }
+.ground canvas.ready { opacity: 1; }
+/* the paper's fibre over everything, ink included, drawn once by the browser */
+body::after {
+  content: ""; position: fixed; inset: 0; z-index: 40; pointer-events: none; opacity: var(--fibre);
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='260' height='260'><filter id='f'><feTurbulence type='fractalNoise' baseFrequency='.85 .3' numOctaves='3' seed='7'/><feColorMatrix values='0 0 0 0 0.1  0 0 0 0 0.1  0 0 0 0 0.08  0 0 0 -1.5 1.15'/></filter><rect width='260' height='260' filter='url(%23f)'/></svg>");
+}
+
+/* the top row, on the sheet: the mark, then the way into the converter (or back to the
+   story) and the source, in the layout so it never redraws. The mark scrolls away with the
+   page; the top right stays, on a slip of paper, so either screen is one press away from
+   anywhere in the story or the sheet. */
 .top {
   position: relative; z-index: 3; display: flex; align-items: center; min-height: 76px;
-  padding: 16px var(--gutter); background: var(--paper);
+  padding: 16px var(--gutter);
 }
 .top .name { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-size: var(--step-1); font-weight: 600; }
 .top .name:hover { color: inherit; }
@@ -190,6 +221,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 
 .foot { padding: 96px var(--gutter) 40px; color: var(--ink-2); }
+.foot p { width: fit-content; margin-left: -10px; padding: 6px 10px; background: var(--paper); }
 
 /* ---- the story above the converter ---- */
 
@@ -247,15 +279,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .input:hover { color: var(--green); }
 .input[aria-checked="true"] { background: var(--ink); color: var(--paper); }
-.rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.row { display: grid; grid-template-rows: auto auto 1fr; gap: 4px; padding: 18px 20px 12px; background: var(--wash); overflow: hidden; }
+/* each row is written straight onto the sheet: its word over its own ruling, its name and
+   note on a slip of paper as the captions are */
+.rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(24px, 3vw, 40px) var(--gutter); }
+.row { display: grid; grid-template-rows: auto auto 1fr; justify-items: start; gap: 2px; margin-left: -8px; padding-left: 8px; overflow: hidden; }
+.row-name, .row-note { background: var(--paper); padding: 2px 8px; margin-left: -8px; }
 .row-name { font-weight: 600; }
 .row-note { color: var(--ink-2); font-size: 0.875rem; }
 .row-note .stamp { color: var(--green); font-weight: 600; margin-right: 8px; }
 .keep { white-space: nowrap; }
-.row-word { display: block; width: 100%; height: clamp(72px, 12vw, 150px); overflow: visible; }
+.row-word { display: block; width: 100%; height: clamp(72px, 12vw, 150px); margin-top: 8px; overflow: visible; }
 .row-word path { fill: var(--ink); fill-rule: evenodd; }
-.row-word .band { fill: color-mix(in oklab, var(--wash), var(--ink) 7%); }
+.row-word .band { fill: var(--wash); }
 .row.source .row-word path { fill: var(--ink-2); }
 
 @media (max-width: 700px) {
