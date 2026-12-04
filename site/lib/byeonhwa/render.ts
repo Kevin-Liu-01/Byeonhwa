@@ -1278,10 +1278,13 @@ function drawDot(pts: Pt[], s: Style, punct = false): Path {
   // short one narrows to keep its length, to 0.75 of its width at most, so a heavy style's
   // dot is no ball. A full stop keeps its round
   const D = punct ? D0 : Math.min(D0, Math.max(L / DOT_SHAPE, 0.75 * D0));
-  if (L > DOT_LEN * D) {
+  // a cut Gothic dot runs about twice its width (Hiragino Sans GB's 小): drawn to a round
+  // dot's 2.4 widths, 小's dots read as strokes and Vision took 囉's 糸 for another
+  const most = (rnd || punct ? DOT_LEN : 2.0) * D;
+  if (L > most) {
     // a long 点 (永's first stroke in SC) keeps a dot's length, centred
-    const keep = c.filter((_, i) => Math.abs(sl[i] - L / 2) <= (DOT_LEN * D) / 2);
-    c = [at(c, sl, L / 2 - (DOT_LEN * D) / 2), ...keep, at(c, sl, L / 2 + (DOT_LEN * D) / 2)];
+    const keep = c.filter((_, i) => Math.abs(sl[i] - L / 2) <= most / 2);
+    c = [at(c, sl, L / 2 - most / 2), ...keep, at(c, sl, L / 2 + most / 2)];
     sl = runLengths(c);
     L = last(sl);
   }
@@ -2756,14 +2759,17 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
       cp.delete();
     }
   }
-  // a dot's butted end stops at the far edge of the stroke that ends against it: past where
+  // a round dot's butted end stops at the far edge of the stroke that ends against it: past where
   // that stroke meets it, what lies outside that stroke goes. 糸's last 点 crossed its 提 and
   // hung below it as a step (a free end may stop 1.5 strokes short of its source). An upright
   // keeps its overrun: 日's sides run on below the bottom bar that ends against them
   {
     const faceB = faceOf(s);
+    // only a dot drawn round: a Gothic dot is a cut stroke, and it crosses the stroke as the
+    // source's does (囉's 糸, which Vision read as another character once its 点 stopped short)
+    const roundDots = s.dot_round && (mingness(s) >= 0.4 || s.corner > 0.5);
     against.forEach((m, i) => {
-      if (!drawn[i].kinds.some(([, kind]) => kind === "dot")) return;
+      if (!roundDots || !drawn[i].kinds.some(([, kind]) => kind === "dot")) return;
       for (const [k, [j, Q0]] of m) {
         const st = strokes[i];
         const [P0, N0] = k === 0 ? [st.pts[0], st.pts[1]] : [last(st.pts), st.pts[st.pts.length - 2]];
