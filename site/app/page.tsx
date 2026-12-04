@@ -4,6 +4,7 @@ import data from "@/data/port.json";
 import first from "@/data/story-first.json";
 import samples from "@/data/samples.json";
 import Story, { type StoryText } from "@/components/Story";
+import type { HeroWords } from "@/components/Hero";
 import Workbench from "@/components/Workbench";
 import JsonLd, { CONVERTER, WEBSITE } from "@/components/JsonLd";
 import { pageMeta } from "@/lib/meta";
@@ -17,12 +18,24 @@ const firstPaint = first as unknown as {
   narrow: { inst: Inst[]; glyphs: Record<string, string> };
 };
 
-// the first input's captions and finale rows go into the server HTML, so a reader without
-// script, a crawler and an answer engine read what the canvas draws
-const story = JSON.parse(readFileSync(join(process.cwd(), "public/story", `${data.inputs[0].id}.json`), "utf8")) as StoryText;
+// the first input's captions and its hello in every script go into the server HTML, so the
+// first screen is whole before any script runs, and a reader without script, a crawler and an
+// answer engine read what the canvas draws. The poster's outlines are kept to whole units,
+// a fifth of a pixel at its largest.
+const story = JSON.parse(readFileSync(join(process.cwd(), "public/story", `${data.inputs[0].id}.json`), "utf8")) as {
+  captions: string[];
+  finale: HeroWords["rows"];
+  glyphs: Record<string, { d: string; a: number }>;
+};
+const used = new Set(story.finale.flatMap((r) => r.inst.map(([gid]) => gid)));
 const text: StoryText = {
   captions: story.captions,
-  finale: story.finale.map(({ name, note, status }) => ({ name, note, status })),
+  hero: {
+    rows: story.finale,
+    glyphs: Object.fromEntries(
+      [...used].map((gid) => [gid, { d: story.glyphs[gid].d.replace(/-?\d+\.\d+/g, (v) => String(Math.round(+v))), a: story.glyphs[gid].a }]),
+    ),
+  },
 };
 
 // The glyphs the converter draws, as two strings, and the ones a preview draws: 永 and a

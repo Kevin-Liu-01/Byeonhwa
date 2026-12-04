@@ -103,8 +103,8 @@ body::after {
 .top .repo svg { width: 22px; height: 22px; fill: currentColor; }
 [data-screen="port"] .to-port, :root:not([data-screen="port"]) .to-story { display: none; }
 
-/* the converter's own screen: the story and its finale step aside */
-[data-screen="port"] :is(.story, .stills, .finale) { display: none; }
+/* the converter's own screen: the poster and the story step aside */
+[data-screen="port"] :is(.hero, .story, .stills) { display: none; }
 .logo { display: block; height: 1.45em; width: auto; fill: var(--ink); overflow: visible; }
 .logo-cell { fill: none; stroke: var(--green); stroke-width: 56; }
 
@@ -266,12 +266,49 @@ body::after {
   .story { display: none; }
 }
 
-/* the finale: hello in every script, each row marked ported or source */
-.finale { padding: 120px var(--gutter) 0; display: grid; gap: 28px; }
-@media (prefers-reduced-motion: no-preference) {
-  .story + .finale { position: relative; margin-top: calc(var(--fade) * -100svh); }
+/* the first screen: hello in every script in one Latin font, as large as the screen allows,
+   its lines justified edge to edge. Each glyph the font lacks starts as tofu, the box a font
+   shows for a character it does not have, and is written in green, settling to ink, the box
+   left as the square it was written in (components/Hero.tsx). */
+.hero {
+  /* the poster's width, and the height left for its words: the screen less the top row, the
+     fonts under the poster, the gaps, and a name under each line of words */
+  --W: (100vw - 2 * var(--gutter));
+  --Hw: (100svh - 76px - 96px - var(--lw) * 16px);
+  --Hn: (100svh - 76px - 112px - var(--ln) * 16px);
+  display: flex; flex-direction: column; justify-content: space-between; gap: 16px;
+  min-height: calc(100svh - 76px); padding: 0 var(--gutter) 24px;
 }
-.finale h2 { font-size: var(--step-3); }
+.say { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; }
+.say-word { font-size: var(--fw); line-height: 1; }
+.say-word svg { display: block; height: 1.15em; overflow: visible; }
+.say-break { flex-basis: 100%; height: 0; }
+.say-break.n { display: none; }
+@media (max-aspect-ratio: 1/1) {
+  .say-word { font-size: var(--fn); }
+  .say-break.w { display: none; }
+  .say-break.n { display: block; }
+}
+.say-name { display: block; font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.say-word.ported .say-name { color: var(--green); }
+.say-glyph { fill: var(--ink); fill-rule: evenodd; stroke: none; }
+.say .tofu { fill: none; stroke: var(--rule); stroke-width: 10; stroke-opacity: 0; }
+.say .tofu.square { stroke-opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .say .tofu { animation: tofu 600ms ease-out both; animation-delay: calc(700ms + var(--n) * var(--step)); }
+  .say-word.ported .say-glyph {
+    stroke-width: 2px; vector-effect: non-scaling-stroke; stroke-dasharray: 1 1; stroke-linejoin: round;
+    animation: write 1100ms ease-in-out both; animation-delay: calc(700ms + var(--n) * var(--step));
+  }
+}
+@keyframes tofu { from { stroke: var(--ink-2); stroke-width: 40; stroke-opacity: 1; } }
+/* the pen traces the outline in green, the ink fills it green, then it settles to ink */
+@keyframes write {
+  0% { stroke: var(--green); stroke-dashoffset: 1; fill-opacity: 0; fill: var(--green); }
+  55% { stroke: var(--green); stroke-dashoffset: 0; fill-opacity: 0; }
+  72% { stroke: var(--green); fill-opacity: 1; fill: var(--green); }
+  100% { stroke: transparent; stroke-dashoffset: 0; fill-opacity: 1; fill: var(--ink); }
+}
 .inputs { display: flex; flex-wrap: wrap; gap: 6px; }
 .input {
   border: 0; background: var(--wash); padding: 10px 16px; font-size: var(--step-1); line-height: 1.2;
@@ -279,24 +316,11 @@ body::after {
 }
 .input:hover { color: var(--green); }
 .input[aria-checked="true"] { background: var(--ink); color: var(--paper); }
-/* each row is written straight onto the sheet: its word over its own ruling, its name and
-   note on a slip of paper as the captions are */
-.rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(24px, 3vw, 40px) var(--gutter); }
-.row { display: grid; grid-template-rows: auto auto 1fr; justify-items: start; gap: 2px; margin-left: -8px; padding-left: 8px; overflow: hidden; }
-.row-name, .row-note { background: var(--paper); padding: 2px 8px; margin-left: -8px; }
-.row-name { font-weight: 600; }
-.row-note { color: var(--ink-2); font-size: 0.875rem; }
-.row-note .stamp { color: var(--green); font-weight: 600; margin-right: 8px; }
-.keep { white-space: nowrap; }
-.row-word { display: block; width: 100%; height: clamp(72px, 12vw, 150px); margin-top: 8px; overflow: visible; }
-.row-word path { fill: var(--ink); fill-rule: evenodd; }
-.row-word .band { fill: var(--wash); }
-.row.source .row-word path { fill: var(--ink-2); }
-
-@media (max-width: 700px) {
-  .rows { grid-template-columns: minmax(0, 1fr); }
-  .finale { padding-top: 88px; }
+/* the converter rises over the cloud as it dissolves, on the story's screen */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-screen="port"]) .story + .bench { position: relative; margin-top: calc(var(--fade) * -100svh); }
 }
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }

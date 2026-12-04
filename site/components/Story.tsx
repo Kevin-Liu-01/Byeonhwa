@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BOX, BUCKETS, buildAtlas, countAt, layout, placeAt, redAt, SEED, zoomAt, type Atlas, type CloudData, type Layout } from "./cloud";
 import { ease, K, move, Places, rest, warm, type Emit, type Lit, type MoveStage, type Placed, type Rec } from "./morph";
+import Hero, { type HeroWords } from "./Hero";
 
 // The scroll story. A Latin line comes apart into its strokes and they become 永; then 永
 // multiplies into a cloud of Byeonhwa's own glyphs, wave by wave of scripts, that grows
@@ -38,15 +39,16 @@ type Data = {
 // the Latin's own guide lines in its em, y up: ascender, x-height and descender
 type Guides = { asc: number; x: number; desc: number };
 type Input = { id: string; name: string; numbers: string };
-// the first input's captions and finale rows, set in the server HTML before the strokes load
-export type StoryText = { captions: string[]; finale: Pick<Row, "name" | "note" | "status">[] };
+// the first input's captions, and its hello in every script with the glyphs that draw it, set
+// in the server HTML before the strokes load
+export type StoryText = { captions: string[]; hero: HeroWords };
 
 const FIRST_HOLD = 0.3; // screens of scroll
 const HOLD = 0.55;
 const MOVE = 1.15;
 const SEED_HOLD = 0.45; // 永 alone, before it multiplies
 const CLOUD = 5.2; // the cloud grows
-export const FADE = 1.3; // the cloud dissolves while the finale rises over it
+export const FADE = 1.3; // the cloud dissolves while the converter rises over it
 
 function stagesEnd(n: number) {
   return FIRST_HOLD + (n - 1) * MOVE + (n - 2) * HOLD + SEED_HOLD;
@@ -69,8 +71,8 @@ function locate(u: number, n: number) {
 }
 
 /** The cloud's scroll (0 to 1) and its dissolve (0 to 1) at story scroll u, in screens.
- * The dissolve starts as the last glyphs bud and is three quarters done when the finale's
- * heading reaches the middle of the screen, so the heading rises over a thinning cloud. */
+ * The dissolve starts as the last glyphs bud and is three quarters done when the converter's
+ * top reaches the middle of the screen, so the converter rises over a thinning cloud. */
 function cloudAt(u: number, n: number) {
   const c = u - stagesEnd(n);
   return { v: clamp(c / CLOUD), f: clamp((c - CLOUD + 0.55) / 1.15), on: c >= 0 };
@@ -513,8 +515,13 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
   const caps = data?.captions ?? text.captions;
   const marks = (i: number) => data?.cloud.waves[i - data.stages.wide.length]?.mark;
   const stageKey = (i: number) => (data ? data.stages.wide[i]?.key : STAGE_KEYS[i]);
+  // the poster is in the first input from the server HTML, and in another once its data is here
+  const first0 = inputs[0].id;
+  const hero: { id: string; words: HeroWords } =
+    input === first0 || !data ? { id: first0, words: text.hero } : { id: data.input, words: { rows: data.finale, glyphs: data.glyphs } };
   return (
     <>
+      <Hero words={hero.words} shown={hero.id} inputs={inputs} input={input} pick={pick} />
       <section className="story" style={{ ["--screens" as string]: storyScreens(first.n) + 1 }}>
         <div className="stage" ref={stage}>
           <FirstPaint first={first} lay="wide" />
@@ -530,7 +537,6 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
         </div>
       </section>
       {reduced && data ? <Stills data={data} /> : null}
-      <Finale data={data} text={text} inputs={inputs} input={input} pick={pick} />
     </>
   );
 }
@@ -654,73 +660,5 @@ function Stills({ data }: { data: Data }) {
         </p>
       </li>
     </ol>
-  );
-}
-
-// ---- the finale: hello in every script ------------------------------------------------------
-
-const CJK = /^P:[^:]+:(sc|tc|jp):/;
-const LATIN = /^(L:|P:[^:]+:ns:)/; // the Latin's own letters, and Greek or Cyrillic drawn in its measures
-
-/** A finale row's ruling: a square for each Chinese, Japanese or Korean glyph, in quarters,
- * as manuscript paper has; for a row in the Latin's own letters its x-height band, edge to
- * edge. Other scripts keep their own lines and get none. */
-function Ruling({ inst, glyphs, guides }: { inst: Inst[]; glyphs: Record<string, Glyph>; guides: Guides }) {
-  if (inst.every(([gid]) => CJK.test(gid))) {
-    return (
-      <>
-        {inst.map(([gid, X, Y, Kk], i) => {
-          const a = glyphs[gid].a * Kk, side = Math.min(a, 1000 * Kk) - 60, cx = X + a / 2, cy = Y - 380 * Kk;
-          return <QuarterRects key={i} box={[cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2]} gap={40} className="band" />;
-        })}
-      </>
-    );
-  }
-  if (!inst.every(([gid]) => LATIN.test(gid))) return null;
-  const Y = inst[0][2];
-  return <rect className="band" x={-50000} y={Y - guides.x} width={100000} height={guides.x} />;
-}
-
-function Finale({ data, text, inputs, input, pick }: { data: Data | null; text: StoryText; inputs: Input[]; input: string; pick: (id: string) => void }) {
-  const rows: (Pick<Row, "name" | "note" | "status"> & Partial<Row>)[] = data?.finale ?? text.finale;
-  return (
-    <section className="finale" aria-label="Hello in every script" style={{ ["--fade" as string]: FADE }}>
-      <h2>Hello in every script</h2>
-      <div className="inputs" role="radiogroup" aria-label="Latin input">
-        {inputs.map((i) => (
-          <button
-            key={i.id}
-            type="button"
-            role="radio"
-            aria-checked={i.id === input}
-            className="input"
-            style={{ fontFamily: `"Latin ${i.id}", var(--sans)` }}
-            onClick={() => pick(i.id)}
-          >
-            {i.name}
-          </button>
-        ))}
-      </div>
-      <ul className="rows">
-        {rows.map((r, i) => (
-          <li key={i} className={`row ${r.status}`}>
-            <span className="row-name">{r.name}</span>
-            <span className="row-note">
-                            {r.note}
-            </span>
-            {data && r.inst?.length && r.width ? (
-              <svg viewBox={`${-r.width / 2 - 20} -950 ${r.width + 40} 1300`} className="row-word" role="img" aria-label={r.name}>
-                <Ruling inst={r.inst} glyphs={data.glyphs} guides={data.guides} />
-                {r.inst.map(([gid, X, Y, K], j) => (
-                  <path key={j} d={data.glyphs[gid].d} transform={`translate(${X} ${Y}) scale(${K})`} />
-                ))}
-              </svg>
-            ) : (
-              <span className="row-word" />
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }

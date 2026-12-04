@@ -7,6 +7,7 @@ import Specimen from "./Specimen";
 import BigCell from "./BigCell";
 import { Sheet } from "./field";
 import { openPort } from "@/lib/screen";
+import { FADE } from "./Story";
 
 // The converter, under the story and as its own screen at #port: pick a sample or drop a font
 // anywhere, and watch Byeonhwa read its letters, take 永 apart and fill a manuscript sheet
@@ -273,7 +274,7 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
   const busy = phase === "measuring" || phase === "drawing" || phase === "writing";
 
   return (
-    <div ref={root} id="port" className={dropping ? "bench dropping" : "bench"}>
+    <div ref={root} id="port" className={dropping ? "bench dropping" : "bench"} style={{ ["--fade" as string]: FADE }}>
       <section className="intro" aria-label="Port a font">
         <div className="fonts" role="group" aria-label="Fonts to port">
           {samples.map((s) => (
