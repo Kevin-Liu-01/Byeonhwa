@@ -2328,12 +2328,15 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
           sf = toWorld(serif(w, s.stem, rl, rr, spec.depth, spec.tip, sl0), P, uu, acrossW);
         }
       } else if (pressed.has(k) && kind === "h_right") {
-        // a kana bar's pressed end is round: a disc of lines about the end, since the corner
-        // rounding misreads the conics a circle's union leaves and drops the stroke (Garamond's
-        // 글). A whole disc: a half disc's flat side left a sliver against the bar's slanted
-        // end, and corners reaching back stood out of the bar where its press is still narrow
-        angle = 90.0;
-        extras.push({ kind: "poly", pts: linspace(0, 2 * Math.PI, 25).slice(0, -1).map((t): Pt => [P[0] + (Math.cos(t) * w) / 2, P[1] + (Math.sin(t) * w) / 2]) });
+        // a kana or Hangul bar's pressed end is round: the bar is cut square to its last
+        // stretch and a half disc of lines stands on that cut, facing the way the bar runs.
+        // Lines, since the corner rounding misreads the conics a circle's union leaves and
+        // drops the stroke (Garamond's 글); a cut level across a bar that rises into its end
+        // left a sliver beside a half disc (안), and a whole disc hung below it (녕)
+        angle = degrees(Math.atan2(u[1], u[0])) + 90;
+        const n_: Pt = [-u[1], u[0]], back = sub(P, u); // a unit inside the cut, so no hairline opens
+        const arc = linspace(-Math.PI / 2, Math.PI / 2, 13).map((t): Pt => add(P, add(mul(u, (Math.cos(t) * w) / 2), mul(n_, (Math.sin(t) * w) / 2))));
+        extras.push({ kind: "poly", pts: [sub(back, mul(n_, w / 2)), ...arc, add(back, mul(n_, w / 2))] });
       } else if (k === flatNa && kind === "h_right") {
         // a flat 捺's foot is cut on a slant, its top edge running out farthest
         angle = 60.0;
