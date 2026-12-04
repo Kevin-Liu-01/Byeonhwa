@@ -261,11 +261,11 @@ Few-shot ML generators (FontDiffuser and the cross-lingual font papers) were che
 - **Japanese forms** cover the 422 characters of the set whose Japanese form differs. Kanji outside the 1,000 hanzi are not in the fonts.
 - **Garamond's Devanagari knots** keep small horns where a fillet meets its stroke. EB Garamond's measured corner radius (17 units) rounds them into curves longer than a jog, which the closing leaves as they are.
 - **Vision's read of a dense glyph is fickle.** Vision reads Noto's 囉 as 囉 at every size, but a port of it as 囉, 囃, 囖 or 𡃈 by turns as its size moves a few pixels. The gate reads each word at five sizes around the phone's, and the most common read stands. Katagami Sans's 哈囉 reads as 哈𡃈 at three of them, so its traditional Chinese finale row shows Noto's.
-- **Eight cloud glyphs fail the gate and are left out.**
+- **Seven cloud glyphs fail the gate and are left out.**
   - 月 in Katagami Sans, for a jog of 1.8 units where its strokes meet.
   - 说 and 學 in Katagami Serif. 说 leaves three strokes of its median undrawn, and 學 has a jog of 18 units.
   - Ω and ф in Arvo, which are drawn from Noto Sans's strokes. Noto Sans's skeleton leaves Ω's feet apart from its bowl, and it runs ф's median through the counters instead of round the ring. The port leaves source strokes undrawn, and ф's ring fills into a ball.
-  - す, 繁 and 語 in EB Garamond. す and 繁 have jogs where their strokes meet, and 語 closes a gap the source keeps.
+  - す and 語 in EB Garamond. す has jogs where its strokes meet, and 語 closes a gap the source keeps.
 - **Seams the joins miss.** Two contours are joined only when their ends meet end to end. A stroke the source splits at a T stays split.
 
 ## License
