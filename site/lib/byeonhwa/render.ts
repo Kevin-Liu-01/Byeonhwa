@@ -846,13 +846,19 @@ function snap(pts0: Pt[], closed: boolean, short: number): Pt[] {
  * the stroke's width: its inside folds over and its outside goes flat. Where the lines coming
  * in and going out, each read between 0.45 and 1.1 stems from a vertex, turn 50 to 140
  * degrees and cross within 0.6 of a stem of it, the bend between them becomes the point
- * where they cross, as Ming turns a stroke there. */
+ * where they cross, as Ming turns a stroke there. A turn of 90 degrees or more on a radius
+ * of ROUND_BEND source stems or more is one the source draws round (乙's foot, 戈's hook),
+ * and no reading inside it is sharpened: thinning turns a sharp corner's median within 0.3
+ * stems, and a miter on a round turn would reach out past the source's curve. */
+export const ROUND_BEND = 0.4; // source stems: a median turning 90 degrees or more on this radius is the source's curve
+
 function sharpen(pts0: Pt[], stem: number): Pt[] {
   let pts = pts0;
   const r = 0.45 * stem;
   for (let pass = 0; pass < 4; pass++) {
     const sl = runLengths(pts), L = last(sl);
-    let best: { turn: number; i: number; X: Pt; a: number; b: number } | null = null;
+    const found: { turn: number; i: number; X: Pt; a: number; b: number }[] = [];
+    const round: [number, number][] = []; // the stretches of the source's round turns
     for (let i = 1; i + 1 < pts.length; i++) {
       if (sl[i] < 2.5 * r || L - sl[i] < 2.5 * r) continue;
       const A0 = at(pts, sl, sl[i] - 2.5 * r), A1 = at(pts, sl, sl[i] - r);
@@ -865,7 +871,18 @@ function sharpen(pts0: Pt[], stem: number): Pt[] {
       const k = ((B1[0] - A1[0]) * v[1] - (B1[1] - A1[1]) * v[0]) / den;
       const X = add(A1, mul(u, k));
       if (k < 0 || dist(X, pts[i]) > 0.6 * stem) continue;
-      if (!best || t > best.turn) best = { turn: t, i, X, a: sl[i] - r, b: sl[i] + r };
+      // the radius the median turns on, from how far outside it its lines cross: a sharp
+      // corner's lines cross on the median itself
+      if (t >= 90 && dist(X, foot(X, pts)) / (1 / Math.cos((t * Math.PI) / 360) - 1) >= ROUND_BEND * SOURCE_STEM) {
+        round.push([sl[i] - 2.5 * r, sl[i] + 2.5 * r]);
+        continue;
+      }
+      found.push({ turn: t, i, X, a: sl[i] - r, b: sl[i] + r });
+    }
+    let best: (typeof found)[number] | null = null;
+    for (const f of found) {
+      if (round.some(([lo, hi]) => lo <= sl[f.i] && sl[f.i] <= hi)) continue; // read inside a round turn
+      if (!best || f.turn > best.turn) best = f;
     }
     if (!best) break;
     const b = best;
@@ -1163,6 +1180,8 @@ export const RISING = ["斜钩", "卧钩", "竖弯钩"];
 export const HOOK_THROAT = 0.5; // how far a hook's throat bows toward the stem's inner corner, from the chord
 export const HOOK_ROOT = 0.9; // strokes: the highest a hook's throat leaves the stem, above its corner
 export const HOOK_CORNER = 0.5; // source strokes: the farthest a hook's corner sits from the median
+export const END_GAP = 0.3; // source stems: the least gap a free end keeps from a stroke the source stops it short of
+export const END_APART = 0.5; // source stems: a free end this far from another stroke's median stops short of it in the source
 
 /** A hook as a wedge: from the stem's outer corner, rounded about C, its underside runs
  * to the tip; its top leaves the stem's inner edge up to HOOK_ROOT strokes above C and bows
@@ -1497,7 +1516,8 @@ function through(strokes: Stroke[]): Stroke[] {
  * other, so the corner shows a spur and a notch. Two joined ends within 0.8 of a stem, whose strokes leave the corner less than 80 degrees apart, with no third stroke
  * there, are one stroke again, turning at the point where their lines cross, and the corner
  * is mitred as a written turn is. 口's corners meet at 90 degrees and stay apart: Ming runs
- * the upright past the bar there. */
+ * the upright past the bar there. Two strokes that both run up into the joint start there
+ * (ㅅ's legs, which leave one upright head) and stay apart, so the head keeps its height. */
 function corners(strokes: Stroke[]): Stroke[] {
   const into = (st: Stroke, k: number): Pt => {
     const rq = k === 1 ? reversed(st.pts) : st.pts;
@@ -1513,15 +1533,35 @@ function corners(strokes: Stroke[]): Stroke[] {
     // stroke across the box
     for (const k of [0, 1]) if (st.ends[k] === "joined") ends.push([i, k]);
   });
+  // two legs that both run up into their joint and keep within a third of a stem of each
+  // other below it share an upright head (ㅅ's): the leg that reaches farther left (the 撇,
+  // written first) keeps it, and the other starts where it leaves the first, x along it
+  const headOf = (i: number, ki: number, j: number, kj: number) => {
+    const farX = (n: number, k: number) => (k === 0 ? last(strokes[n].pts) : strokes[n].pts[0])[0];
+    const [a, ka, b, kb] = farX(i, ki) <= farX(j, kj) ? [i, ki, j, kj] : [j, kj, i, ki];
+    const qb = kb === 0 ? strokes[b].pts : reversed(strokes[b].pts); // from the head down its leg
+    const sl = runLengths(qb);
+    const off = (x: number) => dist(at(qb, sl, x), foot(at(qb, sl, x), strokes[a].pts));
+    let x = 0;
+    while (x < last(sl) / 2 && off(x) < SOURCE_STEM / 3) x += 4;
+    return x > 0 && x < last(sl) / 2 ? { a, ka, b, kb, qb, sl, x } : null;
+  };
   const pairs: [number, number, number, number, number][] = [];
+  const heads: NonNullable<ReturnType<typeof headOf>>[] = [];
   for (let x = 0; x < ends.length; x++) {
     for (let y = x + 1; y < ends.length; y++) {
       const [i, ki] = ends[x], [j, kj] = ends[y];
       if (i === j) continue;
       const Pi = endAt(strokes[i], ki), Pj = endAt(strokes[j], kj);
       if (dist(Pi, Pj) > 0.8 * SOURCE_STEM) continue;
-      const apart = degrees(Math.acos(Math.max(-1, Math.min(1, dot(into(strokes[i], ki), into(strokes[j], kj))))));
+      const ui = into(strokes[i], ki), uj = into(strokes[j], kj);
+      const apart = degrees(Math.acos(Math.max(-1, Math.min(1, dot(ui, uj)))));
       if (apart >= 80) continue;
+      const head = ui[1] > 0.3 && uj[1] > 0.3 ? headOf(i, ki, j, kj) : null;
+      if (head) {
+        heads.push(head);
+        continue;
+      }
       const mid = mul(add(Pi, Pj), 0.5);
       const crowded = strokes.some((st, n) => n !== i && n !== j && st.pts.length >= 2 && dist(mid, foot(mid, st.pts)) < 0.6 * SOURCE_STEM);
       if (!crowded) pairs.push([apart, i, ki, j, kj]);
@@ -1529,8 +1569,10 @@ function corners(strokes: Stroke[]): Stroke[] {
   }
   pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3] || a[4] - b[4]);
   const used = new Set<number>(), merged: Stroke[] = [];
+  // a leg that starts at a head turns no corner elsewhere (ㅆ's inner legs, which meet below)
+  const legs = new Set(heads.flatMap((h) => [h.a, h.b]));
   for (const [, i, ki, j, kj] of pairs) {
-    if (used.has(i) || used.has(j)) continue;
+    if (used.has(i) || used.has(j) || legs.has(i) || legs.has(j)) continue;
     used.add(i);
     used.add(j);
     const a = strokes[i], b = strokes[j];
@@ -1565,8 +1607,24 @@ function corners(strokes: Stroke[]): Stroke[] {
     const heavy = polyLength(qa) >= polyLength(qb) ? a.heavy : b.heavy;
     merged.push(makeStroke([...keepA, C, ...keepB], false, [a.ends[1 - ki], b.ends[1 - kj]], heavy));
   }
-  if (!merged.length) return strokes;
-  return [...strokes.filter((_, n) => !used.has(n)), ...merged];
+  // the head is drawn once, by the leg that keeps it, whose top is then a free end; the other
+  // leg starts on its side, joined to it, as Noto's right leg leaves the 撇
+  const out = strokes.slice();
+  const headed = new Set<number>();
+  for (const { a, ka, b, kb, qb, sl, x } of heads) {
+    if ([a, b].some((n) => used.has(n) || headed.has(n))) continue;
+    const kept = [at(qb, sl, x), ...qb.filter((_, n) => sl[n] > x)];
+    const ends = strokes[b].ends.slice();
+    ends[kb] = "joined";
+    out[b] = { ...strokes[b], pts: kb === 0 ? kept : reversed(kept), ends };
+    const endsA = strokes[a].ends.slice();
+    endsA[ka] = "free"; // the head's top is where the brush lands, with no stroke beyond it
+    out[a] = { ...strokes[a], ends: endsA };
+    headed.add(a);
+    headed.add(b);
+  }
+  if (!merged.length && !headed.size) return strokes;
+  return [...out.filter((_, n) => !used.has(n)), ...merged];
 }
 
 export const FLATTEST = 40.0; // degrees: the least angle a cut end makes with its stroke
@@ -2843,6 +2901,91 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
     piece.delete();
     drawn[i] = { ...drawn[i], body };
   }
+  // a free end the source stops short of a stroke (内's 捺 inside 冂, 夕's 点 under its 撇)
+  // stops short of it in the port: drawn heavier, its corners ran into that stroke and shut
+  // the source's opening. Such an end (or a roof's hook tip, 带's 冖 over 巾) heads for the
+  // other stroke and is where its stroke comes nearest it within two stems, END_APART source
+  // stems or more from that stroke's median. Within 1.5 stems of the end, its ink nearer that
+  // stroke than END_GAP goes, so the end is cut along that stroke's edge
+  {
+    const faceE = faceOf(s);
+    // the farthest the port's ink reaches from two medians toward each other: an end's
+    // corner (three quarters of a stem) with its serif, and the other stroke's half width
+    // with its own; ends farther apart than that and the gap cannot close it
+    const wide_ = Math.max(...s.widths.map(([, w]) => w), s.curve[0], s.curve[1], s.dot_width);
+    const reach = 0.75 * wide_ + 0.5 * wide_ + 2 * serifReach(s) * s.stem + END_GAP * SOURCE_STEM;
+    // the stroke's median within two source stems of its end k, every 8 units
+    const near = (q: Pt[], k: number): Pt[] => {
+      const r = k === 0 ? q : reversed(q);
+      const sl = runLengths(r);
+      return arange(0, Math.min(last(sl), 2 * SOURCE_STEM), 8).map((x) => at(r, sl, x));
+    };
+    strokes.forEach((st, i) => {
+      if (st.closed || st.pts.length < 2) return;
+      for (const k of [0, 1]) {
+        if (st.ends[k] !== "free" || butted[i].has(k)) continue;
+        const tip = k === 1 && st.kind === "roof" && st.hook ? st.hook : null;
+        const P = tip ?? (k === 0 ? st.pts[0] : last(st.pts));
+        const mine = [...near(st.pts, k), ...(tip ? [tip] : [])];
+        const back = mine.length > 4 ? mine[4] : last(mine); // 32 units in from the end
+        const u = tip ? unit(sub(tip, last(st.pts))) : unit(sub(P, back)); // out of the end
+        const heads: number[] = [];
+        strokes.forEach((o, j) => {
+          if (j === i || o.pts.length < 2) return;
+          const q = o.closed ? [...o.pts, o.pts[0]] : o.pts;
+          const dEnd = along(P, q)[0];
+          if (dEnd < END_APART * SOURCE_STEM || dEnd > Math.min(2 * SOURCE_STEM, reach)) return;
+          // the end heads for that stroke, within 75 degrees: a stroke beside it is not one it stops short of
+          if (dot(u, unit(sub(foot(P, q), P))) < 0.26) return;
+          if (mine.every((x) => along(x, q)[0] >= dEnd - 1)) heads.push(j);
+        });
+        if (!heads.length) continue;
+        const F = faceE(P), g = END_GAP * SOURCE_STEM;
+        const circle = (r: number) => polyPath(linspace(0, 2 * Math.PI, 25).slice(0, -1).map((t): Pt => [F[0] + r * Math.cos(t), F[1] + r * Math.sin(t)]));
+        const disk = circle(1.5 * s.stem), wide = circle(1.5 * s.stem + 2 * g);
+        let cut = new ck.Path();
+        for (const j of heads) {
+          // only the other stroke's ink near the end is grown
+          let other = op(drawn[j].body, wide, ck.PathOp.Intersect);
+          if (!drawn[j].sharp.isEmpty()) {
+            const sharp = op(drawn[j].sharp, wide, ck.PathOp.Intersect);
+            other = opInto(other, sharp, ck.PathOp.Union);
+            sharp.delete();
+          }
+          if (other.isEmpty()) {
+            other.delete();
+            continue;
+          }
+          const band = other.copy();
+          band.stroke({ width: 2 * g });
+          const grown = op(other, band, ck.PathOp.Union);
+          other.delete();
+          band.delete();
+          const piece = op(grown, disk, ck.PathOp.Intersect);
+          grown.delete();
+          cut = opInto(cut, piece, ck.PathOp.Union);
+          piece.delete();
+        }
+        disk.delete();
+        wide.delete();
+        const d = drawn[i];
+        const hit = op(d.body, cut, ck.PathOp.Intersect);
+        const touches = !hit.isEmpty() || !d.sharp.isEmpty();
+        hit.delete();
+        if (cut.isEmpty() || !touches) {
+          cut.delete();
+          continue;
+        }
+        drawn[i] = {
+          ...d,
+          body: opInto(d.body, cut, ck.PathOp.Difference),
+          sharp: opInto(d.sharp, cut, ck.PathOp.Difference),
+          serifs: opInto(d.serifs, cut, ck.PathOp.Difference),
+        };
+        cut.delete();
+      }
+    });
+  }
   return strokes.map((st, i) => [st, drawn[i]]);
 }
 
@@ -3194,6 +3337,30 @@ function dejogOnce(path: Path, keep: Path | null): [Path, number] {
 
 /** The ported glyph, placed in faceAdvance(advance, s); `advance` is the source's. The
  * caller deletes the path. */
+/** Whether a union of `base` and `pieces` fills background that neither covers (a counter,
+ * open or shut): read at a 16 by 16 grid of points over base's bounds, which costs point
+ * tests where a full check costs boolean operations. */
+function counterFilled(all: Path, base: Path, pieces: Path[]): boolean {
+  const [x0, y0, x1, y1] = base.computeTightBounds();
+  for (let a = 1; a <= 16; a++) {
+    for (let b = 1; b <= 16; b++) {
+      const x = x0 + ((x1 - x0) * a) / 17, y = y0 + ((y1 - y0) * b) / 17;
+      if (all.contains(x, y) && !base.contains(x, y) && !pieces.some((p) => p.contains(x, y))) return true;
+    }
+  }
+  return false;
+}
+
+/** Whether a union holds no ink beyond its parts, but for slivers a unit across. */
+function unionHolds(all: Path, base: Path, pieces: Path[]): boolean {
+  const ck = CK();
+  let extra = op(all, base, ck.PathOp.Difference);
+  for (const p of pieces) extra = opInto(extra, p, ck.PathOp.Difference);
+  const holds = contourBounds(extra).every(([x0, y0, x1, y1]) => Math.max(x1 - x0, y1 - y0) <= 1);
+  extra.delete();
+  return holds;
+}
+
 export function drawGlyph(strokes: Stroke[], s: Style, ch = "永", advance = 1000.0): Path {
   if (Math.abs(advance - 1000) >= 1) {
     // centre in the em, draw, then move into the narrower advance
@@ -3214,13 +3381,18 @@ export function drawGlyph(strokes: Stroke[], s: Style, ch = "永", advance = 100
     // and filling an inner one only adds it, so what the rounded and the plain outline share
     // has the outer corners round and the inner ones crisp
     // Rounding only shaves corners: a piece it takes away that runs longer than three radii is
-    // the rounding misreading a contour (Garamond's 글 lost its ㄹ), and the glyph stays plain
+    // the rounding misreading a contour (Garamond's 글 lost its ㄹ), and so is ink the plain
+    // outline lacks (Garamond's 欢, where it filled 人 between its legs). Then the glyph stays plain
     const rounded = cornerRound(out, s.corner);
     const outer = op(out, rounded, CK().PathOp.Intersect);
     rounded.delete();
     const lost = op(out, outer, CK().PathOp.Difference);
-    const sound = contourBounds(lost).every(([x0, y0, x1, y1]) => Math.max(x1 - x0, y1 - y0) <= 3 * s.corner);
+    const gained = op(outer, out, CK().PathOp.Difference);
+    const sound =
+      contourBounds(lost).every(([x0, y0, x1, y1]) => Math.max(x1 - x0, y1 - y0) <= 3 * s.corner) &&
+      contourBounds(gained).every(([x0, y0, x1, y1]) => Math.max(x1 - x0, y1 - y0) <= 1);
     lost.delete();
+    gained.delete();
     if (sound) {
       out.delete();
       out = outer;
@@ -3229,7 +3401,29 @@ export function drawGlyph(strokes: Stroke[], s: Style, ch = "永", advance = 100
   const sharp = drawn.map((d) => d.sharp).filter((p) => !p.isEmpty());
   if (sharp.length) {
     // serifs, beaks and hook tips stay as sharp as the Latin draws them
-    const all = union([out, ...sharp]);
+    let all = union([out, ...sharp]);
+    if (counterFilled(all, out, sharp)) {
+      // PathOps can return a union that holds ink neither side has (Katagami Serif's 댓, whose
+      // ㄷ filled): each piece is added in turn, retried nudged a hundredth of a unit, and
+      // dropped where both fail, so a serif goes rather than a counter
+      all.delete();
+      all = simplified(out);
+      for (const p of sharp) {
+        for (const [dx, dy] of [[0, 0], [0.013, 0.007], [-0.011, 0.017]]) {
+          const q = p.copy();
+          if (dx) q.offset(dx, dy);
+          const next = op(all, q, CK().PathOp.Union);
+          const ok = unionHolds(next, all, [q]);
+          q.delete();
+          if (ok) {
+            all.delete();
+            all = next;
+            break;
+          }
+          next.delete();
+        }
+      }
+    }
     out.delete();
     out = all;
   }

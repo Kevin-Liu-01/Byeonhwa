@@ -49,6 +49,8 @@ The site is at [byeonhwa.kevinliu.studio](https://byeonhwa.kevinliu.studio).
      - A stroke that leaves another alongside it, within 40 degrees, starts narrow enough to stay inside it and widens over a stroke and a half.
      - A joined end that stops short of the stroke it meets, by up to three quarters of a stem, is run on along its line until it overlaps it.
      - Two joined ends that meet (子's 撇 and vertical) make a corner and get the same miter.
+     - Thinning rounds a written turn over several short segments (女's 撇点, 辶's bend). The turn is put back at the point where the lines into and out of it cross. A turn of 90 degrees or more on a radius of 0.4 Noto stems or more is the source's own curve (乙's foot, 戈's hook) and stays round, since a miter there reaches past the source's bend.
+     - Two joined ends that meet at an acute corner (比's and 讠's 竖提) are one stroke again, turning where their lines cross. Two legs that both run up into their joint start there (ㅅ's head). The left leg keeps the upright head, and the right leg starts on its side where the two part.
      - A ring (ㅇ, ゜) closes without a seam, and strokes are united one boolean operation at a time, so overlaps never cancel out.
      - A segment whose median strays less than 4.5 units from its chord is drawn straight.
      - Each stroke is drawn on its own and the glyph is their union, so where two pieces meet their edges can miss by a few units. These include a joined end in the stroke it meets, a bar's end at a 撇's start, two segments of different widths, and a ribbon folding inside a tight curve. The outline then jogs: a step, a nick or a spike, which reads as a cut at the finale's size. A run of straight outline under 22 units, between edges at least 6 units long that head within 75 degrees of each other, that turns 60 degrees more than that on the way and strays 1.5 units or more aside, is closed:
@@ -61,6 +63,7 @@ The site is at [byeonhwa.kevinliu.studio](https://byeonhwa.kevinliu.studio).
      - A dense glyph (囉, 鬱) thins its strokes, as Noto does. The length of its medians times Noto's stem is the ink it would lay down; past 0.4 of the em, every width, dot and serif is scaled so the ink stays at 0.4, but to no less than 0.65 of the style's, and no stroke below 31 units, the thinnest the phone's finale still shows (a serif input's hairlines stay as they are).
      - A serif side that runs within a fifth of a stem of another stroke, or past the middle of the gap beside it (ㅔ's stems, 口's feet under its bottom bar), goes, and so does a beak that does the same (隹's bars). A stroke that curls back beside its own foot (ด) counts as another.
      - A dot ends where the source's does: both its round ends sit inside its median.
+     - A free end that heads for another stroke and stops short of it in the source stops short of it in the port (内's 捺 inside 冂, 夕's 点 under its 撇, 冖's hook over 巾). Its ink within 0.3 Noto stems of that stroke goes, so the end is cut along that stroke's edge. A stroke that only runs beside another keeps its side.
      - The skeleton bends a stroke's upper end, where the brush lands, toward a corner of the source's slanted cut (に's tick). Under 33 degrees that end runs on along its line instead. From 33 degrees the turn is the stroke's own curl (こ's lower stroke) and stays.
      - A stroke start that turns 20 degrees or more within its first stretch takes no entry serif or beak, in any script, so こ, ん, ち and は keep their curls clean.
      - A cut end turns to meet its stroke at 40 degrees at least, so Katagami Sans's level cut does not chop ر's tail a stroke long.
@@ -253,7 +256,7 @@ Few-shot ML generators (FontDiffuser and the cross-lingual font papers) were che
   - A hook turns 78° or more, off a straight stem, abruptly. The classes are named from stem and arm direction, and only falling against rising changes the drawing (j's tail against t's).
   - Which end a stroke finishes at is read from its shape, not from stroke order.
 - **The serif roof** is split into a dot and a 横钩 only when the roof is one contour with two short legs.
-- **Corner rounding** softens the stroke bodies only, and serifs, beaks and hook tips stay sharp.
+- **Corner rounding** softens the stroke bodies only, and serifs, beaks and hook tips stay sharp. Where the rounding misreads a contour, the glyph keeps square corners. It misreads one when it takes away a piece longer than three radii (Garamond's 글) or adds ink the plain outline lacks (Garamond's 欢, where it filled 人 between its legs).
 - **Kana squareness** takes 0.35 of the Latin's curve warp. 0.35 is chosen by eye, not measured.
 - **Japanese forms** cover the 422 characters of the set whose Japanese form differs. Kanji outside the 1,000 hanzi are not in the fonts.
 - **Garamond's Devanagari knots** keep small horns where a fillet meets its stroke. EB Garamond's measured corner radius (17 units) rounds them into curves longer than a jog, which the closing leaves as they are.
