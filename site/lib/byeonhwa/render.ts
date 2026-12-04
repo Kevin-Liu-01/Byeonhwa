@@ -859,7 +859,7 @@ function sharpen(pts0: Pt[], stem: number): Pt[] {
       const B1 = at(pts, sl, sl[i] + r), B0 = at(pts, sl, sl[i] + 2.5 * r);
       const u = unit(sub(A1, A0)), v = unit(sub(B0, B1));
       const t = Math.abs(turn(u, v));
-      if (t < 50 || t > 140) continue;
+      if (t < 50 || t > 172) continue; // up to a 撇折 turning back (幺's), which thinning curls
       const den = u[0] * v[1] - u[1] * v[0];
       if (Math.abs(den) < 1e-6) continue;
       const k = ((B1[0] - A1[0]) * v[1] - (B1[1] - A1[1]) * v[0]) / den;
@@ -1236,6 +1236,7 @@ function isDot(st: Stroke, pts: Pt[], script = "han"): boolean {
 }
 
 export const DOT_LEN = 2.4; // the longest a dot is drawn, in dot widths (the Latin i dot's, scaled)
+export const PEN_LIFT = 0.5; // a Gothic stroke's width where the pen leaves it, at a 撇's tail or a 提's end
 export const DOT_SHAPE = 1.7; // the shortest a dot is drawn, in its widths, before it narrows
 
 /** A dot is straight, along the line that best fits its median (the principal axis of
@@ -1266,7 +1267,11 @@ function axis(pts: Pt[], n = 12): Pt[] {
 function drawDot(pts: Pt[], s: Style, punct = false): Path {
   if (pts[0][1] < last(pts)[1]) pts = reversed(pts); // top first: the heavy end is the lower one
   let c = axis(pts);
-  const [D0, rnd] = punct ? [s.dot_width_punct, s.dot_round_punct] : [s.dot_width, s.dot_round];
+  // a Gothic dot is a short straight stroke cut at both ends (Hiragino Sans GB's 小 and 心):
+  // a round i dot drew it as a pill, a blob where the pen leaves the paper. Ming's teardrop
+  // (round at its heavy end) and a rounded design (Katagami Round) keep the round end
+  const [D0, rnd0] = punct ? [s.dot_width_punct, s.dot_round_punct] : [s.dot_width, s.dot_round];
+  const rnd = punct ? rnd0 : rnd0 && (mingness(s) >= 0.4 || s.corner > 0.5);
   let sl = runLengths(c);
   let L = last(sl);
   // a dot is a stroke, about twice as long as it is wide (Hiragino Mincho's 丷 and 心): a
@@ -2408,11 +2413,14 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
         kinds.push([k, "term:" + key[0]]);
         const ci = k === 0 ? 0 : curves.length - 1;
         const cc = k === 0 ? curves[ci] : reversed(curves[ci]);
-        // a 撇 that ends a longer stroke (辶's, 廴's) tapers as a lone 撇 does, to 0.35 over
-        // three stems, in the share the input is Ming-like; a lone 撇 has its profile already
-        const taperTail = ming > 0 && script === "han" && kind === "tail" && !brushed;
-        const share = taperTail ? share0 + (Math.min(share0, 0.35) - share0) * ming : share0;
-        const ramp = taperTail ? 1.5 * s.stem * (1 - ming) + 3 * s.stem * ming : 1.5 * s.stem;
+        // where the pen leaves the paper, at a 撇's tail or a 提's rising end, the stroke
+        // thins as it lifts: to half its width in a Gothic (Hiragino Sans GB's 打, 习 and 我),
+        // to 0.35 in Ming, over 2.5 to 3 stems and no more than 70% of the stroke. A lone
+        // Ming 撇 has its profile already
+        const taperTail = script === "han" && (kind === "tail" || kind === "rise") && !brushed;
+        const lift = PEN_LIFT * (1 - ming) + 0.35 * ming;
+        const share = taperTail ? Math.min(share0, lift) : share0;
+        const ramp = taperTail ? Math.min((2.5 + 0.5 * ming) * s.stem, 0.7 * length) : 1.5 * s.stem;
         if (taperTail) taperBack(k, share, ramp);
         else scaleEnd(ci, k, runLengths(cc).map((x) => interp(x, [0, ramp], [share, 1.0])));
         w = w * share;
@@ -2429,11 +2437,11 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
           void cut;
           angle = degrees(Math.atan2(heading[1], heading[0])) + 90;
         }
-      } else if (kind === "tail" && ming > 0 && script === "han" && !brushed) {
+      } else if (kind === "tail" && script === "han" && !brushed) {
         // a 撇 ending a stroke written the other way (辶's, whose sweep finishes on the
-        // right) tapers as a lone 撇 does, to 0.35 over three stems, in the Ming share
-        const share = 1 - 0.65 * ming;
-        taperBack(k, share, 1.5 * s.stem * (1 - ming) + 3 * s.stem * ming);
+        // right) lifts off the paper as any 撇 does
+        const share = PEN_LIFT * (1 - ming) + 0.35 * ming;
+        taperBack(k, share, Math.min((2.5 + 0.5 * ming) * s.stem, 0.7 * length));
         w = w * share;
       } else if (kind === "leg") {
         // a 捺 is cut level for its foot; a leg after a turn ends square to itself
