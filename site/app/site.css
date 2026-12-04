@@ -202,7 +202,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .still-svg .band { fill: var(--paper); }
 .still-svg.narrow { display: none; }
 .still-cloud { -webkit-mask-image: radial-gradient(closest-side, #000 55%, transparent); mask-image: radial-gradient(closest-side, #000 55%, transparent); }
-.still-label { font: 500 26px var(--sans); fill: var(--ink-2); text-anchor: middle; dominant-baseline: middle; }
+.still-svg path.lit { fill: var(--green); }
+.still-leader { stroke: var(--green); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.still-label { font: 500 26px var(--sans); fill: var(--green); text-anchor: middle; dominant-baseline: middle; }
 .still-letter { font-size: 64px; font-family: var(--latin), var(--sans); fill: var(--green); text-anchor: middle; dominant-baseline: middle; }
 .stills p { font-size: var(--step-1); max-width: 40ch; }
 @media (max-aspect-ratio: 1/1) {

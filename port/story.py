@@ -512,13 +512,14 @@ STAND_IN = {"v": "y", "j": "y"}  # a line with no v or j borrows from y: its arm
 def stand_in_stroke(pts: list, letter: str) -> int:
     """The stroke of y that stands in for a letter: for j's tail, the stroke that reaches
     lowest (y down); for v's diagonal, the longest of the others that leans between 20 and
-    70 degrees, or the longest of the others."""
+    70 degrees, or the longest of the others. A piece under a quarter of y's longest stroke
+    (a serif, a fragment) stands in for neither."""
     low = int(np.argmax([q[:, 1].max() for q in pts]))
     if letter == "j":
         return low
     length = [float(np.hypot(*np.diff(q, axis=0).T).sum()) for q in pts]
     lean = lambda q: abs(math.degrees(math.atan2(q[-1, 1] - q[0, 1], q[-1, 0] - q[0, 0]))) % 180
-    others = [i for i in range(len(pts)) if i != low] or [low]
+    others = [i for i in range(len(pts)) if i != low and length[i] >= 0.25 * max(length)] or [low]
     slanted = [i for i in others if 20 <= min(lean(pts[i]), 180 - lean(pts[i])) <= 70]
     return max(slanted or others, key=lambda i: length[i])
 
@@ -832,15 +833,48 @@ KINDS = {"bar": "H", "stem": "l", "bowl": "o", "diagonal": "vy", "terminal": "c"
 
 
 LABEL = {"wide": 30.0, "narrow": 34.0}  # the labels' font size on each stage (Story.tsx)
+LEAD_PAD, LEAD_MIN = 7.0, 8.0  # Story.tsx: a leader stops this far short of each end; a shorter one is left out
+
+
+def leader(poly: np.ndarray, x: float, y: float, w: float, h: float):
+    """The hairline Story.tsx draws from a label's box (w by h about x, y) to the point of
+    its stroke's outline nearest the label, or None where the label already touches it."""
+    d = poly - (x, y)
+    e = poly[int(np.argmin((d ** 2).sum(1)))]
+    dx, dy = e[0] - x, e[1] - y
+    n = float(np.hypot(dx, dy))
+    if not n:
+        return None
+    out = min(w / 2 / abs(dx) if dx else np.inf, h / 2 / abs(dy) if dy else np.inf) * n + LEAD_PAD
+    if n - LEAD_PAD - out < LEAD_MIN:
+        return None
+    u = np.array([dx, dy]) / n
+    return np.array([x, y]) + u * out, e - u * LEAD_PAD
+
+
+def inside(pts: np.ndarray, poly: np.ndarray) -> np.ndarray:
+    """Which points lie inside a closed outline (even-odd)."""
+    x, y = pts[:, :1], pts[:, 1:]
+    x0, y0 = poly[:, 0], poly[:, 1]
+    x1, y1 = np.roll(x0, -1), np.roll(y0, -1)
+    span = (y0 > y) != (y1 > y)
+    xi = x0 + (y - y0) * (x1 - x0) / np.where(y1 == y0, 1e-9, y1 - y0)
+    return (span & (x < xi)).sum(1) % 2 == 1
 
 
 def part_labels(G: Glyphs, inst, chars, off, lay: str = "wide"):
-    """Names for the strokes Byeonhwa measures, each beside the first letter in the line that
-    shows it. A label sits clear of its row of letters, above or below the whole row: the
-    dot's above and the tail's below; otherwise a row with another row below it prefers above
-    and the last row below, so no label falls in the gap between rows, and a lone row takes
-    turns. A label that would meet one already placed
-    tries the other side, then moves along until it is clear. Labels stay on the stage."""
+    """Names for the strokes Byeonhwa measures, each for the first letter in the line that
+    shows it, as [name, x, y, letter, stroke]: the letter's place in the line and the stroke
+    the page lights with the label and joins to it with a leader. A label sits on a line
+    above or below its row of letters, clear of other labels and leaders. Its preferred side
+    is the dot's above, the tail's below, otherwise above a row with another row below it and
+    below the last row, and a lone row takes turns. Of the clear spots it takes the one whose
+    leader is most upright, shortest, and runs least alongside other strokes or through rows
+    of letters, on its preferred side and nearest its stroke. Where open space just above or
+    below its own stroke, clear of all ink, scores better, it sits there, between rows if it
+    must. A leader crosses no other stroke, where it would read as naming that one, unless no
+    spot is left without; a label whose leader crosses is placed again first. Labels stay on
+    the stage."""
     found = []
     for order, (kind, letters) in enumerate(KINDS.items()):
         hits = [(ii, c) for c in letters for ii in range(len(inst)) if ii < len(chars) and chars[ii] == c and G.table[inst[ii][0]]["s"]]
@@ -868,46 +902,120 @@ def part_labels(G: Glyphs, inst, chars, off, lay: str = "wide"):
             lo, hi = rows.get(round(y), (np.inf, -np.inf))
             rows[round(y)] = (min(lo, q[:, 1].min() - 60 * k), max(hi, q[:, 1].max() + 60 * k))
     order = sorted(rows)
+    ink_rows = [(lo + 60 * inst[0][3], hi - 60 * inst[0][3]) for lo, hi in rows.values()]
     fs = LABEL[lay]
     W = WIDE[0] if lay == "wide" else NARROW[0]
     gap = 0.5 * fs + 10  # from a row's band to a label's middle
-    placed = []  # boxes: x0, y0, x1, y1
+    placed, leads = [], []  # the label boxes placed (x0, y0, x1, y1), and their leaders as points
+    outlines = {(ii, si): np.array(r["o"]).reshape(-1, 3)[:, :2] * inst[ii][3] + inst[ii][1:3] + (off[ii][si] if off and off[ii] else 0)
+                for ii, (gid, *_) in enumerate(inst) for si, r in enumerate(G.table[gid]["s"])}
 
-    def clear(b):
-        if any(b[1] < hi and b[3] > lo for lo, hi in rows.values()):
+    def near(pts, b, m):
+        return bool(((pts[:, 0] > b[0] - m) & (pts[:, 0] < b[2] + m) & (pts[:, 1] > b[1] - m) & (pts[:, 1] < b[3] + m)).any())
+
+    def taken(b):
+        """Whether a box meets a label or a leader already placed."""
+        return any(b[0] < c[2] + 14 and b[2] > c[0] - 14 and b[1] < c[3] + 6 and b[3] > c[1] - 6 for c in placed) or any(near(p, b, 6) for p in leads)
+
+    def on_ink(b, own, m=10):
+        """Whether a box comes within m of any stroke but its own, which it keeps its gap from."""
+        mid = np.array([[(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]])
+        return any(near(o, b, m) or inside(mid, o).any() for key, o in outlines.items() if key != own)
+
+    def clean(pts, own):
+        """Whether a leader keeps 5 units clear of every stroke but its own, and clear of
+        every label and leader placed."""
+        a, b = pts[0], pts[-1]
+        n = np.array([a[1] - b[1], b[0] - a[0]]) / max(float(np.hypot(*(b - a))), 1e-9)
+        wide = np.concatenate([pts, pts + 5 * n, pts - 5 * n])
+        if any(inside(wide, o).any() for key, o in outlines.items() if key != own):
             return False
-        return not any(b[0] < c[2] + 14 and b[2] > c[0] - 14 and b[1] < c[3] + 6 and b[3] > c[1] - 6 for c in placed)
+        if any(near(pts, c, 4) for c in placed):
+            return False
+        return not any(np.min(np.hypot(*(pts[:, None, :] - p[None, :, :]).transpose(2, 0, 1))) < 10 for p in leads)
 
-    out = []
-    for n, (ii, _, kind, pick) in enumerate(sorted(found)):
-        q = world(ii, pick)
-        row = round(inst[ii][2])
-        lo, hi = rows[row]
-        w = 0.56 * fs * len(kind)
-        if kind in ("dot", "tail"):  # the dot sits above its letter, the tail hangs below
-            sides = ["top", "bottom"] if kind == "dot" else ["bottom", "top"]
-        elif len(order) > 1:
-            sides = ["top", "bottom"] if row != order[-1] else ["bottom", "top"]
-        else:
-            sides = ["top", "bottom"] if n % 2 == 0 else ["bottom", "top"]
-        cx = float(np.clip(q[:, 0].mean(), w / 2 + 12, W - w / 2 - 12))
-        spot = None
-        for shift in (0, 1, -1, 2, -2, 3, -3, 4, -4):
-            for side in sides:
-                y = lo - gap if side == "top" else hi + gap
-                x = float(np.clip(cx + shift * (w / 2 + 16), w / 2 + 12, W - w / 2 - 12))
-                box = (x - w / 2, y - fs / 2, x + w / 2, y + fs / 2)
-                if clear(box):
-                    spot = (x, y, box)
-                    break
-            if spot:
-                break
-        if spot is None:  # nowhere clear: its first side, where it is
-            y = lo - gap if sides[0] == "top" else hi + gap
-            spot = (cx, y, (cx - w / 2, y - fs / 2, cx + w / 2, y + fs / 2))
-        placed.append(spot[2])
-        out.append([kind, round(spot[0], 1), round(spot[1], 1)])
-    return out
+    cell = 8.0  # units: the strokes near each cell of the stage, for crowd()
+    grid = {}
+    for key, o in outlines.items():
+        for c in set(map(tuple, np.floor(o / cell).astype(int).tolist())):
+            grid.setdefault(c, set()).add(key)
+
+    def crowd(pts, own):
+        """How much of a leader, in units, runs within about two cells of a stroke but its own:
+        a leader that runs alongside a stroke reads as naming it. Its last 18 units, where it
+        reaches its own stroke among its neighbours, are not counted."""
+        near_other = lambda cx, cy: any(k != own for dx in (-1, 0, 1) for dy in (-1, 0, 1) for k in grid.get((cx + dx, cy + dy), ()))
+        return 3.0 * sum(near_other(cx, cy) for cx, cy in np.floor(pts[:-6] / cell).astype(int).tolist())
+
+    def threads(pts):
+        """How much of a leader, in units, runs through a row of letters' ink."""
+        y = pts[:, 1]
+        return 3.0 * int(sum(((y > lo) & (y < hi)).sum() for lo, hi in ink_rows))
+
+    def arrange(seq):
+        """Places the labels in this order: [(score, label)], each score 1e4 or more where its leader crosses."""
+        placed.clear()
+        leads.clear()
+        out = []
+        for n, ii, kind, pick in seq:
+            q = world(ii, pick)
+            o = outlines[ii, pick]
+            row = round(inst[ii][2])
+            lo, hi = rows[row]
+            w = 0.56 * fs * len(kind)
+            if kind in ("dot", "tail"):  # the dot sits above its letter, the tail hangs below
+                sides = ["top", "bottom"] if kind == "dot" else ["bottom", "top"]
+            elif len(order) > 1:
+                sides = ["top", "bottom"] if row != order[-1] else ["bottom", "top"]
+            else:
+                sides = ["top", "bottom"] if n % 2 == 0 else ["bottom", "top"]
+            cx = float(np.clip(q[:, 0].mean(), w / 2 + 12, W - w / 2 - 12))
+            # every spot: above or below the row, or in open space above or below its own stroke;
+            # scored by its leader's slant and length, how much of it runs close to other
+            # strokes or through a row of letters, its side, how far it moved along, and
+            # whether it left the row's line
+            best = None
+            for own, ys, shifts in ((False, (lo - gap, hi + gap), range(-6, 7)), (True, (o[:, 1].min() - gap, o[:, 1].max() + gap), range(-2, 3))):
+                for side, y in zip(("top", "bottom"), ys):
+                    for shift in shifts:
+                        x = float(np.clip(cx + shift * (w / 2 + 16), w / 2 + 12, W - w / 2 - 12))
+                        box = (x - w / 2, y - fs / 2, x + w / 2, y + fs / 2)
+                        if taken(box) or (on_ink(box, (ii, pick)) if own else any(box[1] < h and box[3] > l for l, h in rows.values())):
+                            continue
+                        seg = leader(o, x, y, w, 0.8 * fs)
+                        pts, length, slant = None, 0.0, 0.0
+                        if seg is not None:
+                            a, e = seg
+                            length = float(np.hypot(*(e - a)))
+                            pts = a + (e - a) * np.linspace(0, 1, max(2, int(length / 3) + 1))[:, None]
+                            slant = abs(e[0] - a[0]) / max(abs(e[1] - a[1]), 1.0)
+                        score = length * (0.2 + 2 * max(0.0, slant - 0.4)) + 25 * (side != sides[0]) + 150 * own + 4 * abs(shift)
+                        if pts is not None:
+                            score += crowd(pts, (ii, pick)) + 0.5 * threads(pts)
+                            if not clean(pts, (ii, pick)):
+                                score += 1e4  # a leader that crosses: only where nothing else will do
+                        if best is None or score < best[0]:
+                            best = (score, x, y, box, pts)
+            if best is None:  # nowhere clear: its first side, where it is
+                y = lo - gap if sides[0] == "top" else hi + gap
+                best = (0, cx, y, (cx - w / 2, y - fs / 2, cx + w / 2, y + fs / 2), None)
+            _, x, y, box, pts = best
+            placed.append(box)
+            if pts is not None:
+                leads.append(pts)
+            out.append((best[0], [kind, round(x, 1), round(y, 1), int(ii), int(pick)]))
+        return out
+
+    # left to right; where a leader crosses, again with the crossing labels placed first
+    seq = [(n, ii, kind, pick) for n, (ii, _, kind, pick) in enumerate(sorted(found))]
+    best = arrange(seq)
+    bad = [i for i, (score, _) in enumerate(best) if score >= 1e4]
+    if bad:
+        trial = arrange([seq[i] for i in bad] + [q for i, q in enumerate(seq) if i not in bad])
+        if sum(score >= 1e4 for score, _ in trial) < len(bad):
+            at = {kind: i for i, (_, _, kind, _) in enumerate(seq)}
+            best = sorted(trial, key=lambda r: at[r[1][0]])
+    return [label for _, label in best]
 
 
 def main():

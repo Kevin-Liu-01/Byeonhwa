@@ -360,15 +360,21 @@ export function warm(P: Places, stages: MoveStage[], glyphs: StrokeGlyphs) {
 }
 
 export type Emit = (px: Float32Array, py: Float32Array, alpha: number, red: number) => void;
+/** How far (0 to 1) stroke k of letter ii on a stage is lit in the green: the strokes a label names. */
+export type Lit = (st: MoveStage, ii: number, k: number) => number;
 
 const PX = new Float32Array(K), PY = new Float32Array(K);
 
 /** Every stroke of a move from stage A to stage B at t (0 to 1), in drawing order: each
  * as its polygon, its opacity, and how far it is in the red the borrowed strokes travel
- * in. Strokes leave left to right; a stroke with nowhere to go shrinks as it fades. */
-export function move(P: Places, A: MoveStage, B: MoveStage, t: number, W: number, emit: Emit, thin = 0) {
+ * in. Strokes leave left to right; a stroke with nowhere to go shrinks as it fades. A lit
+ * stroke is drawn after the rest, so no neighbour covers it. */
+export function move(P: Places, A: MoveStage, B: MoveStage, t: number, W: number, emit: Emit, thin = 0, lit?: Lit) {
   const borrow = B.key === "yong";
+  for (let pass = 0; pass < (lit ? 2 : 1); pass++)
   for (const [ia, ka, ib, kb, rev] of B.link ?? []) {
+    const on = lit ? Math.max(ia >= 0 ? lit(A, ia, ka) : 0, ib >= 0 ? lit(B, ib, kb) : 0) : 0;
+    if (on > 0 !== (pass === 1)) continue;
     const a = ia >= 0 ? P.get(A, ia, ka) : null;
     const b = ib >= 0 ? P.get(B, ib, kb, !!rev) : null;
     const lead = (b ?? a)!.cx / W;
@@ -376,16 +382,16 @@ export function move(P: Places, A: MoveStage, B: MoveStage, t: number, W: number
     const tl = e > LANDED ? 1 : e;
     if (a && b && same(A, B, ia, ka, ib, kb, rev)) {
       slide(a, b, tl, PX, PY); // the same stroke, moved: it keeps its shape
-      emit(PX, PY, 1, 0);
+      emit(PX, PY, 1, on);
     } else if (a && b) {
       between(a, b, tl, PX, PY, null, thin ? floorAt(a, b, A.inst[ia][3], B.inst[ib][3], thin, tl) : 0);
-      emit(PX, PY, 1, borrow ? red(tl) : 0);
+      emit(PX, PY, 1, Math.max(on, borrow ? red(tl) : 0));
     } else if (a) {
       shrink(a, 1 - tl, PX, PY);
-      emit(PX, PY, 1 - tl, 0);
+      emit(PX, PY, 1 - tl, on);
     } else if (b) {
       shrink(b, tl, PX, PY);
-      emit(PX, PY, tl, 0);
+      emit(PX, PY, tl, on);
     }
   }
 }
@@ -396,13 +402,16 @@ export function red(tl: number) {
   return tl <= 0 ? 0 : 1 - smooth((tl - 0.85) / 0.15);
 }
 
-/** A held stage drawn as its strokes (the measured strokes, pulled apart). */
-export function rest(P: Places, st: MoveStage, glyphs: StrokeGlyphs, emit: Emit) {
-  st.inst.forEach((_, ii) => {
-    const recs = glyphs[st.inst[ii][0]].s ?? [];
-    for (let k = 0; k < recs.length; k++) {
-      const p = P.get(st, ii, k);
-      emit(p.x, p.y, 1, 0);
-    }
-  });
+/** A held stage drawn as its strokes (the measured strokes, pulled apart), the lit ones last. */
+export function rest(P: Places, st: MoveStage, glyphs: StrokeGlyphs, emit: Emit, lit?: Lit) {
+  for (let pass = 0; pass < (lit ? 2 : 1); pass++)
+    st.inst.forEach((_, ii) => {
+      const recs = glyphs[st.inst[ii][0]].s ?? [];
+      for (let k = 0; k < recs.length; k++) {
+        const on = lit ? lit(st, ii, k) : 0;
+        if (on > 0 !== (pass === 1)) continue;
+        const p = P.get(st, ii, k);
+        emit(p.x, p.y, 1, on);
+      }
+    });
 }

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BOX, BUCKETS, buildAtlas, countAt, layout, placeAt, redAt, SEED, zoomAt, type Atlas, type CloudData, type Layout } from "./cloud";
-import { ease, K, move, Places, rest, warm, type Emit, type Rec } from "./morph";
+import { ease, K, move, Places, rest, warm, type Emit, type Lit, type MoveStage, type Placed, type Rec } from "./morph";
 
 // The scroll story. A Latin line comes apart into its strokes and they become 永; then 永
 // multiplies into a cloud of Byeonhwa's own glyphs, wave by wave of scripts, that grows
@@ -18,9 +18,11 @@ type Stage = {
   key: string;
   inst: Inst[];
   off: (number[][] | null)[] | null;
-  labels: [string, number, number][];
+  labels: Label[];
   link: number[][] | null;
 };
+// a label's text and middle; a stroke's name also carries the letter and the stroke it names
+type Label = [string, number, number, number?, number?];
 type Row = { name: string; status: string; note: string; inst: Inst[]; width: number; rtl: boolean };
 type Data = {
   input: string;
@@ -161,8 +163,8 @@ function QuarterRects({ box: [l, t, r, b], gap, className }: { box: Box; gap: nu
   );
 }
 
-function drawRest(ctx: CanvasRenderingContext2D, data: Data, P: Places, st: Stage, paint: Emit) {
-  if (st.off) return rest(P, st, data.glyphs, paint); // the measured strokes, pulled apart
+function drawRest(ctx: CanvasRenderingContext2D, data: Data, P: Places, st: Stage, paint: Emit, lit: Lit) {
+  if (st.off) return rest(P, st, data.glyphs, paint, lit); // the measured strokes, pulled apart
   for (const [gid, X, Y, K] of st.inst) {
     ctx.save();
     ctx.translate(X, Y);
@@ -240,6 +242,45 @@ function vis(i: number, at: { a: number; b: number; t: number }) {
   return 0;
 }
 
+/** How far stage i's leaders show: only while its strokes hold still, since a leader is
+ * drawn to where its stroke rests. */
+function still(i: number, at: { a: number; b: number; t: number }) {
+  if (at.a === at.b) return at.a === i ? 1 : 0;
+  if (at.a === i) return clamp(1 - at.t / 0.15);
+  if (at.b === i) return clamp((at.t - 0.8) / 0.2);
+  return 0;
+}
+
+// the strokes each stage's labels name, as letter * 1024 + stroke
+const named = new WeakMap<MoveStage, Set<number>>();
+function namedBy(st: Stage) {
+  let m = named.get(st);
+  if (!m) {
+    m = new Set(st.labels.flatMap(([, , , ii, k]) => (ii === undefined || k === undefined ? [] : [ii * 1024 + k])));
+    named.set(st, m);
+  }
+  return m;
+}
+
+const LEAD_PAD = 7; // a leader stops this far short of its label and its stroke
+const LEAD_MIN = 8; // a shorter leader is left out: its label already touches its stroke
+
+/** The hairline from a label to the stroke it names: from the edge of the label's box
+ * (w by h about x, y) to the stroke's outline point nearest the label, LEAD_PAD short of each. */
+function leader(p: Placed, x: number, y: number, w: number, h: number): [number, number, number, number] | null {
+  let best = Infinity, ex = 0, ey = 0;
+  for (let i = 0; i < K; i++) {
+    const d = (p.x[i] - x) ** 2 + (p.y[i] - y) ** 2;
+    if (d < best) [best, ex, ey] = [d, p.x[i], p.y[i]];
+  }
+  const dx = ex - x, dy = ey - y, len = Math.hypot(dx, dy);
+  if (!len) return null;
+  const out = Math.min(dx ? w / 2 / Math.abs(dx) : Infinity, dy ? h / 2 / Math.abs(dy) : Infinity) * len + LEAD_PAD; // where it leaves the box
+  if (len - LEAD_PAD - out < LEAD_MIN) return null;
+  const ux = dx / len, uy = dy / len;
+  return [x + ux * out, y + uy * out, ex - ux * LEAD_PAD, ey - uy * LEAD_PAD];
+}
+
 type First = { n: number; caption: string; guides: Guides; wide: { inst: Inst[]; glyphs: Record<string, string> }; narrow: { inst: Inst[]; glyphs: Record<string, string> } };
 
 function FirstPaint({ first, lay }: { first: First; lay: "wide" | "narrow" }) {
@@ -307,7 +348,8 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
     story.current = el.parentElement;
     const ctx = cv.getContext("2d")!;
     const places = new Places(data.glyphs);
-    let raf = 0, live = false, last = "", ink = "", ink2 = "", cut = "", panel = "";
+    (["wide", "narrow"] as const).forEach((lay) => data.stages[lay].forEach(namedBy));
+    let raf = 0, live = false, last = "", ink = "", cut = "", panel = "";
     // the cloud's sprites are drawn in idle time, smallest first; until one is ready its
     // glyphs are filled paths
     let atlases: Atlas[] = [];
@@ -347,7 +389,6 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
     const theme = () => {
       const cs = getComputedStyle(document.documentElement);
       ink = cs.getPropertyValue("--ink").trim();
-      ink2 = cs.getPropertyValue("--ink-2").trim();
       cut = cs.getPropertyValue("--green").trim();
       panel = cs.getPropertyValue("--wash").trim();
       last = "";
@@ -385,6 +426,8 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
       ctx.clearRect(0, 0, cv.width, cv.height);
       ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * (cw - W * k) / 2, dpr * (ch - H * k) / 2);
       const A = stages[at.a], B = stages[at.b];
+      // a named stroke is green while its label shows
+      const lit: Lit = (st, ii, si) => (named.get(st)?.has(ii * 1024 + si) ? vis(stages.findIndex((s) => s === st), at) : 0);
       // the copybook ground: the Latin's band edge to edge, closing into 永's square
       const ox = (cw - W * k) / 2, oy = (ch - H * k) / 2;
       const left = -ox / k, right = (cw - ox) / k, gap = 4 / k;
@@ -407,20 +450,35 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
       if (cl.on) {
         drawCloud(ctx, data, L, atlases, reds, lay, cl.v, cl.f, { k, ox, oy, dpr, cw, ch }, ink, cut);
         ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * (cw - W * k) / 2, dpr * (ch - H * k) / 2);
-      } else if (at.a === at.b) drawRest(ctx, data, places, A, painter(ctx, ink, cut));
-      else move(places, A, B, at.t, W, painter(ctx, ink, cut), data.thin); // from one outline's strokes exactly onto the next
+      } else if (at.a === at.b) drawRest(ctx, data, places, A, painter(ctx, ink, cut), lit);
+      else move(places, A, B, at.t, W, painter(ctx, ink, cut), data.thin, lit); // from one outline's strokes exactly onto the next
       ctx.globalAlpha = 1;
       ctx.fillStyle = ink;
-      // labels: the measured strokes' names, then the letters 永 borrows from
+      // labels: the measured strokes' names, each with a hairline to its stroke, then the
+      // letters 永 borrows from
       stages.forEach((st, i) => {
         const v = cl.on ? (i === n - 1 ? 1 - clamp(cl.v / 0.04) : 0) : vis(i, at);
         if (!v || !st.labels.length) return;
-        ctx.globalAlpha = v;
-        ctx.fillStyle = st.key === "yong" ? cut : ink2;
-        ctx.font = st.key === "yong" ? `${lay === "wide" ? 64 : 80}px ${latinFont}` : `500 ${lay === "wide" ? 30 : 34}px "UI Sans", system-ui, sans-serif`;
+        const fs = lay === "wide" ? 30 : 34;
+        ctx.fillStyle = cut;
+        ctx.strokeStyle = cut;
+        ctx.lineWidth = 1.5 / k;
+        ctx.font = st.key === "yong" ? `${lay === "wide" ? 64 : 80}px ${latinFont}` : `500 ${fs}px "UI Sans", system-ui, sans-serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        for (const [text, lx, ly] of st.labels) ctx.fillText(text, lx, ly);
+        const s = cl.on ? 0 : still(i, at);
+        for (const [text, lx, ly, ii, si] of st.labels) {
+          const seg = s && ii !== undefined && si !== undefined ? leader(places.get(st, ii, si), lx, ly, ctx.measureText(text).width, 0.8 * fs) : null;
+          if (seg) {
+            ctx.globalAlpha = s * v;
+            ctx.beginPath();
+            ctx.moveTo(seg[0], seg[1]);
+            ctx.lineTo(seg[2], seg[3]);
+            ctx.stroke();
+          }
+          ctx.globalAlpha = v;
+          ctx.fillText(text, lx, ly);
+        }
       });
       ctx.globalAlpha = 1;
       ctx.fillStyle = ink;
@@ -503,14 +561,17 @@ function polyD(px: Float32Array, py: Float32Array) {
   return d + "Z";
 }
 
-function stageStrokes(data: Data, st: Stage) {
-  const out: string[] = [];
-  rest(new Places(data.glyphs), st, data.glyphs, (px, py) => out.push(polyD(px, py)));
+function stageStrokes(data: Data, st: Stage, P: Places) {
+  const out: { d: string; lit: boolean }[] = [];
+  const m = namedBy(st);
+  rest(P, st, data.glyphs, (px, py, _, lit) => out.push({ d: polyD(px, py), lit: lit > 0 }), (_, ii, k) => (m.has(ii * 1024 + k) ? 1 : 0));
   return out;
 }
 
 function StageSvg({ data, st, lay }: { data: Data; st: Stage; lay: "wide" | "narrow" }) {
   const [W, H] = BOX[lay];
+  const P = new Places(data.glyphs);
+  const fs = 26; // .still-label
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className={`still-svg ${lay}`} role="img" aria-label={st.key}>
       {st.key === "yong" ? (
@@ -519,8 +580,12 @@ function StageSvg({ data, st, lay }: { data: Data; st: Stage; lay: "wide" | "nar
         bands(st, data.guides, 0, W).map(([l, tp, r, b], i) => <rect key={`b${i}`} className="band" x={l} y={tp} width={r - l} height={b - tp} />)
       )}
       {st.off
-        ? stageStrokes(data, st).map((d, i) => <path key={i} d={d} />)
+        ? stageStrokes(data, st, P).map(({ d, lit }, i) => <path key={i} d={d} className={lit ? "lit" : undefined} />)
         : st.inst.map(([gid, X, Y, K], i) => <path key={i} d={data.glyphs[gid].d} transform={`translate(${X} ${Y}) scale(${K})`} />)}
+      {st.labels.map(([t, x, y, ii, k], i) => {
+        const seg = ii !== undefined && k !== undefined ? leader(P.get(st, ii, k), x, y, 0.56 * fs * t.length, 0.8 * fs) : null;
+        return seg ? <line key={`l${i}`} className="still-leader" x1={seg[0]} y1={seg[1]} x2={seg[2]} y2={seg[3]} /> : null;
+      })}
       {st.labels.map(([t, x, y], i) => (
         <text key={i} x={x} y={y} className={st.key === "yong" ? "still-letter" : "still-label"}>
           {t}
