@@ -1103,11 +1103,18 @@ function findHook(pts: Pt[], k: number): [Pt[], Hook] | null {
     }
   }
   if (back === null) return null;
-  // the corner sits on the stem's line, as deep as the median goes along it
+  // the corner sits on the stem's line, as deep as the median goes along it. Where a falling
+  // stem's arm turns back left, it sits no lower than the median goes: read along a stem that
+  // leans the way its arm runs (力, 马), depth gains the arm's run sideways and sinks the heel
+  // below the source's underside
   const p0 = at(q, sl, back + 30.0);
   const i = searchsorted(sl, back + 30.0);
-  let depth = -Infinity;
-  for (const x of q.slice(0, i + 1)) depth = Math.max(depth, dot(sub(x, p0), a));
+  let depth = -Infinity, low = -Infinity;
+  for (const x of q.slice(0, i + 1)) {
+    depth = Math.max(depth, dot(sub(x, p0), a));
+    low = Math.max(low, (x[1] - p0[1]) / a[1]);
+  }
+  if (a[1] < -0.7 && !rising(b)) depth = Math.min(depth, low);
   const C = add(p0, mul(a, depth));
   const arm = dist(C, T);
   if (arm > 300 || arm > 0.9 * (L - back)) return null;
