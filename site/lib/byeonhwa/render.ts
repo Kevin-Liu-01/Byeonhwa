@@ -1226,6 +1226,7 @@ export const HOOK_THROAT = 0.5; // how far a hook's throat bows toward the stem'
 export const HOOK_ROOT = 0.9; // strokes: the highest a hook's throat leaves the stem, above its corner
 export const HOOK_CORNER = 0.5; // source strokes: the farthest a hook's corner sits from the median
 export const END_GAP = 0.3; // source stems: the least gap a free end keeps from a stroke the source stops it short of
+export const LANDED = 0.4; // source stems: a free end this near its own stroke's median, clear of END_APART, runs into it in the source
 export const END_APART = 0.5; // source stems: a free end this far from another stroke's median stops short of it in the source
 
 /** A hook as a wedge: from the stem's outer corner, rounded about C, its underside runs
@@ -1328,7 +1329,7 @@ function axis(pts: Pt[], n = 12): Pt[] {
 /** A dot as a teardrop, drawn straight from end to end: light where the brush lands, as
  * the Latin's contrast is (Garamond's taper, Katagami Sans's near even weight), and its
  * lower end as heavy as the Latin dot and shaped like it, round or square. */
-function drawDot(pts: Pt[], s: Style, punct = false): Path {
+function drawDot(pts: Pt[], s: Style, punct = false, land: [Pt, Pt] | null = null, leaves = false, crosses = false): Path {
   if (pts[0][1] < last(pts)[1]) pts = reversed(pts); // top first: the heavy end is the lower one
   let c = axis(pts);
   // a Gothic dot is a short straight stroke cut at both ends (Hiragino Sans GB's 小 and 心):
@@ -1345,16 +1346,25 @@ function drawDot(pts: Pt[], s: Style, punct = false): Path {
   // a cut Gothic dot runs about twice its width (Hiragino Sans GB's 小): drawn to a round
   // dot's 2.4 widths, 小's dots read as strokes and Vision took 囉's 糸 for another
   const most = (rnd || punct ? DOT_LEN : 2.0) * D;
-  if (L > most) {
-    // a long 点 (永's first stroke in SC) keeps a dot's length, centred
-    const keep = c.filter((_, i) => Math.abs(sl[i] - L / 2) <= most / 2);
-    c = [at(c, sl, L / 2 - most / 2), ...keep, at(c, sl, L / 2 + most / 2)];
+  // a dot lands only on a stroke at least half as wide as it: a hairline (Katagami Serif's
+  // bars) cannot hide a cut end, and the round end stays
+  const lands = land !== null && styleWidth(s, degrees(Math.atan2(land[1][1], land[1][0]))) >= D / 2;
+  if (L > most && !crosses) {
+    // a long 点 (永's first stroke in SC) keeps a dot's length, centred; one that lands on a
+    // stroke keeps its heavy end there and gives up its light end. One that another stroke
+    // crosses or meets in its middle (厶's 点 and its 提) keeps its whole length, or it stops
+    // on that stroke
+    const mid = lands ? L - most / 2 : L / 2;
+    const keep = c.filter((_, i) => Math.abs(sl[i] - mid) <= most / 2);
+    c = [at(c, sl, mid - most / 2), ...keep, at(c, sl, mid + most / 2)];
     sl = runLengths(c);
     L = last(sl);
   }
   if (rnd) {
-    // the round end's centre sits half a dot inside the end
-    const lim = Math.max(L - D / 2, L * 0.4);
+    // the round end's centre sits half a dot inside the end. A dot that lands on a stroke
+    // (善's 丷 on its bar) runs on into it, cut: a round end there is wider than the dot and
+    // bulges out of the junction, where the source's dot runs straight in
+    const lim = lands ? L : Math.max(L - D / 2, L * 0.4);
     const idx = sl.map((v, i) => (v <= lim ? i : -1)).filter((i) => i >= 0);
     if (idx.length < 2) {
       // a dot shorter than itself (．) is its round end alone
@@ -1365,9 +1375,25 @@ function drawDot(pts: Pt[], s: Style, punct = false): Path {
     c = idx.map((i) => c[i]);
     sl = idx.map((i) => sl[i]);
     // and so does the light end's, so the dot ends where the source's does and does not
-    // reach into the stroke above it (幺's dot in 糸)
-    const r0 = Math.min((s.dot_taper * D) / 2, 0.5 * last(sl));
+    // reach into the stroke above it (幺's dot in 糸). A light end joined to a stroke (欧's ⺈
+    // off its bar) runs on into it, cut, and the two turn a corner
+    const r0 = leaves ? 0 : Math.min((s.dot_taper * D) / 2, 0.5 * last(sl));
     c = [at(c, sl, r0), ...c.filter((_, i) => sl[i] > r0)];
+    sl = runLengths(c);
+  }
+  // a landing dot whose square cut would poke a corner out of the stroke's far side (奥's 丿
+  // over its 米) runs on past that stroke's centre line and is cut along it
+  const [F, u] = land ?? [null, null];
+  const nl: Pt | null = u && [-u[1], u[0]];
+  const side = nl && F ? dot(sub(c[0], F), nl) : 0;
+  const pokes = (): boolean => {
+    const n = mul(nl!, Math.sign(side)), E = last(c), a = unit(sub(E, c[0]));
+    const across = Math.max(...[1, -1].map((k) => -dot(sub(add(E, mul([-a[1], a[0]], (k * D) / 2)), F!), n)));
+    return across > 0.75 * (styleWidth(s, degrees(Math.atan2(u![1], u![0]))) / 2);
+  };
+  const clip = lands && Math.abs(side) > D / 2 && pokes();
+  if (clip) {
+    c = [...c, add(last(c), mul(unit(sub(last(c), c[0])), D))];
     sl = runLengths(c);
   }
   const top = Math.max(last(sl), 1e-9);
@@ -1375,10 +1401,20 @@ function drawDot(pts: Pt[], s: Style, punct = false): Path {
   const sh = new Shape();
   ribbon(sh, c, w);
   if (rnd) {
-    sh.circle(last(c)[0], last(c)[1], D / 2);
-    sh.circle(c[0][0], c[0][1], (s.dot_taper * D) / 2);
+    if (!lands) sh.circle(last(c)[0], last(c)[1], D / 2);
+    if (!leaves) sh.circle(c[0][0], c[0][1], (s.dot_taper * D) / 2);
   }
-  const p = sh.path();
+  let p = sh.path();
+  if (clip) {
+    const n = mul(nl!, Math.sign(side)), far = 4 * D + top;
+    const half = new Shape();
+    half.poly([add(F!, mul(u!, far)), add(F!, mul(u!, -far)), add(add(F!, mul(u!, -far)), mul(n, far)), add(add(F!, mul(u!, far)), mul(n, far))]);
+    const hp = half.path();
+    const cut = op(p, hp, CK().PathOp.Intersect);
+    hp.delete();
+    p.delete();
+    p = cut;
+  }
   const out = simplified(p);
   p.delete();
   return out;
@@ -1554,6 +1590,82 @@ function through(strokes: Stroke[]): Stroke[] {
   }
   if (!merged.length) return strokes;
   return [...strokes.filter((_, n) => !used.has(n)), ...merged];
+}
+
+/** The distance from Q to the polyline q, and how far along q (from q[0]) its foot lies. */
+function along(Q: Pt, q: Pt[]): [number, number] {
+  let best = Infinity, at_ = 0, run = 0;
+  for (let m = 0; m + 1 < q.length; m++) {
+    const a = q[m], ab = sub(q[m + 1], a), L = Math.hypot(ab[0], ab[1]);
+    const t = Math.min(1, Math.max(0, dot(sub(Q, a), ab) / Math.max(L * L, 1e-9)));
+    const d = dist(Q, add(a, mul(ab, t)));
+    if (d < best) [best, at_] = [d, run + t * L];
+    run += L;
+  }
+  return [best, at_];
+}
+
+/** Whether two polylines cross: a segment of each passes through a segment of the other. */
+function polylinesCross(a: Pt[], b: Pt[]): boolean {
+  const side = (p: Pt, q: Pt, r: Pt) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  for (let i = 0; i + 1 < a.length; i++) {
+    for (let j = 0; j + 1 < b.length; j++) {
+      const [p, q, r, t] = [a[i], a[i + 1], b[j], b[j + 1]];
+      if (side(p, q, r) * side(p, q, t) < 0 && side(r, t, p) * side(r, t, q) < 0) return true;
+    }
+  }
+  return false;
+}
+
+/** A short stroke's free end that stops within half a stem of another stroke's joined end
+ * meets that stroke there (欧's ⺈, whose short 撇 thinning left free at the bar's joined
+ * end): it is joined, and corners() reads the two as one written turn where they meet at an
+ * angle. So does a dot's at any length: a dot that ends where another stroke starts is a
+ * turning stroke's leg (写's 与, 廴's 折 in 健), drawn whole into the turn. */
+function meets(strokes: Stroke[]): Stroke[] {
+  const joinedEnds: [number, Pt][] = [];
+  strokes.forEach((st, j) => {
+    if (st.closed || st.pts.length < 2) return;
+    if (st.ends[0] === "joined") joinedEnds.push([j, st.pts[0]]);
+    if (st.ends[1] === "joined") joinedEnds.push([j, last(st.pts)]);
+  });
+  return strokes.map((st, i) => {
+    if (st.closed || st.pts.length < 2) return st;
+    // a dot, or a stroke under four Noto stems: a long stroke's free end is a hook, a tail
+    // or a terminal, and joining it would take that away (用's 横折钩, 也)
+    const near = polyLength(st.pts) <= 4 * SOURCE_STEM || isDot(st, st.pts);
+    const ends = st.ends.slice();
+    for (const k of [0, 1]) {
+      if (ends[k] !== "free") continue;
+      const P = k === 0 ? st.pts[0] : last(st.pts);
+      if (near && joinedEnds.some(([j, Q]) => j !== i && dist(P, Q) < 0.5 * SOURCE_STEM)) ends[k] = "joined";
+    }
+    return ends.some((e, k) => e !== st.ends[k]) ? { ...st, ends } : st;
+  });
+}
+
+/** A free end inside its own stroke, within LANDED of its median, two stems back from the
+ * end or more and clear of the stroke's other end, stops there and lands: it is joined
+ * (す's loop, which closes on its own upright). An end inside another stroke stays free:
+ * joined there, it ran on into that stroke as a joint and thickened it (音's 撇 under its
+ * bar), or closed a counter the source leaves open (额's 夂). This runs after corners(),
+ * which reads two joined ends side by side as one turn. */
+function landed(strokes: Stroke[]): Stroke[] {
+  return strokes.map((st) => {
+    if (st.closed || st.pts.length < 2) return st;
+    const sl = runLengths(st.pts), L = last(sl);
+    const ends = st.ends.map((e, k) => {
+      if (e !== "free") return e;
+      const P = k === 0 ? st.pts[0] : last(st.pts);
+      const q = k === 1 ? st.pts.filter((_, n) => sl[n] < L - 2 * SOURCE_STEM) : st.pts.filter((_, n) => sl[n] > 2 * SOURCE_STEM);
+      if (q.length < 2) return e;
+      const clear = (st.ends[1 - k] === "free" ? 0.6 : 1.5) * SOURCE_STEM; // from the other end
+      const [d, a] = along(P, q);
+      const inside = d < LANDED * SOURCE_STEM && (k === 1 ? a > clear && a < polyLength(q) - 0.6 * SOURCE_STEM : a > 0.6 * SOURCE_STEM && a < polyLength(q) - clear);
+      return inside ? "joined" : e;
+    });
+    return ends.some((e, k) => e !== st.ends[k]) ? { ...st, ends } : st;
+  });
 }
 
 /** A written stroke that turns back sharply (比's and 长's 竖提, 么's 撇折) comes out of
@@ -1973,7 +2085,7 @@ function clearReach(clear: Path | null, make: (a: number, b: number) => Pt[], le
  * and hook wedges, which corner rounding leaves alone) and what its ends became. `taper`
  * maps a joined end to the share of its width it starts at (see joins). */
 function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: Map<number, number> | null = null,
-                    clear: Path | null = null, butted: Set<number> | null = null): Drawn {
+                    clear: Path | null = null, butted: Set<number> | null = null, crosses = false, landOn: ([Pt, Pt] | null)[] | null = null): Drawn {
   const ck = CK();
   const [cx, cy] = CENTER;
   let pts: Pt[] = st.pts.map(faceOf(s));
@@ -1981,7 +2093,14 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
   // none: read on the face, EB Garamond's smaller face made 小's side strokes dots, drawn at
   // a dot's length, where Katagami Serif drew them as strokes
   if (st.kind === "dot" || (!st.closed && isDot(st, st.pts, script))) {
-    return { body: drawDot(pts, s, punct), sharp: new ck.Path(), kinds: [[null, "dot"]], serifs: new ck.Path(), line: pts };
+    const low = st.pts[0][1] < last(st.pts)[1] ? 0 : 1; // the heavy end is the lower one
+    const joins = (k: number) => !st.closed && st.ends[k] !== "free";
+    // a dot lands on a stroke's length (善's 丷 on its bar); at a stroke's end the two meet
+    // at a corner, which the round end fills
+    const on = landOn?.[low] ?? null;
+    const face = faceOf(s);
+    const land: [Pt, Pt] | null = joins(low) && on ? [face(on[0]), unit(sub(face(add(on[0], on[1])), face(on[0])))] : null;
+    return { body: drawDot(pts, s, punct, land, joins(1 - low), crosses), sharp: new ck.Path(), kinds: [[null, "dot"]], serifs: new ck.Path(), line: pts };
   }
   const square = s.square * (s.script_square.find((e) => e[0] === script)?.[1] ?? 1.0);
   const hooks = new Map<number, Hook>();
@@ -2818,25 +2937,14 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
   const s = thinned(s0, strokes0, ch);
   const cjk = !["other", "latin"].includes(scriptOf(ch));
   let strokes = crossings(strokes0.map(despur)).map((st) => straighten(st, JOIN_REACH, cjk));
-  if (cjk) strokes = corners(through(strokes)); // letters keep the strokes thinning gives
+  if (cjk) strokes = corners(meets(through(strokes))); // letters keep the strokes thinning gives
+  if (cjk) strokes = landed(strokes);
   if (s.foot && scriptOf(ch) === "han") strokes = roofs(strokes);
   const script = scriptOf(ch), punct = isPunct(ch);
   // the free ends another stroke ends against: its joined end lies on this stroke's median
   // (within half a stem) no more than 1.2 stems from this end (女's 撇 under its 横, 糸's 点
   // on its 提)
   const endsOf = (st: Stroke): Pt[] => (st.closed || st.pts.length < 2 ? [] : [st.pts[0], last(st.pts)]);
-  const along = (Q: Pt, q: Pt[]): [number, number] => {
-    // distance from Q to the polyline q, and how far along q (from q[0]) its foot lies
-    let best = Infinity, at_ = 0, run = 0;
-    for (let m = 0; m + 1 < q.length; m++) {
-      const a = q[m], ab = sub(q[m + 1], a), L = Math.hypot(ab[0], ab[1]);
-      const t = Math.min(1, Math.max(0, dot(sub(Q, a), ab) / Math.max(L * L, 1e-9)));
-      const d = dist(Q, add(a, mul(ab, t)));
-      if (d < best) [best, at_] = [d, run + t * L];
-      run += L;
-    }
-    return [best, at_];
-  };
   // per stroke, its butted ends, each with the stroke that ends against it and where
   const against = strokes.map((st, i) => {
     const out = new Map<number, [number, Pt]>();
@@ -2856,16 +2964,41 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
     return out;
   });
   const butted = against.map((m) => new Set(m.keys()));
-  const drawn = strokes.map((st, i) => drawStroke(st, s, script, punct, null, null, butted[i]));
+  // the strokes another crosses, or ends on away from their ends (厶's 点, which its 提 meets
+  // in the middle)
+  const crossing = strokes.map((st, i) => {
+    if (st.closed || st.pts.length < 2) return false;
+    const L = polyLength(st.pts);
+    return strokes.some((o, j) => {
+      if (j === i) return false;
+      if (polylinesCross(st.pts, o.pts)) return true;
+      return endsOf(o).some((Q, kq) => {
+        if (o.ends[kq] === "free") return false;
+        const [d, a] = along(Q, st.pts);
+        return d < 0.5 * SOURCE_STEM && a > 0.6 * SOURCE_STEM && a < L - 0.6 * SOURCE_STEM;
+      });
+    });
+  });
+  // where each end lies on another stroke's length, half a stem or more from its ends: the
+  // foot on that stroke's median and its heading there
+  const inner = strokes.map((st, i) => endsOf(st).map((P): [Pt, Pt] | null => {
+    const o = strokes.find((o, j) => {
+      if (j === i || o.closed || o.pts.length < 2) return false;
+      const [d, a] = along(P, o.pts);
+      return d < 0.5 * SOURCE_STEM && a > 0.6 * SOURCE_STEM && a < polyLength(o.pts) - 0.6 * SOURCE_STEM;
+    });
+    return o ? [foot(P, o.pts), nearestHeading(P, [o.pts])] : null;
+  }));
+  const drawn = strokes.map((st, i) => drawStroke(st, s, script, punct, null, null, butted[i], crossing[i], inner[i]));
   for (const [i, st] of reachEnds(strokes, drawn, s)) {
     strokes[i] = st;
     freeDrawn(drawn[i]);
-    drawn[i] = drawStroke(st, s, script, punct, null, null, butted[i]);
+    drawn[i] = drawStroke(st, s, script, punct, null, null, butted[i], crossing[i], inner[i]);
   }
   const [tapers, clips] = joins(strokes, drawn, s);
   for (const [i, taper] of tapers) {
     freeDrawn(drawn[i]);
-    drawn[i] = drawStroke(strokes[i], s, script, punct, taper, null, butted[i]);
+    drawn[i] = drawStroke(strokes[i], s, script, punct, taper, null, butted[i], crossing[i], inner[i]);
   }
   for (const [i, polys] of clips) {
     for (const poly of polys) {
@@ -2943,7 +3076,7 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
     others.delete();
     const hit = op(d.sharp, clear, ck.PathOp.Intersect);
     if (!hit.isEmpty()) {
-      const redo = drawStroke(strokes[i], s, script, punct, tapers.get(i) ?? null, clear, butted[i]);
+      const redo = drawStroke(strokes[i], s, script, punct, tapers.get(i) ?? null, clear, butted[i], crossing[i], inner[i]);
       d.sharp.delete();
       d.serifs.delete();
       redo.body.delete();
@@ -2990,8 +3123,11 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
         strokes.forEach((o, j) => {
           if (j === i || o.pts.length < 2) return;
           const q = o.closed ? [...o.pts, o.pts[0]] : o.pts;
-          const dEnd = along(P, q)[0];
+          const [dEnd, aEnd] = along(P, q);
           if (dEnd < END_APART * SOURCE_STEM || dEnd > Math.min(2 * SOURCE_STEM, reach)) return;
+          // it stops short of the stroke's side: past that stroke's end (ビ's ゛ beyond its ヒ)
+          // the two ends only pass near each other
+          if (!o.closed && (aEnd < 0.5 || aEnd > polyLength(q) - 0.5)) return;
           // the end heads for that stroke, within 75 degrees: a stroke beside it is not one it stops short of
           if (dot(u, unit(sub(foot(P, q), P))) < 0.26) return;
           if (mine.every((x) => along(x, q)[0] >= dEnd - 1)) heads.push(j);
