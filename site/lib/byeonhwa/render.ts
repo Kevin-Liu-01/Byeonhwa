@@ -493,6 +493,44 @@ function polyPath(pts: Pt[]): Path {
   return sh.path();
 }
 
+/** The convex hull of some points, counter-clockwise (Andrew's monotone chain). */
+function convexHull(pts: Pt[]): Pt[] {
+  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cross = (o: Pt, a: Pt, b: Pt) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower: Pt[] = [], upper: Pt[] = [];
+  for (const q of p) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], last(lower), q) <= 0) lower.pop();
+    lower.push(q);
+  }
+  for (const q of [...p].reverse()) {
+    while (upper.length >= 2 && cross(upper[upper.length - 2], last(upper), q) <= 0) upper.pop();
+    upper.push(q);
+  }
+  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+}
+
+/** A polygon with its corners rounded as a pen rounds them: corner i is cut back r[i] along
+ * both its edges (half of either at most) and joined by a quadratic through the corner, in
+ * lines, since PathOps and the corner rounding misread conics. An r of 0 keeps the corner. */
+function roundedPoly(pts: Pt[], r: number[], steps = 6): Pt[] {
+  const n = pts.length, out: Pt[] = [];
+  for (let i = 0; i < n; i++) {
+    const P = pts[i], A = pts[(i + n - 1) % n], B = pts[(i + 1) % n];
+    const d = Math.min(r[i], dist(A, P) / 2, dist(B, P) / 2);
+    if (!(d > 0.05)) {
+      out.push(P);
+      continue;
+    }
+    const p0 = add(P, mul(unit(sub(A, P)), d)), p2 = add(P, mul(unit(sub(B, P)), d));
+    for (let j = 0; j <= steps; j++) {
+      const t = j / steps;
+      out.push([(1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * P[0] + t * t * p2[0], (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * P[1] + t * t * p2[1]]);
+    }
+  }
+  return out;
+}
+
 /** skia's boolean op. It can fail on near-degenerate input, so it is tried again with b
  * moved by a hundredth of a unit, then with a simplified and b moved by a tenth, then with
  * a rebuilt on an eighth-unit grid, which drops the slivers skia cannot order; a is kept as
@@ -2240,14 +2278,24 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
     if (ming >= 0.4 && script === "han" && (downward || upward) && polyLength(a) > 1.5 * upW && polyLength(b) > 1.5 * upW) {
       // Ming turns a bar down (口's, 月's 横折) on a shoulder (Hiragino Mincho's 口): the bar's
       // top rises a quarter of the upright's width over it, and a rounded ear stands out a
-      // third of a width past its outer edge, back in a width down
+      // third of a width past its outer edge, back in a width down.
+      // The shoulder is one convex piece over the turn's outer corner, so the corner's miter
+      // cannot stand out of it as a step. Hiragino's peak is a point, but its ear ends on a
+      // curve (口 and 中), and so do this one's corners: drawn as facets meeting at points, the
+      // ear read as a spike at the corner of every box
       const wb = upW, C = last(a), top = C[1] + barW / 2, x0 = C[0] - wb / 2, x1 = C[0] + wb / 2;
       const ear = 0.32 * wb * ming;
-      shoulders.push([
-        [x0, top - 1], [C[0] - 0.05 * wb, top + 0.24 * wb * ming], [C[0] + 0.4 * wb, top],
-        [x1 + 0.7 * ear, top - 0.22 * wb], [x1 + ear, top - 0.4 * wb], [x1 + 0.7 * ear, top - 0.55 * wb],
-        [x1 - 1, top - 1.0 * wb], [x0 + 1, top - 1.0 * wb],
+      const radius = new Map<Pt, number>();
+      const at = (p: Pt, r: number): Pt => (radius.set(p, r), p);
+      const hull = convexHull([
+        at([x0, top - 1], 0), at([C[0] - 0.05 * wb, top + 0.24 * wb * ming], 0.05 * wb),
+        // the miter's corner, moved out so the curve the slope takes into the ear passes over it
+        at([x1 + 0.03 * wb, top + 0.03 * wb], 0.15 * wb),
+        at([x1 + 0.7 * ear, top - 0.22 * wb], 0.16 * wb), at([x1 + ear, top - 0.4 * wb], 0.16 * wb),
+        at([x1 + 0.7 * ear, top - 0.55 * wb], 0.12 * wb),
+        at([x1 - 1, top - 1.0 * wb], 0), at([x0 + 1, top - 1.0 * wb], 0),
       ]);
+      shoulders.push(roundedPoly(hull, hull.map((p) => radius.get(p) ?? 0)));
     }
   }
   if (loop === false && st.closed && curves.length > 1) {
@@ -2454,12 +2502,14 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
               const blocked = clearK ? Path_intersects(clearK, box) : false;
               box.delete();
               if (blocked) continue;
-              sf = [
+              // its apex is a point, but its foot, where the fall meets the bar's underside, is
+              // round (Hiragino's 三: a fifth of a stem), or every bar ended on a barb
+              sf = roundedPoly([
                 [P[0] - 1.8 * V * size, top - 1],
                 [P[0] - 0.3 * V * size, top + 1.0 * V * size],
                 [P[0] + 0.12 * V, bottom],
                 [P[0] - 1.8 * V * size, bottom + 1],
-              ];
+              ], [0, 0.03 * V, 0.18 * V, 0]);
               kinds.push([k, "beak"]);
               break;
             }
