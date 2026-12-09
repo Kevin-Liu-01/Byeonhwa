@@ -1299,11 +1299,10 @@ function hookWedge(C: Pt, Tin: Pt, a: Pt, w: number, s: Style, kind = "竖钩"):
 }
 
 /** A dot (点): a short straight stroke, touching at most one other, and no longer than
- * DOT_MAX: a longer one (贝's last 点 in 费, 头's) is drawn whole as a stroke. It falls to
- * the right like 永's first stroke, or is too short to be anything else, or is 心's left dot: a steep
- * hanzi stroke standing alone that falls left, too short for a 撇 and as wide as a stem in
- * Noto's heavy master. Straight means the chord is at least 0.9 of the length, since
- * thinning can curl a dot's ends. */
+ * DOT_MAX. It falls to the right like 永's first stroke, or is too short to be anything
+ * else, or is 心's left dot: a steep hanzi stroke standing alone that falls left, too short
+ * for a 撇 and as wide as a stem in Noto's heavy master. Straight means the chord is at
+ * least 0.9 of the length, since thinning can curl a dot's ends. */
 function isDot(st: Stroke, pts: Pt[], script = "han"): boolean {
   const ends = st.ends;
   const L = polyLength(pts);
@@ -1321,7 +1320,8 @@ function isDot(st: Stroke, pts: Pt[], script = "han"): boolean {
 }
 
 export const DOT_LEN = 2.4; // the longest a dot is drawn, in dot widths (the Latin i dot's, scaled)
-export const DOT_MAX = 350.0; // source units: the longest stroke read as a dot
+export const DOT_MAX = 460.0; // source units: the longest stroke read as a dot
+export const DOT_SPARE = 0.5; // source stems: the most of a long 点 a dot leaves undrawn past each end
 export const PEN_LIFT = 0.5; // a Gothic stroke's width where the pen leaves it, at a 撇's tail or a 提's end
 export const DOT_SHAPE = 1.7; // the shortest a dot is drawn, in its widths, before it narrows
 
@@ -1350,7 +1350,7 @@ function axis(pts: Pt[], n = 12): Pt[] {
 /** A dot as a teardrop, drawn straight from end to end: light where the brush lands, as
  * the Latin's contrast is (Garamond's taper, Katagami Sans's near even weight), and its
  * lower end as heavy as the Latin dot and shaped like it, round or square. */
-function drawDot(pts: Pt[], s: Style, punct = false, land: [Pt, Pt] | null = null, leaves = false, crosses = false): Path {
+function drawDot(pts: Pt[], s: Style, punct = false, land: [Pt, Pt] | null = null, leaves = false, crosses = false, least = 0): Path {
   if (pts[0][1] < last(pts)[1]) pts = reversed(pts); // top first: the heavy end is the lower one
   let c = axis(pts);
   // a Gothic dot is a short straight stroke cut at both ends (Hiragino Sans GB's 小 and 心):
@@ -1365,8 +1365,9 @@ function drawDot(pts: Pt[], s: Style, punct = false, land: [Pt, Pt] | null = nul
   // dot is no ball. A full stop keeps its round
   const D = punct ? D0 : Math.min(D0, Math.max(L / DOT_SHAPE, 0.75 * D0));
   // a cut Gothic dot runs about twice its width (Hiragino Sans GB's 小): drawn to a round
-  // dot's 2.4 widths, 小's dots read as strokes and Vision took 囉's 糸 for another
-  const most = (rnd || punct ? DOT_LEN : 2.0) * D;
+  // dot's 2.4 widths, 小's dots read as strokes and Vision took 囉's 糸 for another. A long
+  // 点 (头's last, 贝's in 费) runs to `least`, or most of its source is left undrawn
+  const most = Math.max((rnd || punct ? DOT_LEN : 2.0) * D, punct ? 0 : least);
   // a dot lands only on a stroke at least half as wide as it: a hairline (Katagami Serif's
   // bars) cannot hide a cut end, and the round end stays
   const lands = land !== null && styleWidth(s, degrees(Math.atan2(land[1][1], land[1][0]))) >= D / 2;
@@ -1442,13 +1443,15 @@ function drawDot(pts: Pt[], s: Style, punct = false, land: [Pt, Pt] | null = nul
 }
 
 export const MITER = 0.75; // widths: an acute corner's miter is cut square to its point this far from the corner
+export const VEE_MITER = 0.35; // widths: the same for a V sharper than 40 degrees inside
 
 /** The piece that fills a sharp corner: from the corner to the end of each segment's
  * outer edge and out to where those edges meet, or straight across past a miter of
  * three widths. An acute corner (幺's foot, where two strokes meet at 25 degrees) would
  * run out to a spike two widths long, which the source never draws: its point is cut
- * square to the corner's bisector MITER widths from the corner, and half a width for a V
- * sharper than 40 degrees inside, as Noto blunts it. A flat corner fills only between the
+ * square to the corner's bisector MITER widths from the corner, and VEE_MITER widths for a
+ * V sharper than 40 degrees inside, as Noto blunts it, so its point stays off the stroke
+ * beside it (李's 子 under 木, 屋's 厶 beside 尸). A flat corner fills only between the
  * two ends' outer corners. Two square ends that cross start the piece where they cross,
  * so no sliver opens between it and them. */
 function miter(Ca: Pt, ua: Pt, wa: number, Cb: Pt, ub: Pt, wb: number, flat = false): Pt[] {
@@ -1472,8 +1475,8 @@ function miter(Ca: Pt, ua: Pt, wa: number, Cb: Pt, ub: Pt, wb: number, flat = fa
     const BA = sub(B, A);
     const s_ = (BA[0] * ub[1] - BA[1] * ub[0]) / den;
     const M = add(A, mul(ua, s_));
-    // a V sharper than 40 degrees inside (会's 厶) is cut half a stroke from its corner
-    const reach = (Math.abs(turn(ua, ub)) < 140 ? MITER : 0.5) * Math.max(wa, wb);
+    // a V sharper than 40 degrees inside (会's 厶) is cut closer to its corner
+    const reach = (Math.abs(turn(ua, ub)) < 140 ? MITER : VEE_MITER) * Math.max(wa, wb);
     if (s_ > 0 && dist(M, C) < 3 * Math.max(wa, wb)) {
       if (dist(M, C) <= reach) return piece(A, M, B);
       const bis = unit(sub(M, C));
@@ -1823,6 +1826,8 @@ export const WOBBLE = 4.5; // face units: a segment whose median strays less tha
 export const BEND_EASE = 0.4; // stems: the spread over which a bend's widths are averaged
 export const STRAIGHT_EASE = 0.25; // stems: the same for a stroke that does not bend
 export const WARP_TURN = 90.0; // degrees: a curve turning more than this is squared by the face's warp
+export const SWEEP_TURN = 30.0; // degrees: a curve turning more than this, and no more than WARP_TURN, is smoothed
+export const SWEEP_SMOOTH = 5; // samples either way over which a sweep's headings are averaged
 export const JOIN_REACH = 45.0; // source units: about half of Noto's stem, past which a median's end bends
 
 /** The direction of the median segment nearest to P. */
@@ -2141,7 +2146,10 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
     const on = landOn?.[low] ?? null;
     const face = faceOf(s);
     const land: [Pt, Pt] | null = joins(low) && on ? [face(on[0]), unit(sub(face(add(on[0], on[1])), face(on[0])))] : null;
-    return { body: drawDot(pts, s, punct, land, joins(1 - low), crosses), sharp: new ck.Path(), kinds: [[null, "dot"]], serifs: new ck.Path(), line: pts };
+    // a dot is drawn to within DOT_SPARE source stems of each end of its source
+    const Ls = polyLength(st.pts);
+    const least = Ls > 0 ? (Math.max(0, Ls - 2 * DOT_SPARE * SOURCE_STEM) * polyLength(pts)) / Ls : 0;
+    return { body: drawDot(pts, s, punct, land, joins(1 - low), crosses, least), sharp: new ck.Path(), kinds: [[null, "dot"]], serifs: new ck.Path(), line: pts };
   }
   const square = s.square * (s.script_square.find((e) => e[0] === script)?.[1] ?? 1.0);
   const hooks = new Map<number, Hook>();
@@ -2251,6 +2259,9 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
     const bent = totalTurn(c) > WARP_TURN || loop;
     // a Myungjo ㅇ is a round ring: a Ming-like input's squared o would square it into lumps
     if (bent) c = warp(c, loop && script === "hangul" ? square * (1 - mingness(s)) : square, loop);
+    // a sweep's headings are smoothed, not squared: thinning curls its last few points (a
+    // 捺's foot), and its end, cut across the heading they give, stood askew to its body
+    else if (totalTurn(c) > SWEEP_TURN) c = warp(c, 0, loop, SWEEP_SMOOTH);
     curves.push(c);
     bends.push(totalTurn(c) > 60 || loop);
   }
@@ -2744,6 +2755,17 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
           const [rl, rr] = clearReach(clearK, (a, b) => toWorld(serif(wl, s.stem, a, b, foot.depth, foot.tip), P, [0.0, -1.0], [1.0, 0.0]),
                                       foot.reach_left, foot.reach_right);
           sf = toWorld(serif(wl, s.stem, rl, rr, foot.depth, foot.tip), P, [0.0, -1.0], [1.0, 0.0]);
+          // a slab's square corner stands out past the 捺's slanted edge, a part clearReach does
+          // not read: where it runs into the ground beside the stroke (困's 木 in its box), the
+          // foot goes and the 捺 ends cut level
+          if (clearK && !clearK.isEmpty()) {
+            const sh = new Shape();
+            ribbon(sh, c, k === 0 ? widths[0] : last(widths));
+            const own = sh.path(), fp = polyPath(sf), past = op(fp, own, ck.PathOp.Difference);
+            const hit = op(past, clearK, ck.PathOp.Intersect);
+            if (!hit.isEmpty()) sf = null;
+            for (const q of [own, fp, past, hit]) q.delete();
+          }
         }
       }
       if (angle !== null) {
