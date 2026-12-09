@@ -26,13 +26,14 @@ source on a raster at the finale's size on a 390-wide phone, in device pixels at
   - jogs: where strokes meet, the outline runs on without a step, a nick or a spike
     (render.outline_jogs, read on the outline itself, not a raster).
 
-Ink outside, balls, spurs and jogs are read on the port drawn without the input's serifs
-and beaks, which the input adds on purpose. The second check reads each finale word with macOS
-Vision (port/ocr.swift), from the source and from every port, at five sizes around the
-phone's, for the scripts Vision reads; the most common read stands. port/story.py runs both
-on every finale row and the gate on every cloud glyph. Run alone, this script checks the
-finale rows of every input in about a minute, prints one line per script and input, and
-draws the rows into proofs/legible/ with gate.json beside them.
+Ink outside, balls, spurs and jogs are read on the port drawn without the input's serifs and
+beaks, which the input adds on purpose, and a jog counts only where the port has it too. The
+second check reads each finale word with macOS Vision (port/ocr.swift), from the source and
+from every port, at five sizes around the phone's, for the scripts Vision reads; the most
+common read stands. port/story.py runs both on every finale row and the gate on every cloud
+glyph. Run alone, this script checks the finale rows of every input in about a minute,
+prints one line per script and input, and draws the rows into proofs/legible/ with gate.json
+beside them.
 """
 
 from __future__ import annotations
@@ -263,6 +264,20 @@ def curled_starts(medians) -> list[tuple[np.ndarray, int]]:
     return out
 
 
+def _from_end(pts, e, length: float) -> tuple[np.ndarray, np.ndarray]:
+    """A median cut `length` along it from its end at e: the stretch at e, and the rest."""
+    p = np.asarray(pts, float)
+    if math.dist(p[0], e) > math.dist(p[-1], e):
+        p = p[::-1]
+    seg = np.hypot(*np.diff(p, axis=0).T)
+    run = np.r_[0.0, np.cumsum(seg)]
+    if run[-1] <= length:
+        return p, p[:0]
+    j = int(np.searchsorted(run, length))
+    cut = p[j - 1] + (length - run[j - 1]) / seg[j - 1] * (p[j] - p[j - 1])
+    return np.vstack([p[:j], cut]), np.vstack([cut, p[j:]])
+
+
 def trace(pts, f: Frame) -> np.ndarray:
     """A median's pixels: its line sampled every half pixel."""
     out = np.zeros((f.h, f.w), bool)
@@ -384,20 +399,39 @@ def check(port: skia.Path, plain: skia.Path, source: skia.Path, s, medians=None,
     if medians:
         v.missing = missing(medians, near_p, f, ws) / f.k / max(ws / f.k, 1e-6)
         # a serif's reach or a beak (ink the port has and its bare drawing lacks) at a
-        # curled start. Serif ink belongs to the median it lies nearest: a neighbour's serif
-        # (母's stem head beside its dot's start) is not on the curled start
+        # curled start. Each piece of serif ink belongs to the line nearest where it grows
+        # out of the bare drawing, and a curled median's stretch of one stroke at its curled
+        # end is a line of its own: a neighbour's serif (母's stem head beside its dot, 布's
+        # foot under 巾's hook) and the serif at the median's other end (丽's 冂 runs from its
+        # left foot to its hook) are not on the curled start
         curls = curled_starts(medians)
-        serif = P & ~f.draw(bare()) if curls and bare is not None else np.zeros_like(P)
-        if serif.any():
-            own = np.argmin(np.stack([dist_to(trace(pts, f)) for pts, _ in medians]), axis=0)
+        B = f.draw(bare()) if curls and bare is not None else None
+        lab, n = components(P & ~B) if B is not None else (None, 0)
+        if n:
+            lines = [(pts, i) for i, (pts, _) in enumerate(medians)]
+            for e, i in curls:
+                head, rest = _from_end(medians[i][0], e, stroke_width(s))
+                lines[i] = (rest, i) if len(rest) > 1 else (head, -1 - i)
+                lines.append((head, -1 - i))
+            tags = np.array([tag for _, tag in lines])
+            own = tags[np.argmin(np.stack([dist_to(trace(pts, f)) for pts, _ in lines]), axis=0)]
+            root = dist_to(B) <= 1.5
+            owner = np.zeros(n + 1, int)  # a curled end's tag is negative
+            for c in range(1, n + 1):
+                piece = lab == c
+                vals, cnt = np.unique(own[piece & root] if (piece & root).any() else own[piece], return_counts=True)
+                owner[c] = vals[cnt.argmax()]
             yy, xx = np.mgrid[0:f.h, 0:f.w]
             for e, i in curls:
                 px, py = (e[0] - f.left) * f.k, (f.top - e[1]) * f.k
-                near_e = serif & (own == i) & (np.hypot(xx - px, yy - py) <= 1.25 * wp)
+                near_e = (owner[lab] == -1 - i) & (np.hypot(xx - px, yy - py) <= 1.25 * wp)
                 if near_e.sum() / css >= SPECK:
                     v.curled += 1
     v.dent = knot_dent(port, source, s) if knots else 0.0
-    v.jogs = outline_jogs(plain)
+    # a jog counts where the port has one too, within half a stroke: a step the plain
+    # drawing leaves where the port's serif stands (線's 糸) is not drawn
+    pj = [(x, y) for x, y, _ in outline_jogs(port)]
+    v.jogs = [j for j in outline_jogs(plain) if any(math.dist(j[:2], q) <= stroke_width(s) / 2 for q in pj)]
     thick_p = opening(Q, THICK * wm)
     thick_s = opening(S, SOURCE_THICK * ws)
     v.balls = _largest(thick_p & (dist_to(thick_s) > wp / 2)) / css if thick_p.any() else 0.0
@@ -544,8 +578,9 @@ def medians_in_face(meds, s, ch: str, advance: float) -> list:
 
 
 def plain_style(s):
-    """The style without the input's serifs and beaks."""
-    return replace(s, head=None, foot=None, beak=0.0)
+    """The style without the input's serifs and beaks. A Ming head keeps its cut and loses
+    its ear, as Ming's head serif."""
+    return replace(s, head=None, foot=None, beak=0.0, ming_ear=0.0)
 
 
 def bare_style(s):
@@ -553,7 +588,7 @@ def bare_style(s):
     differs from the port only by its serifs' reach and its beaks, since a serif input still
     splits its roofs (宀) and blocks its legs."""
     bare = lambda spec: dict(spec, reach_left=0.0, reach_right=0.0) if spec else spec
-    return replace(s, head=bare(s.head), foot=bare(s.foot), beak=0.0)
+    return replace(s, head=bare(s.head), foot=bare(s.foot), beak=0.0, ming_ear=0.0)
 
 
 # ---- Vision ------------------------------------------------------------------------------

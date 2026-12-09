@@ -204,6 +204,7 @@ export interface Style {
   dot_taper: number; // a dot's light end, in dot widths: the Latin's stroke contrast
   terminals: Terminal[];
   script_square: [string, number][]; // share of the curve warp
+  ming_ear?: number; // Ming's head ear past the stem, share of its reach; 0 draws none. Default 1
 }
 
 /** The measures styleFrom reads from measure() of a Latin font. */
@@ -2826,7 +2827,7 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
           const head = (ear: number): Pt[] =>
             toWorld(([[0, 0], [1.24, -0.18], [1.38, -0.2], [1.47, -0.24], [1.51, -0.3], [1.5, -0.36], [1.44, -0.42], [1.0, -0.69], [0, -0.69]] as Pt[])
               .map(([x, y]): Pt => [w * (x > 1 ? 1 + (out(x) - 1) * ear : x) - w / 2, -((w / 2) * fall * ming + w * y * (x > 0 ? ming : 1))]), P, uu, acr);
-          let pts = head(1);
+          let pts = head(s.ming_ear ?? 1);
           if (clearK) {
             const hp = polyPath(pts);
             if (Path_intersects(clearK, hp)) pts = head(0);

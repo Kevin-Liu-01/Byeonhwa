@@ -45,6 +45,7 @@ class Style:
     dot_taper: float = 0.45  # a dot's light end, in dot widths: the Latin's stroke contrast
     terminals: tuple = ()  # (out degrees, cut degrees or None, thickness share, ball or 0, key) per Latin terminal
     script_square: tuple = (("han", 1.0), ("hangul", 1.0), ("kana", 0.35), ("other", 0.0), ("latin", 1.0))  # share of the curve warp; other scripts keep the source's curves
+    ming_ear: float = 1.0  # Ming's head ear past the stem, share of its reach; 0 draws none
 
     def width(self, angle: float) -> float:
         """Straight strokes: the measured stem, bar and diagonals, by line angle."""
