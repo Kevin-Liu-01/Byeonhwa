@@ -1247,6 +1247,7 @@ export const RISING = ["斜钩", "卧钩", "竖弯钩"];
 export const HOOK_THROAT = 0.5; // how far a hook's throat bows toward the stem's inner corner, from the chord
 export const HOOK_ROOT = 0.9; // strokes: the highest a hook's throat leaves the stem, above its corner
 export const HOOK_CORNER = 0.5; // source strokes: the farthest a hook's corner sits from the median
+export const HOOK_ROUND = 0.5; // strokes: how much rounder than half a stroke a sans hook's outer corner turns
 export const TAPER_REACH = 1.5; // stems: how far a stroke leaving another sideways widens back to full
 export const ACUTE_SHARE = 0.7; // of the stroke it leaves: the widest a stroke leaving another alongside starts
 export const ACUTE_REACH = 4.0; // stems: how far that stroke widens back to full
@@ -1254,11 +1255,13 @@ export const CLIP_SLANT = 15.0; // degrees from upright: the least a stroke lean
 export const END_GAP = 0.3; // source stems: the least gap a free end keeps from a stroke the source stops it short of
 export const LANDED = 0.4; // source stems: a free end this near its own stroke's median, clear of END_APART, runs into it in the source
 export const END_APART = 0.5; // source stems: a free end this far from another stroke's median stops short of it in the source
+export const APART_LEAST = 0.2; // source stems: two facing free ends at least this far apart are two strokes with a gap between
 
 /** A hook as a wedge: from the stem's outer corner, rounded about C, its underside runs
  * to the tip; its top leaves the stem's inner edge up to HOOK_ROOT strokes above C and bows
- * into the tip. The tip is cut like the Latin j's tail and as thick as it, scaled. */
-function hookWedge(C: Pt, Tin: Pt, a: Pt, w: number, s: Style, kind = "竖钩"): Pt[] {
+ * into the tip. The tip is cut like the Latin j's tail and as thick as it, scaled. Also
+ * returns the stem's corner outside a round turn, which the stem gives up, or null. */
+function hookWedge(C: Pt, Tin: Pt, a: Pt, w: number, s: Style, kind = "竖钩"): [Pt[], Pt[] | null] {
   // a Ming-like input draws Ming's hook (Hiragino Mincho's 了): its top leaves the stem low
   // and runs out level, never dipping, and its underside sweeps level from the stem's rounded
   // heel before it rises to the tip. A sans input keeps Noto's deep throat and straight
@@ -1294,15 +1297,23 @@ function hookWedge(C: Pt, Tin: Pt, a: Pt, w: number, s: Style, kind = "竖钩"):
   const quad = (p: Pt, q: Pt, c: Pt, k = 12) =>
     linspace(0, 1, k).map((u): Pt => [(1 - u) ** 2 * p[0] + 2 * (1 - u) * u * c[0] + u * u * q[0], (1 - u) ** 2 * p[1] + 2 * (1 - u) * u * c[1] + u * u * q[1]]);
   const throat = quad(inner, top, ctl);
-  // the outer corner turns on a quarter circle about C, as the source's does, so the
-  // hook's root is as heavy as the source's and no heavier (月's 横折钩)
-  const arc = linspace(Math.PI / 2, 0, 7).map((f): Pt => add(C, mul(add(mul(n, -Math.cos(f)), mul(a, Math.sin(f))), w / 2)));
+  // the outer corner turns on a quarter circle, as the source's does, so the hook's root is
+  // as heavy as the source's and no heavier (月's 横折钩). Noto's sans hook turns down and
+  // back on a radius of about a stroke (用's, 也's, 小's): a corner as round as half a stroke
+  // left the root a square block heavier than the source's, so a sans input's hook turns
+  // HOOK_ROUND of a stroke wider, and the stem's own corner outside that turn goes (the
+  // trim). A Ming-like input's hook, a rising hook and a serif roof's 横钩 stay sharp
+  const rho = RISING.includes(kind) || kind === "横钩" ? 0 : HOOK_ROUND * w * Math.max(0, 1 - 2 * m);
+  const Cr = add(C, add(mul(a, -rho), mul(n, rho)));
+  const arc = linspace(Math.PI / 2, 0, 7 + Math.round(rho / 8)).map((f): Pt => add(Cr, mul(add(mul(n, -Math.cos(f)), mul(a, Math.sin(f))), w / 2 + rho)));
+  const K = add(C, mul(sub(a, n), w / 2 + 2));
+  const trim = rho > 0.1 * w ? [...arc, K] : null;
   // the underside runs from the tip back to the bottom of that arc: straight for a sans, and
   // for a Ming-like input level out of the heel first, so heel, underside and tip are one sweep
   const heel = arc[0];
   const level = add(heel, mul(n, dot(sub(bot, heel), n)));
   const under = quad(bot, heel, add(mul(add(bot, heel), 0.5 * (1 - m)), mul(level, m)));
-  return [...throat, ...under.slice(0, -1), ...arc, sub(edge, mul(a, w))]; // up the stem past the rounded corner
+  return [[...throat, ...under.slice(0, -1), ...arc, sub(edge, mul(a, w + rho))], trim]; // up the stem past the rounded corner
 }
 
 /** A dot (点): a short straight stroke, touching at most one other, and no longer than
@@ -1986,6 +1997,75 @@ function reachEnds(strokes: Stroke[], drawn: Drawn[], s: Style): Map<number, Str
   return out;
 }
 
+/** Two free ends that face each other across a short gap (ㅉ's two bars) keep a gap in the
+ * port. Heavier strokes, ball terminals and entry serifs ran the bars together and shut the
+ * room between the two ㅈ. Each end draws back along its stroke by half of what the gap lacks,
+ * so END_GAP of a source stem lies between their inks. Returns the strokes that changed. */
+function apart(strokes: Stroke[], drawn: Drawn[], s: Style): Map<number, Stroke> {
+  const ck = CK(), face = faceOf(s), out = new Map<number, Stroke>();
+  const g = END_GAP * SOURCE_STEM;
+  const work = strokes.map((st) => st.pts);
+  const free = (i: number, k: number) => !strokes[i].closed && strokes[i].pts.length >= 2 && strokes[i].ends[k] === "free";
+  // an end and the way out of it, read over its last half stem
+  const endOf = (i: number, k: number): [Pt, Pt] => {
+    const q = k === 0 ? strokes[i].pts : reversed(strokes[i].pts);
+    const sl = runLengths(q);
+    return [q[0], unit(sub(q[0], at(q, sl, Math.min(0.5 * SOURCE_STEM, last(sl)))))];
+  };
+  const inks = drawn.map((d) => op(d.body, d.sharp, ck.PathOp.Union));
+  strokes.forEach((_, i) => {
+    for (let j = i + 1; j < strokes.length; j++) {
+      for (const ki of [0, 1]) {
+        for (const kj of [0, 1]) {
+          if (!free(i, ki) || !free(j, kj)) continue;
+          const [Pi, ui] = endOf(i, ki), [Pj, uj] = endOf(j, kj);
+          const d = dist(Pi, Pj);
+          if (d < APART_LEAST * SOURCE_STEM || d > 1.5 * SOURCE_STEM) continue;
+          const w = unit(sub(Pj, Pi));
+          if (dot(ui, w) < Math.cos(radians(20)) || dot(uj, neg(w)) < Math.cos(radians(20))) continue;
+          // the inks' reach toward each other, along the line from end to end, within a
+          // stem of it
+          const Fi = face(Pi), Fj = face(Pj), a = unit(sub(Fj, Fi)), n: Pt = [-a[1], a[0]], L = dist(Fi, Fj);
+          const strip = polyPath([
+            add(sub(Fi, mul(a, 1.5 * s.stem)), mul(n, s.stem)), add(add(Fj, mul(a, 1.5 * s.stem)), mul(n, s.stem)),
+            sub(add(Fj, mul(a, 1.5 * s.stem)), mul(n, s.stem)), sub(sub(Fi, mul(a, 1.5 * s.stem)), mul(n, s.stem)),
+          ]);
+          const reach = (ink: Path, sign: number): number | null => {
+            const p = op(ink, strip, ck.PathOp.Intersect);
+            if (p.isEmpty()) {
+              p.delete();
+              return null;
+            }
+            p.transform([a[0], a[1], 0, -a[1], a[0], 0, 0, 0, 1]);
+            const [x0, , x1] = p.computeTightBounds();
+            p.delete();
+            return sign > 0 ? x1 - dot(a, Fi) : dot(a, Fj) - x0;
+          };
+          const ri = reach(inks[i], 1), rj = reach(inks[j], -1);
+          strip.delete();
+          if (ri === null || rj === null) continue;
+          const gap = L - ri - rj;
+          if (gap >= g) continue;
+          const need = Math.min((g - gap) / 2 + 1, 0.4 * s.stem);
+          for (const [m, k, u] of [[i, ki, ui], [j, kj, uj]] as [number, number, Pt][]) {
+            const t = need / Math.max(Math.hypot(u[0] * s.sx, u[1] * s.sy), 1e-6);
+            const q = k === 0 ? work[m] : reversed(work[m]);
+            const sl = runLengths(q);
+            if (last(sl) < 2 * SOURCE_STEM) continue;
+            const cut = [at(q, sl, t), ...q.filter((_, x) => sl[x] > t)];
+            work[m] = k === 0 ? cut : reversed(cut);
+          }
+        }
+      }
+    }
+  });
+  inks.forEach((p) => p.delete());
+  work.forEach((pts, i) => {
+    if (pts !== strokes[i].pts) out.set(i, { ...strokes[i], pts });
+  });
+  return out;
+}
+
 /** Two joined ends that meet (子's 撇 and vertical) make a corner, as a 横折 does inside
  * one stroke, and get the same miter: the outer edges run on until they meet. A free end
  * is left out, since its own cut does not follow the miter. Returns, per stroke, the piece
@@ -2608,6 +2688,7 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
   // takes one: the lower end (the right one when both sit level), or the upper end of a
   // short straight stroke rising to the right (提), which is written upward
   const cuts: { k: number; poly: Pt[]; r: number }[] = [], extras: Extra[] = shoulders.map((pts): Extra => ({ kind: "poly", pts }));
+  const trims: Pt[][] = []; // the stem's corners outside a hook's round turn
   if (!st.closed) {
     const e0 = curves[0][0], e1 = last(last(curves));
     const chord = e1[0] >= e0[0] ? sub(e1, e0) : sub(e0, e1); // left to right
@@ -2630,7 +2711,11 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
       const hk = hooks.get(k);
       if (hk) {
         kinds.push([k, hk.kind]);
-        if (hk.mode === "wedge") extras.push({ kind: "poly", pts: hookWedge(hk.C, hk.T, hk.a, w, s, hk.kind) });
+        if (hk.mode === "wedge") {
+          const [wedge, trim] = hookWedge(hk.C, hk.T, hk.a, w, s, hk.kind);
+          extras.push({ kind: "poly", pts: wedge });
+          if (trim) trims.push(trim);
+        }
         continue;
       }
       const near = k === 0 ? c.slice(0, nearN) : c.slice(-nearN);
@@ -3004,6 +3089,11 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
       ep.delete();
     }
   }
+  for (const trim of trims) {
+    const tp = polyPath(trim);
+    path = opInto(path, tp, ck.PathOp.Difference);
+    tp.delete();
+  }
   // the line runs on into each hook drawn as a wedge, whose arm the stem was cut short of
   const h0 = hooks.get(0), h1 = hooks.get(1);
   const line = [...(h0 && h0.mode === "wedge" ? [h0.T] : []), ...curves.flat(), ...(h1 && h1.mode === "wedge" ? [h1.T] : [])];
@@ -3186,6 +3276,13 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
   }
   if (script === "hangul") {
     for (const [i, st] of ringRoom(strokes, drawn, s)) {
+      strokes[i] = st;
+      freeDrawn(drawn[i]);
+      drawn[i] = drawStroke(st, s, script, punct, null, null, butted[i], crossing[i], inner[i]);
+    }
+  }
+  if (cjk) {
+    for (const [i, st] of apart(strokes, drawn, s)) {
       strokes[i] = st;
       freeDrawn(drawn[i]);
       drawn[i] = drawStroke(st, s, script, punct, null, null, butted[i], crossing[i], inner[i]);
