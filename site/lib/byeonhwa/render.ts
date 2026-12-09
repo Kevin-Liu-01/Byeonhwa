@@ -840,6 +840,12 @@ export function cornerRound(src: Path, radius: number): Path {
 
 // ---- geometry ----------------------------------------------------------------------------
 
+/** The radius of the circle through three points: Infinity when they are in a line. */
+function circumradius(a: Pt, b: Pt, c: Pt): number {
+  const area2 = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  return area2 > 1e-9 ? (dist(a, b) * dist(b, c) * dist(a, c)) / (2 * area2) : Infinity;
+}
+
 /** Signed turn in degrees from direction a to direction b. */
 function turn(a: Pt, b: Pt): number {
   return degrees(Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]));
@@ -850,10 +856,23 @@ function unit(v: Pt): Pt {
   return n > 1e-9 ? [v[0] / n, v[1] / n] : [1.0, 0.0];
 }
 
+export const SNAP_ROUND = 0.35; // source stems: the least radius on which a median turns round, read ROUND_BEND stems each way
+
 /** A skeleton cuts every corner with a short slanted segment: put the corner back where
- * the two strokes' lines meet. */
+ * the two strokes' lines meet. Where the median turns round (风's U under its hook, on 0.41
+ * stems), every segment is short, and snapping them one by one ran the turn to a point that
+ * the corner's miter drew as a keel below the source's curve. A turn whose median, read
+ * ROUND_BEND stems each way, runs on a radius of SNAP_ROUND stems or more stays round: thinning
+ * turns a sharp corner's median on 0.2 to 0.3 stems (口's, 幺's 撇折). */
 function snap(pts0: Pt[], closed: boolean, short: number): Pt[] {
   const pts: Pt[] = pts0.map((p) => [p[0], p[1]]);
+  const sl0 = runLengths(pts0), w = ROUND_BEND * SOURCE_STEM;
+  const round = (P: Pt): boolean => {
+    if (closed) return false;
+    const s = along(P, pts0)[1];
+    if (s < w || last(sl0) - s < w) return false;
+    return circumradius(at(pts0, sl0, s - w), at(pts0, sl0, s), at(pts0, sl0, s + w)) >= SNAP_ROUND * SOURCE_STEM;
+  };
   let changed = true;
   while (changed && pts.length >= 4) {
     changed = false;
@@ -871,6 +890,7 @@ function snap(pts0: Pt[], closed: boolean, short: number): Pt[] {
         const s = ((c[0] - a[0]) * v[1] - (c[1] - a[1]) * v[0]) / den;
         const x = add(a, mul(u, s));
         if (dist(x, b) > 3 * short) continue;
+        if (round(b) && round(c)) continue;
         const j = (i + 1) % n;
         pts[i % n] = x;
         pts.splice(j, 1);
