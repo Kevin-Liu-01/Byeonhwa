@@ -1569,8 +1569,11 @@ function cornerAt(q: Pt[], sl: number[], from: number, to: number): number {
  * be cut across the stroke it meets, and a free end would be classed by the bend. Each end
  * is put back on the line its stroke runs along before it. A free end is straightened only
  * at a stroke's start, where that stroke ran straight and the bend is under 60 degrees:
- * a finish keeps its tail (a 捺's flat foot), and hooks and kana curves keep their bends. */
-function straighten(st: Stroke, reach: number, longJoins = false): Stroke {
+ * a finish keeps its tail (a 捺's flat foot), and hooks and kana curves keep their bends.
+ * Ends are read on strokes 4.5 reaches long and more. With shortJoins, a joined end is read
+ * on strokes 3 reaches long: a dot that lands on a bar (帝's 丷) bends back into it, and a
+ * sans dot drawn along the bend lands on a foot wider than its stroke. */
+function straighten(st: Stroke, reach: number, longJoins = false, shortJoins = false): Stroke {
   if (st.closed || st.pts.length < 3) return st;
   let pts = st.pts;
   const e0 = pts[0], e1 = last(pts);
@@ -1578,7 +1581,7 @@ function straighten(st: Stroke, reach: number, longJoins = false): Stroke {
   for (const k of [0, 1]) {
     let q = k === 0 ? pts : reversed(pts);
     const sl = runLengths(q);
-    if (last(sl) < 4.5 * reach) continue;
+    if (last(sl) < (shortJoins && st.ends[k] !== "free" ? 3 : 4.5) * reach) continue;
     let r = reach;
     if (longJoins && st.ends[k] !== "free" && last(sl) >= 4.5 * 1.6 * reach) {
       // a long stroke bends into what it meets over more (你's vertical), where it ran
@@ -1895,8 +1898,9 @@ function freeDrawn(d: Drawn) {
  * around it in the source. The port's heavier strokes can close that room, and the ring
  * and the bar fuse into one thick mass. Above its top and below its bottom, the ring keeps
  * RING_ROOM of a stem clear of other ink: it is squashed toward its middle by what it
- * lacks. A ring that would give up more than RING_SQUASH of its height sits that tight in
- * the source, and stays. Returns the rings that changed. */
+ * lacks. A stroke with an end on the ring (ㅗ's upright under ㅎ in 홰) is joined to it,
+ * and the ring keeps no room from it. A ring that would give up more than RING_SQUASH of
+ * its height sits that tight in the source, and stays. Returns the rings that changed. */
 function ringRoom(strokes: Stroke[], drawn: Drawn[], s: Style): Map<number, Stroke> {
   const face = faceOf(s), out = new Map<number, Stroke>();
   const want = RING_ROOM * s.stem;
@@ -1916,7 +1920,9 @@ function ringRoom(strokes: Stroke[], drawn: Drawn[], s: Style): Map<number, Stro
     });
     const fill = Math.abs(area) / 2 / Math.max((x1 - x0) * H, 1e-9);
     if (fill > RING_FILL) return;
-    const others = drawn.filter((_, j) => j !== i).map((d) => d.body);
+    const ring = [...st.pts, st.pts[0]];
+    const onRing = (o: Stroke) => !o.closed && [0, 1].some((k) => o.ends[k] !== "free" && along(k === 0 ? o.pts[0] : last(o.pts), ring)[0] < 0.5 * SOURCE_STEM);
+    const others = drawn.filter((_, j) => j !== i && !onRing(strokes[j])).map((d) => d.body);
     const inOthers = (x: number, y: number) => others.some((b) => b.contains(x, y));
     const mine = drawn[i].body;
     // the room the port leaves beyond the ring's edge at x, going dir (1 up, -1 down), from
@@ -3215,7 +3221,8 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
   const ck = CK();
   const s = thinned(s0, strokes0, ch);
   const cjk = !["other", "latin"].includes(scriptOf(ch));
-  let strokes = crossings(strokes0.map(despur)).map((st) => straighten(st, JOIN_REACH, cjk));
+  // a Ming dot is drawn thin into its bar, and read along a short stroke its edge kinks
+  let strokes = crossings(strokes0.map(despur)).map((st) => straighten(st, JOIN_REACH, cjk, cjk && mingness(s) < 0.4));
   if (cjk) strokes = corners(meets(through(strokes))); // letters keep the strokes thinning gives
   if (cjk) strokes = landed(strokes);
   if (s.foot && scriptOf(ch) === "han") strokes = roofs(strokes);
