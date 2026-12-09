@@ -1298,8 +1298,9 @@ function hookWedge(C: Pt, Tin: Pt, a: Pt, w: number, s: Style, kind = "竖钩"):
   return [...throat, ...under.slice(0, -1), ...arc, sub(edge, mul(a, w))]; // up the stem past the rounded corner
 }
 
-/** A dot (点): a short straight stroke, touching at most one other. It falls to the right
- * like 永's first stroke, or is too short to be anything else, or is 心's left dot: a steep
+/** A dot (点): a short straight stroke, touching at most one other, and no longer than
+ * DOT_MAX: a longer one (贝's last 点 in 费, 头's) is drawn whole as a stroke. It falls to
+ * the right like 永's first stroke, or is too short to be anything else, or is 心's left dot: a steep
  * hanzi stroke standing alone that falls left, too short for a 撇 and as wide as a stem in
  * Noto's heavy master. Straight means the chord is at least 0.9 of the length, since
  * thinning can curl a dot's ends. */
@@ -1307,7 +1308,7 @@ function isDot(st: Stroke, pts: Pt[], script = "han"): boolean {
   const ends = st.ends;
   const L = polyLength(pts);
   const joined = ends.filter((e) => e === "joined").length;
-  if (ends.includes("junction") || joined > 1 || L > 460 || (joined && L > 250)) return false;
+  if (ends.includes("junction") || joined > 1 || L > DOT_MAX || (joined && L > 250)) return false;
   if (L < 60) return true; // a lone dot (．・：)
   if (dist(last(pts), pts[0]) < 0.9 * L) return false;
   const [top, low] = pts[0][1] > last(pts)[1] ? [pts[0], last(pts)] : [last(pts), pts[0]];
@@ -1320,6 +1321,7 @@ function isDot(st: Stroke, pts: Pt[], script = "han"): boolean {
 }
 
 export const DOT_LEN = 2.4; // the longest a dot is drawn, in dot widths (the Latin i dot's, scaled)
+export const DOT_MAX = 350.0; // source units: the longest stroke read as a dot
 export const PEN_LIFT = 0.5; // a Gothic stroke's width where the pen leaves it, at a 撇's tail or a 提's end
 export const DOT_SHAPE = 1.7; // the shortest a dot is drawn, in its widths, before it narrows
 
@@ -1446,14 +1448,26 @@ export const MITER = 0.75; // widths: an acute corner's miter is cut square to i
  * three widths. An acute corner (幺's foot, where two strokes meet at 25 degrees) would
  * run out to a spike two widths long, which the source never draws: its point is cut
  * square to the corner's bisector MITER widths from the corner, and half a width for a V
- * sharper than 40 degrees inside, as Noto blunts it. */
-function miter(Ca: Pt, ua: Pt, wa: number, Cb: Pt, ub: Pt, wb: number): Pt[] {
+ * sharper than 40 degrees inside, as Noto blunts it. A flat corner fills only between the
+ * two ends' outer corners. Two square ends that cross start the piece where they cross,
+ * so no sliver opens between it and them. */
+function miter(Ca: Pt, ua: Pt, wa: number, Cb: Pt, ub: Pt, wb: number, flat = false): Pt[] {
   const left = ua[0] * ub[1] - ua[1] * ub[0] < 0; // a right turn puts the outer side on the left
   const na = mul([-ua[1], ua[0]], left ? 1 : -1);
   const nb = mul([-ub[1], ub[0]], left ? 1 : -1);
   const A = add(Ca, mul(na, wa / 2)), B = add(Cb, mul(nb, wb / 2));
   const den = ua[0] * ub[1] - ua[1] * ub[0];
   const C: Pt = [(Ca[0] + Cb[0]) / 2, (Ca[1] + Cb[1]) / 2];
+  // where the two square ends cross on their inner halves
+  let X: Pt | null = null;
+  const nden = na[0] * nb[1] - na[1] * nb[0];
+  if (Math.abs(nden) > 1e-6) {
+    const d = sub(Cb, Ca);
+    const sa = (d[0] * nb[1] - d[1] * nb[0]) / nden, sb = (d[0] * na[1] - d[1] * na[0]) / nden;
+    if (-wa / 2 <= sa && sa <= 0 && -wb / 2 <= sb && sb <= 0) X = add(Ca, mul(na, sa));
+  }
+  const piece = (...q: Pt[]): Pt[] => [X ?? C, ...q];
+  if (flat) return piece(A, B);
   if (Math.abs(den) > 1e-6) {
     const BA = sub(B, A);
     const s_ = (BA[0] * ub[1] - BA[1] * ub[0]) / den;
@@ -1461,17 +1475,17 @@ function miter(Ca: Pt, ua: Pt, wa: number, Cb: Pt, ub: Pt, wb: number): Pt[] {
     // a V sharper than 40 degrees inside (会's 厶) is cut half a stroke from its corner
     const reach = (Math.abs(turn(ua, ub)) < 140 ? MITER : 0.5) * Math.max(wa, wb);
     if (s_ > 0 && dist(M, C) < 3 * Math.max(wa, wb)) {
-      if (dist(M, C) <= reach) return [C, A, M, B];
+      if (dist(M, C) <= reach) return piece(A, M, B);
       const bis = unit(sub(M, C));
       const depth = (q: Pt) => dot(sub(q, C), bis);
       if (depth(A) < reach && depth(B) < reach) {
         const A2 = add(A, mul(sub(M, A), (reach - depth(A)) / (depth(M) - depth(A))));
         const B2 = add(B, mul(sub(M, B), (reach - depth(B)) / (depth(M) - depth(B))));
-        return [C, A, A2, B2, B];
+        return piece(A, A2, B2, B);
       }
     }
   }
-  return [C, A, B];
+  return piece(A, B);
 }
 
 const SPUR_TIP = 0.25; // source stems: the longest a skeleton's spur into a turn's outer corner runs
@@ -1807,6 +1821,8 @@ export const FLATTEST = 40.0; // degrees: the least angle a cut end makes with i
 export const ENTRY_SPUR = 33.0; // degrees: a stroke's start turning less is the source's slanted entry cut; more, its own curl
 export const WOBBLE = 4.5; // face units: a segment whose median strays less than this from its chord is straight
 export const BEND_EASE = 0.4; // stems: the spread over which a bend's widths are averaged
+export const STRAIGHT_EASE = 0.25; // stems: the same for a stroke that does not bend
+export const WARP_TURN = 90.0; // degrees: a curve turning more than this is squared by the face's warp
 export const JOIN_REACH = 45.0; // source units: about half of Noto's stem, past which a median's end bends
 
 /** The direction of the median segment nearest to P. */
@@ -1924,7 +1940,10 @@ function cornerPieces(strokes: Stroke[], drawn: Drawn[], s: Style): Map<number, 
       const straightOn = ends.some(([n, Pn, un, jn], c) => c !== a && c !== b && jn && n !== i && n !== j && dist(Pn, Pi) <= 0.6 * s.stem
         && (Math.abs(turn(un, neg(ui))) < 25 || Math.abs(turn(un, neg(uj))) < 25));
       if (straightOn) continue;
-      const piece = polyPath(miter(Pi, ui, width(i, Pi, ui), Pj, neg(uj), width(j, Pj, uj)));
+      // two ends that both arrive heading down meet in a V below (ㅆ's and ㅉ's inner legs),
+      // and thinning ran both medians into its point: a miter would draw a second point under it
+      const vee = ui[1] < -0.5 && uj[1] < -0.5;
+      const piece = polyPath(miter(Pi, ui, width(i, Pi, ui), Pj, neg(uj), width(j, Pj, uj), vee));
       const prev = out.get(i);
       if (prev) {
         out.set(i, op(prev, piece, ck.PathOp.Union));
@@ -1943,7 +1962,9 @@ function cornerPieces(strokes: Stroke[], drawn: Drawn[], s: Style): Map<number, 
 function joins(strokes: Stroke[], drawn: Drawn[], s: Style): [Map<number, Map<number, number>>, Map<number, Pt[][]>] {
   const bodies = drawn.map((d) => d.body);
   const face = faceOf(s);
-  const medians = strokes.map((st) => st.pts.map(face));
+  // a closed stroke's median closes: 口's bottom bar can be the segment from its last point
+  // back to its first, and a stroke joined there leaves that bar
+  const medians = strokes.map((st) => (st.closed ? [...st.pts, st.pts[0]] : st.pts).map(face));
   const out = new Map<number, Map<number, number>>();
   const clips = new Map<number, Pt[][]>();
   strokes.forEach((st, i) => {
@@ -2225,7 +2246,9 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
       if (chl > 0.9 * run && off < WOBBLE) v = linspacePts(v[0], last(v), v.length); // a ring's chord is nothing
     }
     let c = catmull(v, STEP, loop);
-    const bent = totalTurn(c) > 30 || loop;
+    // a sweep (ㅅ's legs, a 撇) keeps its line: squared, its middle bowed toward the stroke it
+    // leaves and filled the angle between them. A bowl or a hook takes the face's squareness
+    const bent = totalTurn(c) > WARP_TURN || loop;
     // a Myungjo ㅇ is a round ring: a Ming-like input's squared o would square it into lumps
     if (bent) c = warp(c, loop && script === "hangul" ? square * (1 - mingness(s)) : square, loop);
     curves.push(c);
@@ -2263,6 +2286,9 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
       return kana ? (bends[i] ? Math.max(w, 0.85 * kana) : kana) : w;
     });
   });
+  // a stroke that does not bend takes a new width at each vertex where its angle changes:
+  // its widths ease over STRAIGHT_EASE stems
+  if (!loop) curves.forEach((c, i) => !bends[i] && (widths[i] = eased(c, widths[i], STRAIGHT_EASE * s.stem)));
   const kinds: [number | null, string][] = [];
   const scaleEnd = (i: number, k: number, ramp: number[]) => {
     const r = k === 0 ? ramp : reversed(ramp);
@@ -3153,8 +3179,8 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
           // it stops short of the stroke's side: past that stroke's end (ビ's ゛ beyond its ヒ)
           // the two ends only pass near each other
           if (!o.closed && (aEnd < 0.5 || aEnd > polyLength(q) - 0.5)) return;
-          // the end heads for that stroke, within 75 degrees: a stroke beside it is not one it stops short of
-          if (dot(u, unit(sub(foot(P, q), P))) < 0.26) return;
+          // the end heads for that stroke, within 84 degrees: a stroke beside it is not one it stops short of
+          if (dot(u, unit(sub(foot(P, q), P))) < 0.1) return;
           if (mine.every((x) => along(x, q)[0] >= dEnd - 1)) heads.push(j);
         });
         if (!heads.length) continue;
