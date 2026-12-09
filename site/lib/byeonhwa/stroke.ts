@@ -11,6 +11,7 @@ export interface Stroke {
   heavy: number; // source width at mid-length in the heavy master, in heavy stems (heavy_widths)
   kind: string; // set when drawing splits a stroke: "dot", or "roof" (a bar ending in a 横钩 at hook)
   hook: Pt | null; // for "roof": the hook's tip in source units, at the stroke's last point
+  via?: Pt[]; // where through() ran the stroke on through a junction, in source units
 }
 
 export function makeStroke(pts: Pt[], closed = false, ends: EndKind[] = ["free", "free"], heavy = 0, kind = "", hook: Pt | null = null): Stroke {

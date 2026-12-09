@@ -13,6 +13,9 @@ import { makeStroke, rdp, type Pt, type Stroke } from "./stroke";
 
 export const CENTER: Pt = [500.0, 380.0]; // centre of the ideographic em box (-120 to 880)
 export const STEP = 4.0; // resampling step along a median, em units
+const RING_ROOM = 0.15; // stems: the least a ring keeps clear of the strokes above and below it
+const RING_FILL = 0.88; // the most of its bounding box a ring's median fills
+const RING_SQUASH = 0.15; // the most of its height a ring gives up to keep its room
 export const SOURCE_STEM = 78.4; // Noto Sans CJK's vertical at wght 400, the width the source strokes are drawn at
 
 // ---- numpy and Python semantics ---------------------------------------------------------
@@ -1244,6 +1247,10 @@ export const RISING = ["斜钩", "卧钩", "竖弯钩"];
 export const HOOK_THROAT = 0.5; // how far a hook's throat bows toward the stem's inner corner, from the chord
 export const HOOK_ROOT = 0.9; // strokes: the highest a hook's throat leaves the stem, above its corner
 export const HOOK_CORNER = 0.5; // source strokes: the farthest a hook's corner sits from the median
+export const TAPER_REACH = 1.5; // stems: how far a stroke leaving another sideways widens back to full
+export const ACUTE_SHARE = 0.7; // of the stroke it leaves: the widest a stroke leaving another alongside starts
+export const ACUTE_REACH = 4.0; // stems: how far that stroke widens back to full
+export const CLIP_SLANT = 15.0; // degrees from upright: the least a stroke leans for an upright to hang from it
 export const END_GAP = 0.3; // source stems: the least gap a free end keeps from a stroke the source stops it short of
 export const LANDED = 0.4; // source stems: a free end this near its own stroke's median, clear of END_APART, runs into it in the source
 export const END_APART = 0.5; // source stems: a free end this far from another stroke's median stops short of it in the source
@@ -1324,6 +1331,16 @@ export const DOT_MAX = 460.0; // source units: the longest stroke read as a dot
 export const DOT_SPARE = 0.5; // source stems: the most of a long 点 a dot leaves undrawn past each end
 export const PEN_LIFT = 0.5; // a Gothic stroke's width where the pen leaves it, at a 撇's tail or a 提's end
 export const DOT_SHAPE = 1.7; // the shortest a dot is drawn, in its widths, before it narrows
+
+/** Whether a hook's arm, from its corner to its tip, passes a junction the stroke runs on
+ * through (see through()), half a stem or more from the corner. */
+function throughArm(st: Stroke, h: Hook, s: Style): boolean {
+  const face = faceOf(s), ct = sub(h.T, h.C), L2 = Math.max(dot(ct, ct), 1e-9);
+  return (st.via ?? []).some((v) => {
+    const V = face(v), t = dot(sub(V, h.C), ct) / L2;
+    return t > 0 && t < 1 && dist(V, add(h.C, mul(ct, t))) < 0.5 * s.stem && dist(V, h.C) > 0.5 * s.stem;
+  });
+}
 
 /** A dot is straight, along the line that best fits its median (the principal axis of
  * points spaced evenly along it), from where its first end falls on that line to where its
@@ -1622,7 +1639,7 @@ function through(strokes: Stroke[]): Stroke[] {
     const qb = kj === 0 ? b.pts : reversed(b.pts); // runs out of it
     const mid: Pt = [(last(qa)[0] + qb[0][0]) / 2, (last(qa)[1] + qb[0][1]) / 2];
     const heavy = polyLength(qa) >= polyLength(qb) ? a.heavy : b.heavy;
-    merged.push(makeStroke([...qa.slice(0, -1), mid, ...qb.slice(1)], false, [a.ends[1 - ki], b.ends[1 - kj]], heavy));
+    merged.push({ ...makeStroke([...qa.slice(0, -1), mid, ...qb.slice(1)], false, [a.ends[1 - ki], b.ends[1 - kj]], heavy), via: [...(a.via ?? []), mid, ...(b.via ?? [])] });
   }
   if (!merged.length) return strokes;
   return [...strokes.filter((_, n) => !used.has(n)), ...merged];
@@ -1798,7 +1815,7 @@ function corners(strokes: Stroke[]): Stroke[] {
       if (t > 0 && dist(X, Pa) < 2 * SOURCE_STEM && dist(X, Pb) < 2 * SOURCE_STEM) C = X;
     }
     const heavy = polyLength(qa) >= polyLength(qb) ? a.heavy : b.heavy;
-    merged.push(makeStroke([...keepA, C, ...keepB], false, [a.ends[1 - ki], b.ends[1 - kj]], heavy));
+    merged.push({ ...makeStroke([...keepA, C, ...keepB], false, [a.ends[1 - ki], b.ends[1 - kj]], heavy), via: [...(a.via ?? []), ...(b.via ?? [])] });
   }
   // the head is drawn once, by the leg that keeps it, whose top is then a free end; the other
   // leg starts on its side, joined to it, as Noto's right leg leaves the 撇
@@ -1861,6 +1878,75 @@ function freeDrawn(d: Drawn) {
   d.body.delete();
   d.sharp.delete();
   d.serifs.delete();
+}
+
+/** A ring thinning leaves apart from every other stroke (ㅎ's ㅇ under its bar) has room
+ * around it in the source. The port's heavier strokes can close that room, and the ring
+ * and the bar fuse into one thick mass. Above its top and below its bottom, the ring keeps
+ * RING_ROOM of a stem clear of other ink: it is squashed toward its middle by what it
+ * lacks. A ring that would give up more than RING_SQUASH of its height sits that tight in
+ * the source, and stays. Returns the rings that changed. */
+function ringRoom(strokes: Stroke[], drawn: Drawn[], s: Style): Map<number, Stroke> {
+  const face = faceOf(s), out = new Map<number, Stroke>();
+  const want = RING_ROOM * s.stem;
+  strokes.forEach((st, i) => {
+    if (!st.closed || st.pts.length < 4) return;
+    const ys = st.pts.map((p) => p[1]);
+    const top = Math.max(...ys), bot = Math.min(...ys), H = top - bot;
+    if (H < SOURCE_STEM) return;
+    const xs = st.pts.map((p) => p[0]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), xm = (x0 + x1) / 2;
+    // a ring, not a box (ㅁ): its median fills under RING_FILL of the box around it (an
+    // ellipse fills 0.79, ㅁ's square median 0.95 and more)
+    let area = 0;
+    st.pts.forEach((p, k) => {
+      const q = st.pts[(k + 1) % st.pts.length];
+      area += p[0] * q[1] - q[0] * p[1];
+    });
+    const fill = Math.abs(area) / 2 / Math.max((x1 - x0) * H, 1e-9);
+    if (fill > RING_FILL) return;
+    const others = drawn.filter((_, j) => j !== i).map((d) => d.body);
+    const inOthers = (x: number, y: number) => others.some((b) => b.contains(x, y));
+    const mine = drawn[i].body;
+    // the room the port leaves beyond the ring's edge at x, going dir (1 up, -1 down), from
+    // its median at y: negative where other ink overlaps the ring
+    const roomAt = (x: number, y: number, dir: number): number => {
+      let e = y;
+      for (let n = 0; n < 3 * s.stem && mine.contains(x, e + dir); n++) e += dir;
+      if (inOthers(x, e)) {
+        let o = 0;
+        while (o < s.stem && inOthers(x, e - dir * (o + 1))) o++;
+        return -o;
+      }
+      for (let g = 1; g <= want; g++) if (inOthers(x, e + dir * g)) return g - 1;
+      return Infinity;
+    };
+    const lack = (dir: number): number => {
+      let worst = Infinity;
+      for (const f of [-0.2, -0.1, 0, 0.1, 0.2]) {
+        const xs_ = xm + f * (x1 - x0);
+        // the median's crossing of x nearest the ring's top (or bottom)
+        let yb = dir > 0 ? -Infinity : Infinity;
+        const n = st.pts.length;
+        for (let k = 0; k < n; k++) {
+          const a = st.pts[k], b = st.pts[(k + 1) % n];
+          if ((a[0] - xs_) * (b[0] - xs_) > 0 || a[0] === b[0]) continue;
+          const y = a[1] + ((xs_ - a[0]) / (b[0] - a[0])) * (b[1] - a[1]);
+          yb = dir > 0 ? Math.max(yb, y) : Math.min(yb, y);
+        }
+        if (!isFinite(yb)) continue;
+        const P = face([xs_, yb]);
+        worst = Math.min(worst, roomAt(P[0], P[1], dir));
+      }
+      return isFinite(worst) && worst < want ? (want - worst) / s.sy : 0;
+    };
+    const dTop = lack(1), dBot = lack(-1);
+    if (dTop + dBot <= 0) return;
+    if (dTop + dBot > RING_SQUASH * H) return; // a ring that sits that tight in the source too
+    const k = (H - dTop - dBot) / H;
+    out.set(i, { ...st, kind: st.kind || "ring", pts: st.pts.map((p): Pt => [p[0], bot + dBot + (p[1] - bot) * k]) });
+  });
+  return out;
 }
 
 /** Joined ends that stop short of the stroke they meet (a ring smoothed away from the
@@ -1960,23 +2046,26 @@ function cornerPieces(strokes: Stroke[], drawn: Drawn[], s: Style): Map<number, 
   return out;
 }
 
-/** For each stroke, the joined ends where it leaves another stroke alongside it (within
- * 40 degrees, as 永's 捺 leaves the vertical) and sticks out of it, and the share of its
- * width at which it must start to stay inside. A stroke that meets another across it
- * keeps its width. */
-function joins(strokes: Stroke[], drawn: Drawn[], s: Style): [Map<number, Map<number, number>>, Map<number, Pt[][]>] {
+/** A taper at a stroke's end: the share of its width it starts at, and over how many
+ * stems it widens back to full. */
+type Taper = [number, number];
+
+/** For each stroke, the ends where it leaves another stroke alongside it (within 40
+ * degrees, as 永's 捺 leaves the vertical) and sticks out of it or would heap up beside it,
+ * and the taper it starts with there. A stroke that meets another across it keeps its
+ * width. */
+function joins(strokes: Stroke[], drawn: Drawn[], s: Style): [Map<number, Map<number, Taper>>, Map<number, Pt[][]>] {
   const bodies = drawn.map((d) => d.body);
   const face = faceOf(s);
   // a closed stroke's median closes: 口's bottom bar can be the segment from its last point
   // back to its first, and a stroke joined there leaves that bar
   const medians = strokes.map((st) => (st.closed ? [...st.pts, st.pts[0]] : st.pts).map(face));
-  const out = new Map<number, Map<number, number>>();
+  const out = new Map<number, Map<number, Taper>>();
   const clips = new Map<number, Pt[][]>();
   strokes.forEach((st, i) => {
     if (st.closed || st.pts.length < 2) return;
     const pts = medians[i];
     for (const k of [0, 1]) {
-      if (st.ends[k] === "free") continue;
       let [P, nb] = k === 0 ? [pts[0], pts[1]] : [last(pts), pts[pts.length - 2]];
       const u = unit(sub(P, nb));
       P = sub(P, mul(u, 2)); // just inside the stroke's own end
@@ -1985,7 +2074,7 @@ function joins(strokes: Stroke[], drawn: Drawn[], s: Style): [Map<number, Map<nu
       hit = hits(P);
       // an end that runs on past a hairline (亻's upright over Playfair's 撇) stands outside
       // the stroke it crossed: walk back along it into that stroke
-      for (let t = 2; !hit.length && t < 1.5 * s.stem; t += 2) {
+      for (let t = 2; !hit.length && st.ends[k] !== "free" && t < 1.5 * s.stem; t += 2) {
         const Q = sub(P, mul(u, t));
         hit = hits(Q);
         if (hit.length) P = Q;
@@ -2004,12 +2093,32 @@ function joins(strokes: Stroke[], drawn: Drawn[], s: Style): [Map<number, Map<nu
       const inside = (x: Pt) => others.some((b) => b.contains(x[0], x[1]));
       let r = 1.0;
       for (const v of [n, neg(n)]) r = Math.min(r, (run(inside, v) + 2) / Math.max(run(own, v), 1.0));
-      if (r < 0.95 && Math.abs(u[0]) < Math.sin(radians(25))) {
+      // a stroke heavier than the one it leaves alongside (Katagami Sans's 撇, 1.14 of its
+      // stem, off 木's upright) filled the angle between them into a ball at full width. It
+      // starts at ACUTE_SHARE of that stroke's width, read across that stroke's median, and
+      // widens over ACUTE_REACH stems. Its own width is read a stem in from its end, past the
+      // overlap. A free end that starts inside another stroke (禾's 撇 under its bar) takes it too
+      const near = hit.reduce((b, j) => (dist(P, foot(P, medians[j])) < dist(P, foot(P, medians[b])) ? j : b), hit[0]);
+      const across = (body: Path, Q: Pt, v: Pt) => {
+        let t = 0.0;
+        while (t < 400 && body.contains(Q[0] + v[0] * t, Q[1] + v[1] * t)) t += 2.0;
+        return t;
+      };
+      const F = foot(P, medians[near]), m: Pt = [-tj[1], tj[0]], Pin = sub(P, mul(u, s.stem));
+      const wOther = across(bodies[near], F, m) + across(bodies[near], F, neg(m));
+      const acute = (ACUTE_SHARE * wOther) / Math.max(across(bodies[i], Pin, n) + across(bodies[i], Pin, neg(n)), 1);
+      if (r >= 0.95 && acute < 0.95) {
+        if (!out.has(i)) out.set(i, new Map());
+        out.get(i)!.set(k, [Math.max(0.3, acute), ACUTE_REACH]);
+        continue;
+      }
+      if (st.ends[k] === "free") continue;
+      const upright = Math.abs(u[0]) < Math.sin(radians(25));
+      if (r < 0.95 && upright && Math.abs(tj[0]) >= Math.sin(radians(CLIP_SLANT))) {
         // an upright hanging from a 撇 (亻, 彳) keeps its full width, as Ming draws it, and
         // stops at the 撇's centre line, cut along it: the 撇 covers everything below that
         // line, so the upright neither pinches nor shows above the 撇, even when it is
         // wider than a hairline 撇 (Playfair Display)
-        const near = hit.reduce((b, j) => (dist(P, foot(P, medians[j])) < dist(P, foot(P, medians[b])) ? j : b), hit[0]);
         const far = foot(P, medians[near]);
         const t = dot(tj, u) < 0 ? neg(tj) : tj;
         const side: Pt = [-t[1], t[0]];
@@ -2019,7 +2128,9 @@ function joins(strokes: Stroke[], drawn: Drawn[], s: Style): [Map<number, Map<nu
         clips.get(i)!.push([sub(far, mul(t, R)), add(far, mul(t, R)), add(add(far, mul(t, R)), mul(away, R)), add(sub(far, mul(t, R)), mul(away, R))]);
       } else if (r < 0.95) {
         if (!out.has(i)) out.set(i, new Map());
-        out.get(i)!.set(k, Math.max(0.3, r));
+        // an upright that runs into an upright alongside it (配's 酉, whose left leg curls into
+        // its side) tapers over ACUTE_REACH: over TAPER_REACH it heaped into a ball there
+        out.get(i)!.set(k, [Math.max(0.3, r), upright ? ACUTE_REACH : TAPER_REACH]);
       }
     }
   });
@@ -2130,7 +2241,7 @@ function clearReach(clear: Path | null, make: (a: number, b: number) => Pt[], le
 /** One stroke: its body (with any round end or ball), its sharp parts (serifs, beaks
  * and hook wedges, which corner rounding leaves alone) and what its ends became. `taper`
  * maps a joined end to the share of its width it starts at (see joins). */
-function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: Map<number, number> | null = null,
+function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: Map<number, Taper> | null = null,
                     clear: Path | null = null, butted: Set<number> | null = null, crosses = false, landOn: ([Pt, Pt] | null)[] | null = null): Drawn {
   const ck = CK();
   const [cx, cy] = CENTER;
@@ -2161,6 +2272,9 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
     for (const k of [0, 1]) {
       if (st.ends[k] === "free") {
         const found = findHook(pts, k);
+        // a hook's arm is a free end: one that runs on through a junction (ㅂ's right stem past
+        // its middle bar, which through() ran on into the loop below) is a turning stroke's leg
+        if (found && throughArm(st, found[1], s)) continue;
         if (found) {
           pts = found[0];
           hooks.set(k, found[1]);
@@ -2235,6 +2349,8 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
   pts = snap(pts, st.closed, 0.75 * s.stem);
   pts = distinct(pts);
   let [segs, turns, loop] = split(pts, st.closed, 38.0, 0.45 * s.stem);
+  // a ring squashed to keep its room (see ringRoom) turns harder at its sides: it stays a ring
+  if (st.kind === "ring" && st.closed && !loop) [segs, turns] = [[pts], [null]];
   if (st.closed && !loop && segs.length === 1) {
     // a ring (ㅇ, ゜) has no corner: close it smoothly
     const v = segs[0];
@@ -2428,11 +2544,11 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
     scaleEnd(i, k, runLengths(c).map((x) => interp(x, xp, fp)));
   }
   // a stroke that leaves another sideways (永's 捺 from the vertical) starts narrow enough
-  // to stay inside it, and widens to full width over a stroke and a half
-  for (const [k, r] of taper ?? []) {
+  // to stay inside it, and widens to full width (see joins)
+  for (const [k, [r, reach]] of taper ?? []) {
     const i = k === 0 ? 0 : curves.length - 1;
     const c = k === 0 ? curves[i] : reversed(curves[i]);
-    const xp = [0, 1.5 * s.stem], fp = [r, 1.0];
+    const xp = [0, reach * s.stem], fp = [r, 1.0];
     scaleEnd(i, k, runLengths(c).map((x) => interp(x, xp, fp)));
   }
   // corners: the outer edges run on until they meet, in a miter, at any turn (横折, 横撇, a
@@ -3067,6 +3183,13 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
     strokes[i] = st;
     freeDrawn(drawn[i]);
     drawn[i] = drawStroke(st, s, script, punct, null, null, butted[i], crossing[i], inner[i]);
+  }
+  if (script === "hangul") {
+    for (const [i, st] of ringRoom(strokes, drawn, s)) {
+      strokes[i] = st;
+      freeDrawn(drawn[i]);
+      drawn[i] = drawStroke(st, s, script, punct, null, null, butted[i], crossing[i], inner[i]);
+    }
   }
   const [tapers, clips] = joins(strokes, drawn, s);
   for (const [i, taper] of tapers) {
