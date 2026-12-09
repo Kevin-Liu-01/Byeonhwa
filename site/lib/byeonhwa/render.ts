@@ -1016,6 +1016,25 @@ function totalTurn(c: Pt[]): number {
   return th.length > 1 ? Math.abs(degrees(th[th.length - 1] - th[0])) : 0.0;
 }
 
+/** The widths along a dense centre line, each averaged with its neighbours' (a Gaussian of
+ * spread `sig` units, out to two spreads or to the nearer end, so the ends keep theirs). */
+function eased(c: Pt[], w: number[], sig: number): number[] {
+  const sl = runLengths(c), L = last(sl);
+  return w.map((wj, j) => {
+    const h = Math.min(2 * sig, sl[j], L - sl[j]);
+    if (h <= 0) return wj;
+    let num = 0, den = 0;
+    for (let q = 0; q < c.length; q++) {
+      const d = sl[q] - sl[j];
+      if (Math.abs(d) > h) continue;
+      const g = Math.exp(-(d * d) / (2 * sig * sig));
+      num += g * w[q];
+      den += g;
+    }
+    return num / den;
+  });
+}
+
 /** A stroke of varying width along a dense centre line, as positively wound quads. A
  * closed line takes the same tangent on both sides of its seam, so the ring has no nick. */
 function ribbon(sh: Shape, c: Pt[], w: number[], closed = false) {
@@ -1787,6 +1806,7 @@ function corners(strokes: Stroke[]): Stroke[] {
 export const FLATTEST = 40.0; // degrees: the least angle a cut end makes with its stroke
 export const ENTRY_SPUR = 33.0; // degrees: a stroke's start turning less is the source's slanted entry cut; more, its own curl
 export const WOBBLE = 4.5; // face units: a segment whose median strays less than this from its chord is straight
+export const BEND_EASE = 0.4; // stems: the spread over which a bend's widths are averaged
 export const JOIN_REACH = 45.0; // source units: about half of Noto's stem, past which a median's end bends
 
 /** The direction of the median segment nearest to P. */
@@ -2607,15 +2627,16 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
             // short bar's is smaller. E's beak says there is one
             // crowded under another stroke (書's stacked bars) it shrinks, to 0.75 and then 0.55
             // of its size as Ming's does, before it goes
-            // The ground beside other strokes is grown by the input's longest serif reach, so
-            // the uroko is tested on a box that much lower: it keeps a quarter stem of white
-            // over its apex, not a Latin serif's room
+            // The ground beside other strokes is grown by the input's longest serif reach and a
+            // fifth of a stem, so the uroko is tested on a box that much lower: its apex rises
+            // no higher than the middle of the white over its bar, where the eye reads the gap
+            // between stacked bars (言's and 信's)
             const V = s.stem, top = P[1] + w / 2, bottom = P[1] - w / 2;
             const grown = clearK ? reach_ * V : 0;
             for (const size of [polyLength(c) < 5 * V ? 0.85 : 1.0, 0.75, 0.55]) {
               // the ground is grown sideways as much as up: an upright standing 1.35 stems
               // back from the bar's end (書's ヨ over its long bar) leaves room for one
-              const high = Math.max(0.15 * V, (1.0 * size + 0.25) * V - grown);
+              const high = Math.max(0.15 * V, (2.0 * size - 0.2) * V - grown);
               const back = Math.max(0.3 * V, 1.9 * V * size - grown);
               const box = polyPath([[P[0] - back, top + 1], [P[0] + 0.2 * V, top + 1], [P[0] + 0.2 * V, top + high], [P[0] - back, top + high]]);
               const blocked = clearK ? Path_intersects(clearK, box) : false;
@@ -2736,6 +2757,10 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
   // stroke is left whole. The reach runs back across segments: a stroke whose last segment
   // is shorter than the reach (好's 撇 after its tip) has the segment before it cut too, or
   // that segment's squared corner would stand out past the cut
+  // a contrast input turns from its thin bar to its thick stem within a tight bend (完's and
+  // 呢's hooks, 代's 斜钩), where the width stepped and the inner edge stepped with it: a
+  // bend's widths ease over BEND_EASE stems
+  if (!loop) curves.forEach((c, i) => bends[i] && (widths[i] = eased(c, widths[i], BEND_EASE * s.stem)));
   const radius = new Map<number, number>();
   for (const c of cuts) radius.set(c.k, c.r);
   const lens = curves.map((c) => polyLength(c));
