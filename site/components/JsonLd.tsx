@@ -1,7 +1,15 @@
 import data from "@/data/port.json";
 
 // Structured data in the server HTML, for search and answer engines.
-const AUTHOR = { "@type": "Person", name: "Kevin Liu", url: "https://www.kevinliu.studio" };
+export const AUTHOR_URL = "https://www.kevinliu.studio";
+// the Person every Kevin Liu site shares: its @id lets search engines read one author across them
+const AUTHOR = {
+  "@type": "Person",
+  "@id": `${AUTHOR_URL}/#kevin`,
+  name: "Kevin Liu",
+  url: AUTHOR_URL,
+  sameAs: ["https://github.com/Kevin-Liu-01", "https://x.com/kevskgs", "https://www.linkedin.com/in/kevin-liu-princeton"],
+};
 
 export const WEBSITE = {
   "@context": "https://schema.org",

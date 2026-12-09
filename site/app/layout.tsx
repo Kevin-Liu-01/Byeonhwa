@@ -4,6 +4,7 @@ import data from "@/data/port.json";
 import { Logo } from "@/components/Logo";
 import Ground from "@/components/Ground";
 import Screens from "@/components/Screens";
+import { AUTHOR_URL } from "@/components/JsonLd";
 import "./site.css";
 
 export const viewport: Viewport = {
@@ -69,6 +70,10 @@ const faces = [
   ),
 ].join("\n");
 
+// the footer names Kevin ("Byeonhwa is by Kevin Liu."); his name links to his portfolio
+const AUTHOR_NAME = "Kevin Liu";
+const nameAt = data.footer.indexOf(AUTHOR_NAME);
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" data-input={data.inputs[0].id} suppressHydrationWarning>
@@ -87,7 +92,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </header>
         {children}
         <footer className="foot">
-          <p>{data.footer}</p>
+          <p>
+            {nameAt < 0 ? data.footer : <>{data.footer.slice(0, nameAt)}<a href={AUTHOR_URL}>{AUTHOR_NAME}</a>{data.footer.slice(nameAt + AUTHOR_NAME.length)}</>}
+          </p>
         </footer>
       </body>
     </html>
