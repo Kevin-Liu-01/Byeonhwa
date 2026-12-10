@@ -538,9 +538,20 @@ function roundedPoly(pts: Pt[], r: number[], steps = 6): Pt[] {
 /** skia's boolean op. It can fail on near-degenerate input, so it is tried again with b
  * moved by a hundredth of a unit, then with a simplified and b moved by a tenth, then with
  * a rebuilt on an eighth-unit grid, which drops the slivers skia cannot order; a is kept as
- * it was if all fail. Returns a new path and leaves a and b alone. */
+ * it was if all fail. A union that does not reach as far as both of its paths has failed
+ * too: skia can return one path whole (势's 撇 lost its body to its tail's end piece).
+ * Returns a new path and leaves a and b alone. */
 function op(a: Path, b: Path, kind: PathOp): Path {
   const ck = CK();
+  const reach = (out: Path): boolean => {
+    if (kind !== ck.PathOp.Union) return true;
+    const o = out.computeTightBounds();
+    return [a, b].every((p) => {
+      if (p.isEmpty()) return true;
+      const q = p.computeTightBounds();
+      return q[0] >= o[0] - 0.5 && q[1] >= o[1] - 0.5 && q[2] <= o[2] + 0.5 && q[3] <= o[3] + 0.5;
+    });
+  };
   const attempt = (aa: Path, dx: number, dy: number): Path | null => {
     let bb = b;
     if (dx) {
@@ -549,6 +560,10 @@ function op(a: Path, b: Path, kind: PathOp): Path {
     }
     const out = ck.Path.MakeFromOp(aa, bb, kind);
     if (bb !== b) bb.delete();
+    if (out && !reach(out)) {
+      out.delete();
+      return null;
+    }
     return out;
   };
   for (const [dx, dy] of [[0.0, 0.0], [0.013, 0.007], [-0.011, 0.017]]) {
@@ -1274,6 +1289,7 @@ export const ACUTE_SHARE = 0.7; // of the stroke it leaves: the widest a stroke 
 export const ACUTE_REACH = 4.0; // stems: how far that stroke widens back to full
 export const CLIP_SLANT = 15.0; // degrees from upright: the least a stroke leans for an upright to hang from it
 export const END_GAP = 0.3; // source stems: the least gap a free end keeps from a stroke the source stops it short of
+const END_SMOOTH = 0.25; // stems: the radius that rounds the inner corners of the cut along a stroke an end stops short of
 export const LANDED = 0.4; // source stems: a free end this near its own stroke's median, clear of END_APART, runs into it in the source
 export const END_APART = 0.5; // source stems: a free end this far from another stroke's median stops short of it in the source
 export const APART_LEAST = 0.2; // source stems: two facing free ends at least this far apart are two strokes with a gap between
@@ -1399,7 +1415,8 @@ function axis(pts: Pt[], n = 12): Pt[] {
 /** A dot as a teardrop, drawn straight from end to end: light where the brush lands, as
  * the Latin's contrast is (Garamond's taper, Katagami Sans's near even weight), and its
  * lower end as heavy as the Latin dot and shaped like it, round or square. */
-function drawDot(pts: Pt[], s: Style, punct = false, land: [Pt, Pt] | null = null, leaves = false, crosses = false, least = 0): Path {
+function drawDot(pts: Pt[], s: Style, punct = false, land: [Pt, Pt] | null = null, leaves = false, crosses = false, least = 0,
+                 taper: Taper | null = null): Path {
   if (pts[0][1] < last(pts)[1]) pts = reversed(pts); // top first: the heavy end is the lower one
   let c = axis(pts);
   // a Gothic dot is a short straight stroke cut at both ends (Hiragino Sans GB's 小 and 心):
@@ -1413,6 +1430,15 @@ function drawDot(pts: Pt[], s: Style, punct = false, land: [Pt, Pt] | null = nul
   // short one narrows to keep its length, to 0.75 of its width at most, so a heavy style's
   // dot is no ball. A full stop keeps its round
   const D = punct ? D0 : Math.min(D0, Math.max(L / DOT_SHAPE, 0.75 * D0));
+  if (punct && !rnd && L < D) {
+    // a full stop's median is a stub (．'s and ：'s, 8 units): a square one is a square of its
+    // width about the stub's middle. Drawn along the stub, it was a hairline its width tall
+    const m: Pt = [(c[0][0] + last(c)[0]) / 2, (c[0][1] + last(c)[1]) / 2];
+    const a: Pt = L > 1e-6 ? unit(sub(last(c), c[0])) : [1, 0], b: Pt = [-a[1], a[0]], h = D / 2;
+    const sq = new Shape();
+    sq.poly([[-h, -h], [h, -h], [h, h], [-h, h]].map(([x, y]): Pt => add(m, add(mul(a, x), mul(b, y)))));
+    return sq.path();
+  }
   // a cut Gothic dot runs about twice its width (Hiragino Sans GB's 小): drawn to a round
   // dot's 2.4 widths, 小's dots read as strokes and Vision took 囉's 糸 for another. A long
   // 点 (头's last, 贝's in 费) runs to `least`, or most of its source is left undrawn
@@ -1468,11 +1494,16 @@ function drawDot(pts: Pt[], s: Style, punct = false, land: [Pt, Pt] | null = nul
     sl = runLengths(c);
   }
   const top = Math.max(last(sl), 1e-9);
-  const w = sl.map((v) => interp(v / top, [0, 0.7, 1], [s.dot_taper * D, D, D]));
+  // a dot that leaves another stroke alongside it starts narrower again and widens over the
+  // taper's reach (see joins), as a stroke does
+  const [tr, reach] = taper ?? [1, 1];
+  const w = sl.map((v) => interp(v / top, [0, 0.7, 1], [s.dot_taper * D, D, D]) * interp(v, [0, reach * s.stem], [tr, 1]));
   const sh = new Shape();
   ribbon(sh, c, w);
   if (rnd) {
-    if (!lands) sh.circle(last(c)[0], last(c)[1], D / 2);
+    // the round end is as wide as the dot there: a short tapered dot is not yet full at its
+    // end, and a full circle bulged out of its sides in a notch (满's 两)
+    if (!lands) sh.circle(last(c)[0], last(c)[1], last(w) / 2);
     if (!leaves) sh.circle(c[0][0], c[0][1], (s.dot_taper * D) / 2);
   }
   let p = sh.path();
@@ -2172,8 +2203,12 @@ function joins(strokes: Stroke[], drawn: Drawn[], s: Style): [Map<number, Map<nu
   strokes.forEach((st, i) => {
     if (st.closed || st.pts.length < 2) return;
     const pts = medians[i];
+    // a dot is drawn straight from end to end (drawDot), so it leaves a stroke along that
+    // line: its median's end bends along the bar it hangs from (⺮'s dots), and read there
+    // the dot ran alongside the bar
+    const dotted = drawn[i].kinds.some(([, kd]) => kd === "dot");
     for (const k of [0, 1]) {
-      let [P, nb] = k === 0 ? [pts[0], pts[1]] : [last(pts), pts[pts.length - 2]];
+      let [P, nb] = k === 0 ? [pts[0], dotted ? last(pts) : pts[1]] : [last(pts), dotted ? pts[0] : pts[pts.length - 2]];
       const u = unit(sub(P, nb));
       P = sub(P, mul(u, 2)); // just inside the stroke's own end
       let hit: number[] = [];
@@ -2187,8 +2222,18 @@ function joins(strokes: Stroke[], drawn: Drawn[], s: Style): [Map<number, Map<nu
         if (hit.length) P = Q;
       }
       if (!hit.length) continue;
-      const tj = nearestHeading(P, hit.map((j) => medians[j]));
-      if (Math.abs(dot(u, tj)) < Math.cos(radians(40))) continue; // it meets that stroke across it
+      const alongside = (j: number) => Math.abs(dot(u, nearestHeading(P, [medians[j]]))) >= Math.cos(radians(40));
+      // it meets the stroke nearest it across it; one that starts where two cross (木's 撇
+      // under its bar, beside its upright) still leaves the one alongside it, and tapers, when
+      // it starts along that stroke's length: at that stroke's end (港's upright on 八's head)
+      // the two only meet
+      const across = !alongside(hit.reduce((b, j) => (dist(P, foot(P, medians[j])) < dist(P, foot(P, medians[b])) ? j : b), hit[0]));
+      const withinLength = (j: number) => {
+        const a = along(P, medians[j])[1];
+        return a > s.stem / 2 && a < polyLength(medians[j]) - s.stem / 2;
+      };
+      const beside = hit.filter((j) => alongside(j) && (!across || withinLength(j)));
+      if (!beside.length) continue;
       const others = hit.map((j) => bodies[j]);
       const n: Pt = [-u[1], u[0]];
       const run = (test: (x: Pt) => boolean, v: Pt) => {
@@ -2205,21 +2250,27 @@ function joins(strokes: Stroke[], drawn: Drawn[], s: Style): [Map<number, Map<nu
       // starts at ACUTE_SHARE of that stroke's width, read across that stroke's median, and
       // widens over ACUTE_REACH stems. Its own width is read a stem in from its end, past the
       // overlap. A free end that starts inside another stroke (禾's 撇 under its bar) takes it too
-      const near = hit.reduce((b, j) => (dist(P, foot(P, medians[j])) < dist(P, foot(P, medians[b])) ? j : b), hit[0]);
-      const across = (body: Path, Q: Pt, v: Pt) => {
+      const near = beside.reduce((b, j) => (dist(P, foot(P, medians[j])) < dist(P, foot(P, medians[b])) ? j : b), beside[0]);
+      const tj = nearestHeading(P, [medians[near]]);
+      const width = (body: Path, Q: Pt, v: Pt) => {
         let t = 0.0;
         while (t < 400 && body.contains(Q[0] + v[0] * t, Q[1] + v[1] * t)) t += 2.0;
         return t;
       };
-      const F = foot(P, medians[near]), m: Pt = [-tj[1], tj[0]], Pin = sub(P, mul(u, s.stem));
-      const wOther = across(bodies[near], F, m) + across(bodies[near], F, neg(m));
-      const acute = (ACUTE_SHARE * wOther) / Math.max(across(bodies[i], Pin, n) + across(bodies[i], Pin, neg(n)), 1);
+      // a dot widens from its light end to full width at 0.7 of its length (drawDot), and
+      // is read there: a stem in, 木's right 点 is still narrow, and at full width it heaped
+      // into a ball beside the upright
+      const run0 = k === 0 ? pts : reversed(pts);
+      const F = foot(P, medians[near]), m: Pt = [-tj[1], tj[0]];
+      const Pin = dotted ? at(run0, runLengths(run0), 0.7 * polyLength(run0)) : sub(P, mul(u, s.stem));
+      const wOther = width(bodies[near], F, m) + width(bodies[near], F, neg(m));
+      const acute = (ACUTE_SHARE * wOther) / Math.max(width(bodies[i], Pin, n) + width(bodies[i], Pin, neg(n)), 1);
       if (r >= 0.95 && acute < 0.95) {
         if (!out.has(i)) out.set(i, new Map());
         out.get(i)!.set(k, [Math.max(0.3, acute), ACUTE_REACH]);
         continue;
       }
-      if (st.ends[k] === "free") continue;
+      if (across || st.ends[k] === "free") continue;
       const upright = Math.abs(u[0]) < Math.sin(radians(25));
       if (r < 0.95 && upright && Math.abs(tj[0]) >= Math.sin(radians(CLIP_SLANT))) {
         // an upright hanging from a 撇 (亻, 彳) keeps its full width, as Ming draws it, and
@@ -2367,7 +2418,7 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
     // a dot is drawn to within DOT_SPARE source stems of each end of its source
     const Ls = polyLength(st.pts);
     const least = Ls > 0 ? (Math.max(0, Ls - 2 * DOT_SPARE * SOURCE_STEM) * polyLength(pts)) / Ls : 0;
-    return { body: drawDot(pts, s, punct, land, joins(1 - low), crosses, least), sharp: new ck.Path(), kinds: [[null, "dot"]], serifs: new ck.Path(), line: pts };
+    return { body: drawDot(pts, s, punct, land, joins(1 - low), crosses, least, taper?.get(1 - low) ?? null), sharp: new ck.Path(), kinds: [[null, "dot"]], serifs: new ck.Path(), line: pts };
   }
   const square = s.square * (s.script_square.find((e) => e[0] === script)?.[1] ?? 1.0);
   const hooks = new Map<number, Hook>();
@@ -2439,7 +2490,13 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
           // a hanzi stroke rising to its last end (比's 竖弯钩, a 提) that curls back there:
           // the curl is the source's cut, and kept it leaves a knob on the end
           const rising = script === "han" && k !== upper && dd[1] > 0.3 && 20 < steer && steer < 75;
-          if (steeper || rising) {
+          // a level stroke whose end bends down there (림's and よ's bars) reaches into the
+          // lower corner of the source's square cut, and kept it drew the end as an arrowhead
+          const droops = Math.abs(dd[1]) < Math.sin(radians(20)) && 20 < steer && steer < 75 && spur[1] < dd[1];
+          // and a Hangul bar whose end bends up (땃's ㄷ) reaches into its upper corner. A kana
+          // stroke's upturn is its own (こ's lower stroke)
+          const lifts = script === "hangul" && Math.abs(dd[1]) < Math.sin(radians(20)) && 20 < steer && steer < 75 && spur[1] > dd[1];
+          if (steeper || rising || droops || lifts) {
             const kept = q.slice(j);
             pts = k === 0 ? kept : reversed(kept);
             continue;
@@ -2866,12 +2923,17 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
         if (kind === "h_left" && ming >= 0.4 && script === "han" && !plain && flat && polyLength(c) > 2.5 * s.stem) {
           // Ming enters a bar on a flare (Hiragino Mincho's 書 and 三): its start stands 1.7
           // bars tall, the top edge rising 0.45 of the bar and the bottom falling 0.27, cut
-          // leaning back at the top, both edges curving in to the bar over 1.3 stems
-          const L = 1.3 * s.stem, top = P[1] + w / 2, bot = P[1] - w / 2;
-          const quad = (a: Pt, b: Pt, q: Pt, n = 10) =>
-            linspace(0, 1, n).map((t): Pt => [(1 - t) ** 2 * a[0] + 2 * (1 - t) * t * q[0] + t * t * b[0], (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * q[1] + t * t * b[1]]);
-          const upper = quad([P[0] + L, top - 1], [P[0] - 0.28 * w * ming, top + 0.45 * w * ming], [P[0] + 0.3 * L, top]);
-          const lower = quad([P[0], bot - 0.27 * w * ming], [P[0] + 0.8 * L, bot + 1], [P[0] + 0.25 * L, bot]);
+          // leaning back at the top, both edges curving in to the bar over 1.3 stems. It is
+          // built along the bar: built level on a bar rising 10 degrees (武's and 倒's last),
+          // its bottom edge met the bar's in a step
+          const L = 1.3 * s.stem, top = w / 2, bot = -w / 2, a = neg(u), up: Pt = [-a[1], a[0]];
+          const quad = (b0: Pt, b1: Pt, q: Pt, n = 10) =>
+            linspace(0, 1, n).map((t): Pt => {
+              const x = (1 - t) ** 2 * b0[0] + 2 * (1 - t) * t * q[0] + t * t * b1[0], y = (1 - t) ** 2 * b0[1] + 2 * (1 - t) * t * q[1] + t * t * b1[1];
+              return add(P, add(mul(a, x), mul(up, y)));
+            });
+          const upper = quad([L, top - 1], [-0.28 * w * ming, top + 0.45 * w * ming], [0.3 * L, top]);
+          const lower = quad([0, bot - 0.27 * w * ming], [0.8 * L, bot + 1], [0.25 * L, bot]);
           extras.push({ kind: "poly", pts: [...upper, ...lower] });
           kinds.push([k, "entry"]);
         }
@@ -2923,6 +2985,17 @@ function drawStroke(st: Stroke, s: Style, script = "han", punct = false, taper: 
             if (clearReach(clearK, (a, b) => toWorld(serif(w, s.stem, a, b, s.foot!.depth, s.foot!.tip), P, uu, acr), 0.0, s.beak)[1] === 0.0) sf = null;
             else kinds.push([k, "beak"]);
           }
+        }
+      } else if (kind === "diag_top" && punct) {
+        // a punctuation stroke's head (，'s, ；'s) ends as the input's period does, round or
+        // square to the stroke, within its median: cut level, it ran out into a point past
+        // the source's round head
+        angle = degrees(Math.atan2(u[1], u[0])) + 90;
+        if (s.dot_round_punct) {
+          const Q = sub(P, mul(u, w / 2));
+          cuts.push({ k, poly: cutter(Q, u, angle, 3 * w), r: 2 * w + 2 });
+          extras.push({ kind: "circle", c: Q, r: w / 2 });
+          angle = null;
         }
       } else if (kind === "diag_top") {
         angle = 0.0;
@@ -3341,6 +3414,10 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
       if (!roundDots || !drawn[i].kinds.some(([, kind]) => kind === "dot")) return;
       for (const [k, [j, Q0]] of m) {
         const st = strokes[i];
+        // only at the end that stroke meets in this end's half: ぼ's 横 ends on the middle of its
+        // short left ゛, 68 and 93 units from its ends, and cut at both, the ゛ was cut back to
+        // the 横 from both sides
+        if (along(Q0, k === 0 ? st.pts : reversed(st.pts))[1] > polyLength(st.pts) / 2) continue;
         const [P0, N0] = k === 0 ? [st.pts[0], st.pts[1]] : [last(st.pts), st.pts[st.pts.length - 2]];
         const Q = faceB(Q0), v = unit(sub(faceB(P0), faceB(N0))), n: Pt = [-v[1], v[0]];
         const r = 2 * s.stem;
@@ -3470,11 +3547,27 @@ function drawnStrokes(strokes0: Stroke[], s0: Style, ch: string): [Stroke, Drawn
             other.delete();
             continue;
           }
+          // grown by the gap with mitred corners, so an end is cut in one line past that stroke's
+          // corner (梦's 夕 under its 撇), then closed by a disk: its inner corners round and its
+          // outer ones stay. Grown as it stood, the cut carried the step where a bar meets its
+          // round terminal (す's under ず's ゛) into the end, as a jog
           const band = other.copy();
           band.stroke({ width: 2 * g });
-          const grown = op(other, band, ck.PathOp.Union);
+          const mitred = op(other, band, ck.PathOp.Union);
+          const ring = mitred.copy();
+          ring.stroke({ width: 2 * END_SMOOTH * s.stem, join: ck.StrokeJoin.Round, cap: ck.StrokeCap.Round });
+          const big = op(mitred, ring, ck.PathOp.Union);
+          const rim = big.copy();
+          rim.stroke({ width: 2 * END_SMOOTH * s.stem, join: ck.StrokeJoin.Round, cap: ck.StrokeCap.Round });
+          // a closing holds what it closes: where the difference drops a piece of it (哈's 撇 lost
+          // half its cut, and kept a shoulder the cut takes), the mitred growth stands
+          const grown = opInto(op(big, rim, ck.PathOp.Difference), mitred, ck.PathOp.Union);
           other.delete();
           band.delete();
+          mitred.delete();
+          ring.delete();
+          big.delete();
+          rim.delete();
           const piece = op(grown, disk, ck.PathOp.Intersect);
           grown.delete();
           cut = opInto(cut, piece, ck.PathOp.Union);
@@ -3547,6 +3640,7 @@ function union(paths: Path[]): Path {
 // JOG_DEPTH or more from the line it came in on. The outline is read with its curves sampled
 // and thinned to JOG_TOL. As port/render.py's _dejog.
 const JOG = 22.0; // units
+const JOG_SLACK = 1.0; // units: the gate reads runs on the outline simplified and rounded to 1/8 unit, which shortens a run by up to this
 const JOG_EDGE = 6.0; // units
 const JOG_DEPTH = 0.9; // units: the gate (port/legible.py) fails 1.5 on whole units, and rounding to them grows a jog by up to 0.6
 const JOG_NET = 75.0; // degrees: a step at a corner (你's 亻, where a 撇's level-cut tail rises into its edge) turns that far
@@ -3615,7 +3709,7 @@ function jogsOf(Q: Pt[]): [number, number][] {
     let run = 0, wig = Math.abs(T[i]);
     for (let m = 1; m < 8; m++) {
       run += L[(i + m - 1) % n];
-      if (run > JOG) break;
+      if (run > JOG + JOG_SLACK) break;
       const j = (i + m) % n;
       wig += Math.abs(T[j]);
       if (L[j] < JOG_EDGE) continue;
@@ -3741,6 +3835,10 @@ function dejog(path: Path, keep: Path | null = null): Path {
   return cur;
 }
 
+/** A closed jog's run (Q[i] to Q[j]), and how far its new edges reach back along its
+ * in-edge and on along its out-edge. */
+type Ramp = { i: number; j: number; back: number; on: number };
+
 /** One round of dejog: the outline, and how many jogs it closed. */
 function dejogOnce(path: Path, keep: Path | null): [Path, number] {
   const ck = CK();
@@ -3760,6 +3858,7 @@ function dejogOnce(path: Path, keep: Path | null): [Path, number] {
       return o;
     };
     const edits = new Map<number, [number, Pt[]]>(), taken = new Set<number>();
+    const ramps: Ramp[] = [];
     for (const [i, j] of jogsOf(Q)) {
       const a0 = idx[pymod(i - 1, ni)], a1 = idx[i], b0 = idx[j], b1 = idx[(j + 1) % ni];
       if (keep && span(a1, b0).some((k) => onPath(keep, P[k]))) continue;
@@ -3767,7 +3866,7 @@ function dejogOnce(path: Path, keep: Path | null): [Path, number] {
       const u = unit(sub(Qi, Qp)), v = unit(sub(Qn, Qj));
       const Lin = dist(Qi, Qp), Lout = dist(Qn, Qj);
       const off = (q: Pt) => u[0] * (q[1] - Qi[1]) - u[1] * (q[0] - Qi[0]);
-      let first: number, lastK: number, nw: Pt[];
+      let first: number, lastK: number, nw: Pt[], back = 0, on = 0;
       if (Math.abs(off(Qj)) < JOG_DEPTH) {
         // the edges run on one line: the run goes
         if (pymod(b0 - a1, n) < 2) continue;
@@ -3784,7 +3883,6 @@ function dejogOnce(path: Path, keep: Path | null): [Path, number] {
           t2 = dot(sub(Qj, X), v);
           if (!(-0.8 * Lin < t1 && t1 < JOG && -0.8 * Lout < t2 && t2 < JOG)) X = null;
         }
-        let back: number, on: number;
         if (X !== null) {
           // the edges meet: at their corner
           back = Math.max(0, -t1);
@@ -3804,6 +3902,13 @@ function dejogOnce(path: Path, keep: Path | null): [Path, number] {
       }
       const gone = span(first, lastK);
       if (!gone.every((k) => free[k]) || gone.some((k) => taken.has(k))) continue;
+      // two jogs one edge apart (EB Garamond's け, down its tail) each run a ramp along that
+      // edge: where the two ramps overlap, the outline ran past itself and back, so the second
+      // waits for the next round
+      const overlaps = (r: Ramp) =>
+        ((r.j + 1) % ni === i && r.on + back > dist(Q[r.j], Qi)) || ((j + 1) % ni === r.i && on + r.back > dist(Qj, Q[r.i]));
+      if (ramps.some(overlaps)) continue;
+      ramps.push({ i, j, back, on });
       for (const k of gone) taken.add(k);
       edits.set(first, [lastK, nw]);
     }
