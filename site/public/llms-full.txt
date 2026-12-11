@@ -30,13 +30,13 @@ After the stroke morph, 永 multiplies into a cloud of Byeonhwa's own glyphs tha
 
 ## Hello in every script
 
-The page ends on hello in every script, each row marked as the input's own letters or as ported by Byeonhwa:
+The page ends on hello in every script, each row marked as the input's own letters, as ported by Byeonhwa, or as Noto's where the port does not hold at that size:
 
 - Latin: the input's own letters in every input.
 - Greek: the input's own letters in Katagami Sans, Katagami Serif and EB Garamond; ported by Byeonhwa in Arvo.
 - Cyrillic: the input's own letters in Katagami Sans, Katagami Serif and EB Garamond; ported by Byeonhwa in Arvo.
 - Chinese, simplified: ported by Byeonhwa in every input.
-- Chinese, traditional: ported by Byeonhwa in every input.
+- Chinese, traditional: Noto Sans CJK TC in Katagami Sans; ported by Byeonhwa in Katagami Serif, Arvo and EB Garamond.
 - Japanese: ported by Byeonhwa in every input.
 - Korean: ported by Byeonhwa in every input.
 - Hebrew: ported by Byeonhwa in every input.
