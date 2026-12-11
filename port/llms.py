@@ -112,13 +112,21 @@ def full() -> str:
     def names(xs):
         return "every input" if len(xs) == len(data["inputs"]) else ", ".join(xs[:-1]) + (" and " if len(xs) > 1 else "") + xs[-1]
 
+    def shown(i, name):
+        """How an input's finale row is set: its own letters, a Noto source the port falls back to, or the port."""
+        row = next(x for x in stories[i["id"]]["finale"] if x["name"] == name)
+        note = row.get("note", "")
+        return note[len("From "):note.index(":")] if row["status"] == "source" and note.startswith("From Noto") \
+            else row["status"]
+
     rows = []
     for r in first["finale"]:
-        by = {s: [i["name"] for i in data["inputs"]
-                  if next(x for x in stories[i["id"]]["finale"] if x["name"] == r["name"])["status"] == s]
-              for s in ("source", "ported")}
-        parts = ([f"the input's own letters in {names(by['source'])}"] if by["source"] else []) + \
-                ([f"ported by Byeonhwa in {names(by['ported'])}"] if by["ported"] else [])
+        by = {}
+        for i in data["inputs"]:
+            by.setdefault(shown(i, r["name"]), []).append(i["name"])
+        parts = [f"the input's own letters in {names(xs)}" if how == "source" else
+                 f"ported by Byeonhwa in {names(xs)}" if how == "ported" else f"{how} in {names(xs)}"
+                 for how, xs in by.items()]
         rows.append(f"- {r['name']}: " + "; ".join(parts) + ".")
     inputs = ", ".join(i["name"] for i in data["inputs"][:-1]) + " and " + data["inputs"][-1]["name"]
     return "\n".join([
@@ -147,7 +155,8 @@ def full() -> str:
         "",
         "## Hello in every script",
         "",
-        "The page ends on hello in every script, each row marked as the input's own letters or as ported by Byeonhwa:",
+        "The page ends on hello in every script, each row marked as the input's own letters, as ported by Byeonhwa, "
+        "or as Noto's where the port does not hold at that size:",
         "",
         *rows,
         "",

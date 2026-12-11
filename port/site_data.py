@@ -1,10 +1,11 @@
 """Write the site's data and web fonts from the pipeline itself.
 
-    python port/site_data.py      # site/data/port.json, site/public/fonts/*.woff2
+    python port/site_data.py      # site/data/port.json, site/public/fonts/*.woff2, the Katagami samples
 
 Every drawing on the page comes from here: Noto's outlines of 永, its medians, and for each
 input the ported 永 with each stroke's path and the Latin letters it borrows from. The
-web fonts are the built test fonts and the Latin inputs, cut to the characters the page sets.
+web fonts are the built test fonts and the Latin inputs, cut to the characters the page sets, and
+the converter's Katagami samples are cut to Basic Latin.
 Run port/build_font.py for every input first.
 """
 
@@ -24,7 +25,7 @@ from fontTools.ttLib import TTFont  # noqa: E402
 from fontTools.varLib import instancer  # noqa: E402
 
 from glyphs import Font  # noqa: E402
-from inputs import INPUTS, KATAGAMI  # noqa: E402
+from inputs import INPUTS, KATAGAMI, plain_l  # noqa: E402
 from measure import cjk_widths, measure  # noqa: E402
 from render import CENTER, RISING  # noqa: E402
 from ts_engine import draw_glyph, glyph_parts, input_style  # noqa: E402
@@ -240,13 +241,19 @@ def main():
     inputs = [port_input(label, path, med, src_m, cw) for label, path, _ in INPUTS]
     fonts = SITE / "public/fonts"
     fonts.mkdir(parents=True, exist_ok=True)
-    ascii_ = "".join(chr(c) for c in range(0x20, 0x7F)) + "°×·’“”…"
+    basic = "".join(chr(c) for c in range(0x20, 0x7F))
+    ascii_ = basic + "°×·’“”…"
     cjk = "".join(sorted(set(TEXTS["zh"] + TEXTS["ja"] + TEXTS["ko"] + ROW + CHAR) - set(ascii_)))
     sizes = {}
     # the interface's faces keep their weight axis and cover Latin-1 and the page's marks
     ui = ascii_ + "".join(chr(c) for c in range(0xA0, 0x100)) + "‘’“”…·×←↑→↓−•"
     for name, member in (("ui-sans", "sans/KatagamiSans"), ("ui-mono", "mono/KatagamiMono")):
         sizes[name] = cut_font(KATAGAMI / f"{member}[wght].ttf", fonts / f"{name}.woff2", ui, features=UI_FEATURES)
+    # the converter's Katagami samples keep their weight axis and kerning, with the l the inputs read
+    for member in ("sans/KatagamiSans", "serif/KatagamiSerif", "round/KatagamiRound"):
+        name = "katagami-" + member.split("/")[0]
+        sizes[name] = cut_font(plain_l(KATAGAMI / f"{member}[wght].ttf"), SITE / f"public/samples/{name}.woff2", basic,
+                               features=["kern"])
     for (label, path, _), i in zip(INPUTS, inputs):
         names = "".join(x["name"] for x in inputs)
         sizes[f"latin-{i['id']}"] = cut_font(path, fonts / f"latin-{i['id']}.woff2", ascii_ + LATIN + names, wght=400)

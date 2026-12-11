@@ -1,14 +1,12 @@
 // Draws Byeonhwa's identity with Byeonhwa: the mark's two manuscript cells (변 and 화) and the
-// icons. Every glyph is drawn from Katagami Serif by the same code the converter runs.
+// icons. Every glyph is drawn from the converter's Katagami Serif sample by the same code the
+// converter runs.
 //
 //   cd site && pnpm exec tsx scripts/identity.ts
 //
-// KATAGAMI points at a Katagami checkout (default ~/repos/Katagami). Writes data/mark.json,
-// public/favicon.svg, public/favicon.ico and the PNG icons.
+// Writes data/mark.json, public/favicon.svg, public/favicon.ico and the PNG icons.
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { loadCK } from "../lib/byeonhwa/test/load-ck";
 import { loadDataNode } from "../lib/byeonhwa/data";
 import { Font } from "../lib/byeonhwa/font";
@@ -17,8 +15,7 @@ import { drawGlyph, faceAdvance, styleFrom, type Style } from "../lib/byeonhwa/r
 import { ttContours } from "../lib/byeonhwa/contours";
 import type { Medians } from "../lib/byeonhwa/data";
 
-const KATAGAMI = process.env.KATAGAMI ?? join(homedir(), "repos/Katagami");
-const SERIF = join(KATAGAMI, "fonts/serif/KatagamiSerif[wght].ttf");
+const SERIF = "public/samples/katagami-serif.woff2";
 
 const MARK = "변화";
 

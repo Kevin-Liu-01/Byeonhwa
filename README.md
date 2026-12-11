@@ -105,7 +105,7 @@ It reads its sources from `vendor/`, which git ignores. Put each download in its
 - `eb-garamond/`: `EBGaramond[wght].ttf` from google/fonts (`ofl/ebgaramond`), with its OFL.txt.
 - `hanzi-freq/`: `junda-modern.html`, Jun Da's Modern Chinese character frequency list (lingua.mtsu.edu). Only its ranking is used, to choose the 1,000 hanzi.
 
-Katagami Sans and Serif come from a checkout of [Katagami](https://github.com/Kevin-Liu-01/Katagami). Set `KATAGAMI_FONTS` to its `fonts` folder. Without it, `~/repos/Katagami/fonts` is used.
+Katagami Sans and Serif come from a checkout of [Katagami](https://github.com/Kevin-Liu-01/Katagami). Set `KATAGAMI_FONTS` to its `fonts` folder. Without it, `~/repos/Katagami/fonts` is used. The site is drawn from Katagami 2.0. From Katagami 1.9 the default l of Sans, Serif and Round has a tail, which Byeonhwa reads as a stem with no foot serif, so `port/inputs.py` reads each Katagami input through a copy in `build/katagami/` whose l is the plain l that cv05 selects.
 
 Trace the medians once, then build a font for each input:
 
@@ -212,8 +212,8 @@ Each wave buds in the site's green, with the scripts' names green in its caption
   - A drawn letter is used only where it keeps the source's counters, crosses as many strokes as the source at a quarter, half and three quarters of its height, keeps its ink within 0.7 stems of the source's outline, and passes the gate. Strokes and extent are read without the input's serifs and beaks. A letter that fails is reported, and its row shows Noto Sans.
 - `port/site_data.py` writes the rest of the page's data and cuts the web fonts.
 - The cloud's later waves send heralds: from the Kana wave on, a wave's first glyphs bud from 永 into the middle at the Hanzi wave's size, hold in the green while its caption shows, then settle to their places, while the earlier waves step back to grey (`site/components/cloud.ts`). `port/check_waves.mjs`, run by `port/story.py` after `check_morph.mjs`, measures each wave's lit ink on the screen at its caption's hold, at 1440 and 390, and fails a wave whose lit ink is under the Hanzi wave's.
-- `site/scripts/identity.ts` draws Byeonhwa's identity with Byeonhwa. The mark is 변 and 화 drawn from Katagami Serif, each in a square of manuscript paper, and every icon is 변 in one square.
-- `site/scripts/samples.ts` lists the sample fonts in `site/data/samples.json`, with each name drawn from its own outlines, so the page loads no sample until it is picked. The files in `site/public/samples/` are cut to Basic Latin, except Arvo and Playfair Display: their Reserved Font Names ask for the files unmodified. Oswald is a .woff and Arvo a .ttf, so every format the converter reads has a sample.
+- `site/scripts/identity.ts` draws Byeonhwa's identity with Byeonhwa. The mark is 변 and 화 drawn from the converter's Katagami Serif sample, each in a square of manuscript paper, and every icon is 변 in one square.
+- `site/scripts/samples.ts` lists the sample fonts in `site/data/samples.json`, with each name drawn from its own outlines, so the page loads no sample until it is picked. The files in `site/public/samples/` are cut to Basic Latin, except Arvo and Playfair Display: their Reserved Font Names ask for the files unmodified. `port/site_data.py` cuts the three Katagami samples from the same copies the inputs read, so they carry cv05's l. Oswald is a .woff and Arvo a .ttf, so every format the converter reads has a sample.
 - `site/scripts/cards.ts` draws the share cards from what the converter draws: a sample's letters on the copybook lines, 永 taken apart, and a row of squares. `og.png` is Katagami Serif, 1200 by 630.
 - `port/llms.py` writes `llms.txt`, and `llms-full.txt` with every word the site shows and the steps for porting a font.
 - Next.js writes `robots.txt`, `sitemap.xml` and `manifest.webmanifest` from `site/app/`. Each page has its own canonical link, card and JSON-LD.
