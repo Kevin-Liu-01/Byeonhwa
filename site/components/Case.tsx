@@ -7,10 +7,11 @@ import { hands } from "@/lib/orbit";
 import { casting, glyphs, held } from "@/lib/cast";
 
 // The page: a type case holding one sort for every glyph of the font, in three trays. It opens
-// cast in Byeonhwa's port of the first sample (scripts/case-font.ts), the view coming down to
-// the front of the case as a warm wave sets every face. A run casts each sort anew the moment
-// a worker draws its glyph, and the view follows the casting. A sort pressed is held up out of
-// the case. Without WebGL2 the case stays dark and the bench still works.
+// looking straight down on raw metal, and a warm ripple from the middle casts every face in
+// Byeonhwa's port of the first sample (scripts/case-font.ts) while the view tilts to look along
+// the case. A run casts each sort anew the moment a worker draws its glyph, and the view
+// follows the casting. A sort pressed is held up out of the case. Without WebGL2 the case
+// stays dark and the bench still works.
 
 /** Paints a character white and mirrored into a square of `size` pixels, centred on its ink,
  * at the size type is set in the atlas. */
@@ -87,8 +88,8 @@ export default function Case({ order }: { order: string[] }) {
       );
       if (gone) return;
       painted = true;
-      if (early.length) for (const e of early.splice(0)) tc.cast(e.slot, (ctx, _, size) => paintOutline(ctx, size, e.contours));
-      else tc.intro();
+      tc.intro();
+      for (const e of early.splice(0)) tc.cast(e.slot, (ctx, _, size) => paintOutline(ctx, size, e.contours));
     })();
 
     const ro = new ResizeObserver(fit);
@@ -110,7 +111,11 @@ export default function Case({ order }: { order: string[] }) {
     });
     const unCasting = casting.on((on) => {
       tc.follow = on;
-      if (!on) tc.look("whole");
+      // a new run drops what the last one still had waiting
+      if (on) {
+        early.length = 0;
+        tc.newRun();
+      } else tc.look("whole");
     });
     const unHeld = held.on((key) => tc.hold(key === null ? null : (slotOf.get(key) ?? null)));
     return () => {

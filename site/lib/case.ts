@@ -2,8 +2,10 @@
 // the trays of a wooden case on a bench, under one lamp. Each sort's glyph is cast mirrored on
 // its face, polished where it prints and inked in its counters. The lamp casts shadows, the
 // polished metal reflects the room, and the lens is focused where the view circles. A cast
-// sends a sort up out of the case molten: its face sets as it cools, it drops back, and its
-// heat lights the sorts around it. Nothing is drawn while nothing moves.
+// sends a sort up out of the case molten, throwing sparks: the metal cools ahead of the glyph,
+// so the glyph shows written in fire before it sets, and the sort drops back under its own
+// weight while its heat lights the sorts around it. The view opens straight down on the case
+// and tilts to look along it. Nothing is drawn while nothing moves.
 
 import { Orbit, type Pose } from "./orbit";
 
@@ -21,13 +23,25 @@ const FLOOR = 1.4; // how far below the type the bench is
 const QUAD = -0.3; // a quad stands lower than type, so it never prints
 const LIFT = 0.12; // the sort under the pointer lifts this far
 const PICKED = 1.25; // and a picked sort this far
-// a sort's spring: its stiffness, and a damping a little under critical
+// a sort's spring: its stiffness, and a damping a little under critical; a sort picked up or
+// put back moves on a softer one, so it is lifted rather than flicked
 const K = 230;
 const C = 24;
+const K_HELD = 60;
+const C_HELD = 13;
 const LAMP_K = 0.08;
 export const FOV = 0.5;
-const CAST_MS = 1300; // a cast's whole motion, from rising molten to resting cold
-const FACE_AT = 90; // ms into a cast when its new face lands, the metal at its hottest
+const CAST_MS = 1700; // a cast's whole motion, from rising molten to its glyph's last glow
+const FACE_AT = 140; // ms into a cast when its new face lands, the metal at its hottest
+const SPARKS = 1024; // sparks alive at once, at most
+// the springs of the page's own moves (orbit.ts): the opening tilt, the casting followed, the
+// whole case when a run ends, a sort held up and the way back from it
+const W_OPEN = 1.15;
+const W_FOLLOW = 1.6;
+const LEAD = 2 / W_FOLLOW; // a spring this stiff trails a steady sweep by this many seconds of it
+const W_WHOLE = 1.4;
+const W_SORT = 2.6;
+const W_BACK = 2.2;
 const SHADOW = 2048;
 const MIP_MS = 160; // the atlas's smaller levels catch up with new faces this often
 const POUR_MS = 4; // a frame starts casts for at most this long, after its first
@@ -41,31 +55,41 @@ layout(location=3) in vec4 meta;   // slot (-1 wood, -2 the bench), top, seed, c
 layout(location=4) in float power; // a cast's heat; below 0 the face is blank until it is cast
 uniform mat4 uVP, uLVP;
 uniform float uDepth, uT;
-out vec3 vN; out vec3 vW; out vec2 vUV; flat out vec4 vMeta; out float vTop; out float vHeat; out float vForm; out vec4 vLS;
+out vec3 vN; out vec3 vW; out vec2 vUV; flat out vec4 vMeta; out float vTop; out float vHeat; out float vForm; out float vField; out float vGlyph; out vec4 vLS;
+// a cast: the sort rises out of the case, holds while its face sets, then drops under its own
+// weight and settles with a small rebound
 float rise(float a) {
   if (a < 0.0) return 0.0;
-  float up = 1.0 - pow(1.0 - clamp(a / 170.0, 0.0, 1.0), 3.0);
-  float fall = clamp((a - 520.0) / 260.0, 0.0, 1.0);
-  float b = clamp((a - 780.0) / 320.0, 0.0, 1.0);
-  return 0.8 * up * (1.0 - fall * fall) - 0.05 * sin(b * 3.14159) * (1.0 - b);
+  float up = 1.0 - pow(1.0 - clamp(a / 260.0, 0.0, 1.0), 3.0);
+  float fall = clamp((a - 600.0) / 300.0, 0.0, 1.0);
+  float b = clamp((a - 900.0) / 480.0, 0.0, 1.0);
+  return 0.9 * up * (1.0 - fall * fall) - 0.06 * sin(b * 6.28318) * (1.0 - b) * (1.0 - b);
 }
+// its heat: white at once, held while the metal is poured, then cooling
 float heat(float a) {
   if (a < 0.0) return 0.0;
-  return smoothstep(0.0, 70.0, a) * exp(-max(a - 150.0, 0.0) / 360.0);
+  return smoothstep(0.0, 90.0, a) * exp(-max(a - 220.0, 0.0) / 420.0);
 }
 void main() {
   float a = uT - meta.w;
   float top = meta.y;
-  float h = 0.0, form = 1.0;
+  float h = 0.0, form = 1.0, field = 0.0, glyph = 0.0;
   if (meta.x >= 0.0) {
     float pw = abs(power);
+    float k = heat(a);
     top += rise(a) * pw;
-    h = heat(a) * pw;
-    form = a < 0.0 ? step(0.0, power) : 1.0 - smoothstep(0.12, 0.55, heat(a));
+    h = k * pw;
+    // once the new face is in, its field cools first and its glyph last, so the glyph shows
+    // written in fire before it sets; the old face is gone the moment the metal pours
+    bool landed = a >= ${FACE_AT}.0;
+    float kg = landed ? heat(a * 0.7) : k;
+    field = (landed ? heat(a * 2.2) : k) * pw;
+    glyph = kg * pw;
+    form = a < 0.0 ? step(0.0, power) : landed ? 1.0 - smoothstep(0.15, 0.55, kg) : 0.0;
   }
   float bottom = meta.x < -1.5 ? top - 1.0 : -uDepth;
   vec3 w = vec3(inst.x + p.x * inst.z, mix(bottom, top, p.y), inst.y + p.z * inst.w);
-  vN = n; vW = w; vUV = p.xz + 0.5; vMeta = meta; vTop = top; vHeat = h; vForm = form;
+  vN = n; vW = w; vUV = p.xz + 0.5; vMeta = meta; vTop = top; vHeat = h; vForm = form; vField = field; vGlyph = glyph;
   vLS = uLVP * vec4(w, 1.0);
   gl_Position = uVP * vec4(w, 1.0);
 }`;
@@ -77,7 +101,7 @@ void main() {}`;
 const FS = `#version 300 es
 precision highp float;
 precision highp sampler2DShadow;
-in vec3 vN; in vec3 vW; in vec2 vUV; flat in vec4 vMeta; in float vTop; in float vHeat; in float vForm; in vec4 vLS;
+in vec3 vN; in vec3 vW; in vec2 vUV; flat in vec4 vMeta; in float vTop; in float vHeat; in float vForm; in float vField; in float vGlyph; in vec4 vLS;
 uniform sampler2D uFaces;
 uniform sampler2DShadow uShadow;
 uniform float uCols, uCell, uFocus, uAperture, uFogNear, uFogFar, uHeatPow, uTexel, uT;
@@ -122,6 +146,7 @@ void main() {
   float grain = noise(vW.xz * 38.0 + seed * 17.0) * 0.55 + noise(vW.xz * 7.0 + seed * 3.0) * 0.45;
   vec3 albedo, F0;
   float shine, refl, ao = 1.0;
+  float ember = vHeat; // how hot this point burns: the face's glyph keeps its heat longest
   if (vMeta.x < -1.5) {
     // the bench: dark oiled wood, its grain running across
     float g = noise(vec2(vW.x * 0.22, vW.z * 5.0)) * 0.6 + noise(vec2(vW.x * 1.1, vW.z * 19.0)) * 0.4;
@@ -141,7 +166,10 @@ void main() {
     vec2 c = vec2(mod(s, uCols), floor(s / uCols));
     vec2 a = (c + clamp(vUV, 0.03, 0.97)) / uCols;
     float f = vForm;
-    float h = faceAt(a, 0.0) * f;
+    float mask = faceAt(a, 0.0);
+    float h = mask * f;
+    // the field cools before the glyph, so the glyph burns on alone
+    ember = mix(vField, vGlyph, smoothstep(0.3, 0.7, mask));
     float e = 1.0 / (uCell * uCols);
     float hx = (faceAt(a + vec2(e, 0.0), 0.6) - faceAt(a - vec2(e, 0.0), 0.6)) * f;
     float hz = (faceAt(a + vec2(0.0, e), 0.6) - faceAt(a - vec2(0.0, e), 0.6)) * f;
@@ -158,12 +186,12 @@ void main() {
     F0 = mix(vec3(0.035), metal, stroke);
     shine = mix(12.0, 110.0, stroke);
     refl = mix(0.04, 1.0, stroke);
-    // a face not yet cast is the dull grey of metal straight from the mould
+    // a face not yet cast is the dark, dull grey of metal straight from the mould
     float raw = 1.0 - f;
-    albedo = mix(albedo, metal * 0.16 * (0.8 + 0.4 * grain), raw);
-    F0 = mix(F0, metal * 0.3, raw);
-    shine = mix(shine, 16.0, raw);
-    refl = mix(refl, 0.12, raw);
+    albedo = mix(albedo, metal * 0.03 * (0.6 + 0.8 * grain), raw);
+    F0 = mix(F0, metal * 0.06, raw);
+    shine = mix(shine, 10.0, raw);
+    refl = mix(refl, 0.04, raw);
   } else {
     // the body's sides, darker the deeper they stand among their neighbours, with the nick a
     // founder cuts across the front of a sort
@@ -193,11 +221,43 @@ void main() {
   col += (albedo + F0 * 0.6) * vec3(1.0, 0.34, 0.07) * uHeatPow * max(dot(N, dh * inversesqrt(dd)), 0.0) / (1.0 + dd * 0.3) * ao;
   // the molten face shimmers, and the sides run cooler than the face, so each sort keeps its form
   float melt = 0.82 + 0.36 * noise(vW.xz * 9.0 + vec2(uT * 0.003, -uT * 0.002));
-  col += glow(vHeat) * (N.y > 0.5 ? melt : 0.32 * mix(0.4, 1.0, smoothstep(vTop - 1.0, vTop, vW.y)));
+  col += N.y > 0.5 ? glow(ember) * melt : glow(vHeat) * 0.32 * mix(0.4, 1.0, smoothstep(vTop - 1.0, vTop, vW.y));
   float dist = length(uEye - vW);
   col = mix(col, uBack, smoothstep(uFogNear, uFogFar, dist));
   col = pow(aces(col * 1.25), vec3(1.0 / 2.2));
   o = vec4(col, clamp(uAperture * abs(1.0 - uFocus / dist), 0.0, 1.0));
+}`;
+
+// sparks thrown from a cast: each flies from where it was born under the workshop's gravity,
+// white to orange to a last red as it falls and dims
+const SPARK_VS = `#version 300 es
+layout(location=0) in vec4 a; // x, y, z, the time it is born (ms)
+layout(location=1) in vec4 b; // its velocity, and how long it lives (ms)
+uniform mat4 uVP;
+uniform float uT, uH, uTan;
+out float vAge;
+void main() {
+  float t = (uT - a.w) / 1000.0, life = b.w / 1000.0;
+  vAge = t / max(life, 1e-3);
+  if (t < 0.0 || t > life) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+  // the air slows it, and it falls
+  float s = (1.0 - exp(-1.6 * t)) / 1.6;
+  vec3 q = a.xyz + b.xyz * s + vec3(0.0, -7.5, 0.0) * t * t * 0.5;
+  vec4 c = uVP * vec4(q, 1.0);
+  gl_Position = c;
+  gl_PointSize = clamp(uH * 0.034 / (uTan * c.w) * (1.0 - vAge * 0.5), 1.5, uH * 0.009);
+}`;
+
+const SPARK_FS = `#version 300 es
+precision highp float;
+in float vAge;
+out vec4 o;
+void main() {
+  vec2 d = gl_PointCoord - 0.5;
+  float k = exp(-dot(d, d) * 14.0) * (1.0 - smoothstep(0.45, 1.0, vAge));
+  vec3 c = mix(vec3(1.0, 0.86, 0.6), vec3(1.0, 0.38, 0.06), smoothstep(0.0, 0.45, vAge));
+  c = mix(c, vec3(0.55, 0.07, 0.01), smoothstep(0.45, 1.0, vAge));
+  o = vec4(c * k * 2.2, 0.0);
 }`;
 
 const QUAD_VS = `#version 300 es
@@ -299,17 +359,19 @@ function mul(a: ArrayLike<number>, b: ArrayLike<number>) {
   return m;
 }
 
-/** The view matrix of an eye looking along -z, with its basis. */
-function view(eye: V3, z: V3) {
-  const x = norm(cross(Math.abs(z[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0], z)), y = cross(z, x);
+/** The view matrix of an eye looking along -z, with its basis. `right` is the eye's right,
+ * which a view straight down needs; without it the right is level with the ground. */
+function view(eye: V3, z: V3, right?: V3) {
+  const x = right ?? norm(cross(Math.abs(z[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0], z)), y = cross(z, x);
   return { V: [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1], x, y };
 }
 
-/** A perspective camera at `eye` looking at `at`, with its basis kept for picking. */
-function camera(eye: V3, at: V3, fov: number, aspect: number, near: number, far: number) {
+/** A perspective camera at `eye` looking at `at` from a bearing of `yaw`, with its basis kept
+ * for picking. The right comes from the yaw, so a view straight down keeps the case upright. */
+function camera(eye: V3, at: V3, yaw: number, fov: number, aspect: number, near: number, far: number) {
   const f = 1 / Math.tan(fov / 2), nf = 1 / (near - far);
   const z = norm(sub(eye, at));
-  const { V, x, y } = view(eye, z);
+  const { V, x, y } = view(eye, z, [Math.cos(yaw), 0, -Math.sin(yaw)]);
   const P = [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0];
   return { vp: mul(P, V), x, y, z, t: Math.tan(fov / 2), aspect };
 }
@@ -343,11 +405,12 @@ export class TypeCase {
   private vel = new Float32Array(0);
   private goal = new Float32Array(0); // and the height it is going to
   private moving = new Set<number>();
+  private heavy = new Set<number>(); // sorts on the softer spring until they rest
   private w = 1;
   private h = 1;
   private cssW = 1;
   private cssH = 1;
-  private cam = camera([0, 9, 9], [0, 0, 0], FOV, 1, 0.5, 80);
+  private cam = camera([0, 9, 9], [0, 0, 0], 0, FOV, 1, 0.5, 80);
   private eye: V3 = [0, 9, 9];
   private light: V3 = [-1.0, 1.15, 0.2];
   private aimAt: V3 = [-1.0, 1.15, 0.2];
@@ -361,13 +424,29 @@ export class TypeCase {
   private casts: { i: number; at: number }[] = []; // recent casts, for the heat they give off
   private heat = { x: 0, z: 0, pow: 0 };
   private pour: { slot: number; paint: Paint }[] = []; // glyphs waiting to be cast, a few a frame
+  private credit = 0; // casts the pour may start, carried between frames so the stream stays even
   private pen: CanvasRenderingContext2D; // where a face is painted on its way into the atlas
+  private sparkProg: WebGLProgram;
+  private sparkVao: WebGLVertexArrayObject;
+  private sparkBuf: WebGLBuffer;
+  private sparks = new Float32Array(SPARKS * 8);
+  private sparkNext = 0;
+  private sparkDirty = false;
+  private sparkUntil = 0; // the last spark is out by this time
+  private later: { at: number; fn: () => void }[] = []; // moves the page has planned
+  private pointer: [number, number] | null = null; // the mouse over the case
+  private arrived = 0; // when the view opened
+  private resting: { name: "top" | "hero" | "whole"; at: number } | null = null; // the named view it rests at
+  // where the view goes when a held sort is put back: a named view, framed for the screen as
+  // it is then, or the pose it left
+  private back: { name?: "hero" | "whole"; pose: Pose } | null = null;
+  // where the casting is headed: its heat, and how fast that moves while it sweeps a tray
+  private aim = { x: 0, z: 0, vx: 0, vz: 0, calm: 0, on: false };
   private due: { at: number; slot: number; face: Uint8Array }[] = []; // faces cast, waiting for their heat
   private mipAt = 0;
   private mipDirty = false;
   private still: boolean;
   private shown = false;
-  private rate = 6; // how quickly the view eases to its goal
   readonly orbit: Orbit;
   /** Follow the heat of the sorts being cast, unless a person moved the view lately. */
   follow = false;
@@ -420,7 +499,20 @@ export class TypeCase {
     pen.width = pen.height = this.cell;
     this.pen = pen.getContext("2d", { willReadFrequently: true })!;
     this.shadow = this.shadowMap();
-    this.orbit = new Orbit({ x: 0, z: 0, yaw: 0, pitch: 1, dist: 40 }, { x: [-1, 1], z: [-1, 1], yaw: [-1.2, 1.2], pitch: [0.3, 1.5], dist: [4, 200] });
+    this.sparkProg = this.program(SPARK_VS, SPARK_FS);
+    this.sparkVao = gl.createVertexArray()!;
+    gl.bindVertexArray(this.sparkVao);
+    this.sparkBuf = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.sparkBuf);
+    // every spark starts long dead
+    for (let k = 0; k < SPARKS; k++) this.sparks[k * 8 + 3] = -1e9;
+    gl.bufferData(gl.ARRAY_BUFFER, this.sparks, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
+    gl.bindVertexArray(null);
+    this.orbit = new Orbit({ x: 0, z: 0, yaw: 0, pitch: 1, dist: 40 }, { x: [-1, 1], z: [-1, 1], yaw: [-1.2, 1.2], pitch: [0.3, Math.PI / 2], dist: [4, 200] });
   }
 
   private program(vs: string, fs: string) {
@@ -517,7 +609,7 @@ export class TypeCase {
     return { fb, tex, w, h };
   }
 
-  /** The sorts and the case's walls. Every face starts blank. */
+  /** The sorts and the case's walls. Every face starts as raw metal, waiting for its cast. */
   set(layout: Layout) {
     const gl = this.gl;
     this.layout = layout;
@@ -532,10 +624,14 @@ export class TypeCase {
     this.goal = new Float32Array(n);
     this.bySlot = new Map();
     this.hover = this.picked = -1;
+    this.moving.clear();
+    this.heavy.clear();
     sorts.forEach((s, i) => {
       const top = s.quad ? QUAD : 0;
       inst.set([s.x, s.z, SIZE, SIZE], i * 4);
-      this.meta.set([s.slot, top, s.seed, -1e9], i * 4);
+      // a sort is cast in the far future, so its face stays raw until intro() or cast() sets a time
+      this.meta.set([s.slot, top, s.seed, s.quad ? -1e9 : 1e12], i * 4);
+      if (!s.quad) this.power[i] = -1;
       this.cur[i] = this.goal[i] = top;
       if (!s.quad) this.bySlot.set(s.slot, i);
     });
@@ -588,21 +684,49 @@ export class TypeCase {
     this.wake();
   }
 
-  /** Casts every sort in a wave that crosses the case from the front left, a little warm: each
-   * face shows as its sort cools. */
-  intro(ms = 2200) {
-    if (this.still) return this.wake();
+  /** Casts every sort in a ripple from the middle of the case, a little warm: each face shows
+   * as its sort cools. As the ripple nears the edges the view tilts from straight down to look
+   * along the case. A sort a run has already cast keeps its face. */
+  intro(ms = 2400) {
+    const sorts = this.layout.sorts;
+    if (this.still) {
+      sorts.forEach((s, i) => {
+        if (s.quad || this.meta[i * 4 + 3] < 1e11) return;
+        this.meta[i * 4 + 3] = -1e9;
+        this.power[i] = 0;
+      });
+      this.push();
+      return this.wake();
+    }
     const { x0, x1, z0, z1 } = this.layout.bounds;
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, r = Math.hypot((x1 - x0) / 2, (z1 - z0) / 2);
     const t = performance.now() - this.t0 + 120;
-    this.layout.sorts.forEach((s, i) => {
-      if (s.quad) return;
-      const d = ((s.x - x0) / (x1 - x0)) * 0.55 + ((z1 - s.z) / (z1 - z0)) * 0.45;
-      this.meta[i * 4 + 3] = t + d * ms + s.seed * 160;
-      this.power[i] = -0.32;
+    sorts.forEach((s, i) => {
+      if (s.quad || this.meta[i * 4 + 3] < 1e11) return;
+      const d = Math.hypot(s.x - cx, s.z - cz) / r;
+      this.meta[i * 4 + 3] = t + Math.pow(d, 0.8) * ms + s.seed * 140;
+      this.power[i] = -0.6;
     });
     this.push();
-    this.until = performance.now() + ms + 160 + CAST_MS;
+    this.until = performance.now() + ms + 280 + CAST_MS;
+    // the tilt begins while the ripple is still crossing the view, unless someone has the view
+    this.plan(1300, () => {
+      if (this.orbit.touched < this.arrived && this.resting?.name === "top") this.look("hero", undefined, { omega: W_OPEN });
+    });
     this.wake();
+  }
+
+  /** Runs `fn` `ms` from now, from the frame loop. */
+  private plan(ms: number, fn: () => void) {
+    this.later.push({ at: performance.now() + ms, fn });
+    this.wake();
+  }
+
+  /** A new run: the casts the last one still had waiting are dropped. Sorts already rising
+   * finish their casts. */
+  newRun() {
+    this.pour = [];
+    this.credit = 0;
   }
 
   /** Casts one glyph's sort anew from `paint`, in its turn: it rises molten, its new face lands
@@ -613,12 +737,17 @@ export class TypeCase {
     this.wake();
   }
 
-  /** Starts the casts waiting: enough to keep the line short, and no more than fit POUR_MS. */
-  private pourSome(now: number) {
-    if (!this.pour.length) return false;
-    const want = Math.max(2, Math.ceil(this.pour.length / 20));
+  /** Starts the casts waiting, as an even stream: the line drains in about half a second and
+   * never slower than 40 a second, and a frame starts no more than fit POUR_MS. */
+  private pourSome(now: number, dt: number) {
+    if (!this.pour.length) {
+      this.credit = 0;
+      return false;
+    }
+    this.credit = Math.min(48, this.credit + Math.max(40 * dt, (this.pour.length * dt) / 0.45));
     const ctx = this.pen, n = this.cell;
-    for (let k = 0; this.pour.length && k < want && (k === 0 || performance.now() - now < POUR_MS); k++) {
+    for (let k = 0; this.pour.length && this.credit >= 1 && (k === 0 || performance.now() - now < POUR_MS); k++) {
+      this.credit--;
       const { slot, paint } = this.pour.shift()!;
       const i = this.bySlot.get(slot)!;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -639,9 +768,28 @@ export class TypeCase {
       this.casts.push({ i, at: now });
       this.due.push({ at: now + FACE_AT, slot, face });
       this.until = Math.max(this.until, now + CAST_MS);
+      this.throwSparks(i, now);
     }
     if (!this.still) this.push();
     return this.pour.length > 0;
+  }
+
+  /** Sparks from sort `i` as it rises: a handful from a lone cast, and fewer each when many
+   * pour at once, so a run throws about the same sparks every second. */
+  private throwSparks(i: number, now: number) {
+    const s = this.layout.sorts[i];
+    const want = Math.min(6, 220 / Math.max(1, this.casts.length / 0.9));
+    let n = Math.floor(want) + (Math.random() < want % 1 ? 1 : 0);
+    const T = now - this.t0;
+    for (; n > 0; n--) {
+      const o = this.sparkNext * 8, a = Math.random() * Math.PI * 2, sp = 0.5 + Math.random() * 1.7;
+      const life = 420 + Math.random() * 620;
+      this.sparks.set([s.x + (Math.random() - 0.5) * 0.7, 0.95, s.z + (Math.random() - 0.5) * 0.7, T + 60 + Math.random() * 200,
+        Math.cos(a) * sp, 2.4 + Math.random() * 3.4, Math.sin(a) * sp, life], o);
+      this.sparkNext = (this.sparkNext + 1) % SPARKS;
+      this.sparkUntil = Math.max(this.sparkUntil, now + 260 + life);
+      this.sparkDirty = true;
+    }
   }
 
   /** The faces whose heat has peaked, into the atlas. */
@@ -673,37 +821,48 @@ export class TypeCase {
     return Math.max(halfW / (t * aspect), halfD / t) * 1.04;
   }
 
-  /** Named views: close over the front of the case, the whole case, the casting, or a sort held up. */
-  look(name: "hero" | "whole" | "cast" | "sort", at?: { x: number; z: number }, now = false) {
+  /** Named views, square to the case: straight down on it, low along it over the hanzi, the
+   * whole case, the casting, or a sort held up. While a sort is held a view the page wants is
+   * kept for when it is put back. */
+  look(name: "top" | "hero" | "whole" | "cast" | "sort", at?: { x: number; z: number }, how: { now?: boolean; omega?: number } = {}) {
     const { x0, x1, z0, z1 } = this.layout.bounds;
     const tall = this.cssW < this.cssH;
     const g = this.orbit.goal;
+    // how far the view aims right of a held sort, and toward the eye, in the view's own bearing
+    const side = tall ? 0 : 0.8, near = (tall ? 1.2 : 0) - PICKED / Math.tan(0.62);
     const poses: Record<typeof name, Pose> = {
-      hero: tall
-        ? { x: x0 + (x1 - x0) * 0.15, z: z1 - 7, yaw: -0.4, pitch: 0.56, dist: 30 }
-        : { x: x0 + (x1 - x0) * 0.17, z: z1 - 8, yaw: -0.55, pitch: 0.44, dist: 32 },
+      // the case fills the view past its edges, so it reads as a sheet of type with no end
+      top: { x: (x0 + x1) / 2, z: (z0 + z1) / 2, yaw: 0, pitch: Math.PI / 2, dist: this.fit(Math.PI / 2) * (tall ? 0.5 : 0.74) },
+      // low along the rows, so they run back into the dark
+      hero: tall ? { x: x0 + 13, z: z1 - 12, yaw: 0, pitch: 0.42, dist: 26 } : { x: x0 + 15, z: z1 - 14, yaw: 0, pitch: 0.34, dist: 24 },
       // the header and the console take the top and the foot of the screen, so the case sits a
       // little farther off and a little higher
       whole: { x: (x0 + x1) / 2, z: (z0 + z1) / 2 + 2, yaw: 0, pitch: 0.95, dist: this.fit(0.95) * 1.14 },
-      cast: { ...g, x: at?.x ?? g.x, z: at?.z ?? g.z, pitch: Math.max(g.pitch, 0.7), dist: tall ? 30 : 28 },
-      sort: { ...g, x: at?.x ?? 0, z: (at?.z ?? 0) + 0.4, pitch: 0.62, dist: 8 },
+      cast: { x: at?.x ?? g.x, z: at?.z ?? g.z, yaw: g.yaw, pitch: 0.62, dist: tall ? 30 : 26 },
+      // the held sort's face sits clear of the proof: left of it on a wide screen, above it on a
+      // tall one
+      sort: { x: (at?.x ?? 0) + Math.cos(g.yaw) * side + Math.sin(g.yaw) * near, z: (at?.z ?? 0) - Math.sin(g.yaw) * side + Math.cos(g.yaw) * near, yaw: g.yaw, pitch: 0.62, dist: tall ? 10 : 8 },
     };
-    this.orbit.to(poses[name], now || this.still);
+    const omega = how.omega ?? { top: W_BACK, hero: W_BACK, whole: W_WHOLE, cast: W_FOLLOW, sort: W_SORT }[name];
+    if (name !== "sort" && this.picked >= 0) {
+      if (name !== "cast") this.back = { name: name === "whole" ? "whole" : "hero", pose: poses[name] };
+      return;
+    }
+    this.resting = name === "top" || name === "hero" || name === "whole" ? { name, at: performance.now() } : null;
+    this.orbit.to(poses[name], { now: how.now || this.still, omega });
     this.wake();
   }
 
-  /** Opens on the whole case and comes down to the front of it, slowly. */
+  /** Opens straight down on the case; intro() tilts it to look along the case. */
   arrive() {
-    this.look("whole", undefined, true);
-    this.orbit.to({ yaw: -0.15 }, true);
-    if (this.still) return this.look("hero", undefined, true);
-    this.rate = 1.1;
-    this.look("hero");
+    this.arrived = performance.now();
+    this.look(this.still ? "hero" : "top", undefined, { now: true });
   }
 
   /** The pointer in the canvas's own 0 to 1 coordinates, or null when it leaves. The lamp
    * leans toward the side of the case the pointer is on, and the sort under it lifts. */
   point(nx: number | null, ny = 0) {
+    this.pointer = nx === null ? null : [nx, ny];
     if (nx === null) return this.hoverOn(-1);
     this.aimAt = [-1.0 + (nx - 0.5) * 0.9, 1.15, 0.2 + (ny - 0.5) * 0.6];
     if (this.still) this.light = [...this.aimAt];
@@ -713,6 +872,7 @@ export class TypeCase {
 
   /** The glyph slot under a point of the canvas, or -1. */
   slotAt(nx: number, ny: number) {
+    if (!this.shown) return -1;
     const i = this.pick(nx, ny);
     return i < 0 ? -1 : this.layout.sorts[i].slot;
   }
@@ -723,8 +883,22 @@ export class TypeCase {
     if (i === this.picked) return;
     const was = this.picked;
     this.picked = i;
-    for (const j of [was, i]) if (j >= 0) this.lift(j);
-    if (i >= 0) this.look("sort", this.layout.sorts[i]);
+    for (const j of [was, i])
+      if (j >= 0) {
+        this.heavy.add(j);
+        this.lift(j);
+      }
+    if (i >= 0) {
+      // a sort taken up before the opening tilt comes back to the view the tilt was headed for
+      const r = this.resting && this.orbit.touched < this.resting.at ? this.resting : null;
+      if (was < 0) this.back = r ? { name: r.name === "whole" ? "whole" : "hero", pose: { ...this.orbit.goal } } : { pose: { ...this.orbit.goal } };
+      this.look("sort", this.layout.sorts[i]);
+    } else if (this.back) {
+      const b = this.back;
+      this.back = null;
+      if (b.name) this.look(b.name, undefined, { omega: W_BACK });
+      else this.orbit.to(b.pose, { omega: W_BACK });
+    }
     this.wake();
   }
 
@@ -804,6 +978,8 @@ export class TypeCase {
     this.targets = { scene: this.target(this.w, this.h), dof: this.target(this.w, this.h), bloomA: this.target(qw, qh), bloomB: this.target(qw, qh) };
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.orbit.limits.dist = [4, this.fit(0.95) * 1.5];
+    const r = this.resting;
+    if (r && this.orbit.touched < r.at && this.picked < 0) this.look(r.name, undefined, { omega: 4 });
     this.wake();
   }
 
@@ -820,8 +996,14 @@ export class TypeCase {
     const dt = Math.min(1 / 30, this.last ? (now - this.last) / 1000 : 1 / 60);
     this.last = now;
     const t = performance.now();
-    let busy = t < this.until;
-    if (this.pourSome(t)) busy = true;
+    let busy = t < this.until || t < this.sparkUntil;
+    if (this.later.length) {
+      const due = this.later.filter((l) => l.at <= t);
+      this.later = this.later.filter((l) => l.at > t);
+      for (const l of due) l.fn();
+      if (this.later.length) busy = true;
+    }
+    if (this.pourSome(t, dt)) busy = true;
     if (this.land(t)) busy = true;
     for (let k = 0; k < 3; k++) {
       const d = this.aimAt[k] - this.light[k];
@@ -846,7 +1028,8 @@ export class TypeCase {
     }
     this.heat.pow += (Math.min(1.6, hp * 0.12) - this.heat.pow) * 0.15;
     if (this.heat.pow > 0.005) busy = true;
-    if (this.follow && hp > 0 && t - this.orbit.touched > 3500 && this.picked < 0) this.look("cast", this.heat);
+    if (this.follow && hp > 0) this.chase(t, dt);
+    else this.aim.on = false;
     let moved = false;
     for (const i of this.moving) {
       const x = this.cur[i] - this.goal[i];
@@ -854,23 +1037,55 @@ export class TypeCase {
         this.cur[i] = this.meta[i * 4 + 1] = this.goal[i];
         this.vel[i] = 0;
         this.moving.delete(i);
+        this.heavy.delete(i);
         moved = true;
         continue;
       }
-      this.vel[i] += (-K * x - C * this.vel[i]) * dt;
+      const soft = this.heavy.has(i);
+      this.vel[i] += (-(soft ? K_HELD : K) * x - (soft ? C_HELD : C) * this.vel[i]) * dt;
       this.cur[i] += this.vel[i] * dt;
       this.meta[i * 4 + 1] = this.cur[i];
       moved = true;
     }
     if (this.moving.size) busy = true;
     if (moved) this.push();
-    if (this.orbit.step(dt, this.rate)) busy = true;
-    else this.rate = 6;
+    if (this.orbit.step(dt)) {
+      busy = true;
+      // the view moved under a still mouse, so the sort under it changes
+      if (this.pointer && !this.still) this.hoverOn(this.pick(this.pointer[0], this.pointer[1]));
+    }
     this.frame();
     this.inLoop = false;
     if (busy) this.raf = requestAnimationFrame(this.loop);
     else this.last = 0;
   };
+
+  /** Keeps the casting in view: the view aims ahead of the heat by as far as it trails a
+   * steady sweep, and aims at the heat itself for a moment after the casting jumps to another
+   * tray, so it glides there once. The view rests while someone turns it or holds a sort. */
+  private chase(t: number, dt: number) {
+    const a = this.aim, hx = this.heat.x, hz = this.heat.z;
+    if (!a.on) Object.assign(a, { x: hx, z: hz, vx: 0, vz: 0, calm: 0, on: true });
+    const dx = hx - a.x, dz = hz - a.z;
+    a.x = hx;
+    a.z = hz;
+    if (Math.hypot(dx, dz) > 1.5) {
+      a.vx = a.vz = 0;
+      a.calm = t + 700;
+    } else if (t > a.calm && dt > 0) {
+      const k = 1 - Math.exp(-dt / 0.4);
+      a.vx += (dx / dt - a.vx) * k;
+      a.vz += (dz / dt - a.vz) * k;
+    }
+    if (t - this.orbit.touched < 3500 || this.picked >= 0) return;
+    let lx = a.vx * LEAD, lz = a.vz * LEAD;
+    const m = Math.hypot(lx, lz);
+    if (m > 12) {
+      lx *= 12 / m;
+      lz *= 12 / m;
+    }
+    this.look("cast", { x: hx + lx, z: hz + lz });
+  }
 
   /** The lamp's view of the case, an orthographic box around it, for the shadows. */
   private lightView() {
@@ -904,7 +1119,7 @@ export class TypeCase {
     const { eye, at } = this.orbit.eye();
     this.eye = eye;
     const dist = this.orbit.now.dist;
-    this.cam = camera(eye, at, FOV, this.cssW / this.cssH, Math.max(0.3, dist * 0.05), dist * 3 + 120);
+    this.cam = camera(eye, at, this.orbit.now.yaw, FOV, this.cssW / this.cssH, Math.max(0.3, dist * 0.05), dist * 3 + 120);
     const lvp = this.lightView();
     const T = performance.now() - this.t0;
 
@@ -959,8 +1174,31 @@ export class TypeCase {
     gl.bindTexture(gl.TEXTURE_2D, this.shadow.tex);
     gl.uniform1i(this.loc(b, "uShadow"), 1);
     gl.drawElementsInstanced(gl.TRIANGLES, 30, gl.UNSIGNED_SHORT, 0, this.count);
-    gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
+
+    // the sparks, added over the case and hidden behind it; the scene's alpha is the lens's
+    // blur, so they leave it as it is
+    if (performance.now() < this.sparkUntil) {
+      const sp = this.sparkProg;
+      gl.useProgram(sp);
+      gl.bindVertexArray(this.sparkVao);
+      if (this.sparkDirty) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.sparkBuf);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.sparks);
+        this.sparkDirty = false;
+      }
+      gl.depthMask(false);
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
+      gl.uniformMatrix4fv(this.loc(sp, "uVP"), false, this.cam.vp);
+      gl.uniform1f(this.loc(sp, "uT"), T);
+      gl.uniform1f(this.loc(sp, "uH"), this.h);
+      gl.uniform1f(this.loc(sp, "uTan"), Math.tan(FOV / 2));
+      gl.drawArrays(gl.POINTS, 0, SPARKS);
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+    }
+    gl.disable(gl.DEPTH_TEST);
 
     const { scene, dof, bloomA, bloomB } = this.targets;
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.msaa.fb);

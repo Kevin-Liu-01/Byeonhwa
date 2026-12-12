@@ -43,6 +43,7 @@ export default function Workbench({ samples, order }: { samples: Sample[]; order
 
   const porter = useRef<Porter | null>(null);
   const runId = useRef(0);
+  const asked = useRef(0); // the last font asked for, so a slow fetch never starts after a newer pick
   const drawn = useRef(0);
   const proofKey = useRef<string | null>(null);
 
@@ -136,18 +137,27 @@ export default function Workbench({ samples, order }: { samples: Sample[]; order
 
   const runSample = useCallback(
     async (s: Sample) => {
+      const mine = ++asked.current;
       try {
         const r = await fetch(`/samples/${s.file}`);
         if (!r.ok) throw new Error(`${s.file} returned ${r.status}.`);
-        await run(await r.arrayBuffer(), s.file, s.name, s.id);
+        const bytes = await r.arrayBuffer();
+        if (mine === asked.current) await run(bytes, s.file, s.name, s.id);
       } catch (e) {
-        fail((e as Error).message);
+        if (mine === asked.current) fail((e as Error).message);
       }
     },
     [run, fail],
   );
 
-  const runFile = useCallback(async (file: File) => run(await file.arrayBuffer(), file.name, file.name, "file"), [run]);
+  const runFile = useCallback(
+    async (file: File) => {
+      const mine = ++asked.current;
+      const bytes = await file.arrayBuffer();
+      if (mine === asked.current) await run(bytes, file.name, file.name, "file");
+    },
+    [run],
+  );
 
   // /?font=/path casts a font this site serves
   useEffect(() => {
@@ -252,7 +262,7 @@ export default function Workbench({ samples, order }: { samples: Sample[]; order
       <div className="console" data-phase={phase}>
         <div className="fonts" role="group" aria-label="Fonts to cast from">
           {samples.map((s) => (
-            <button key={s.id} type="button" className="font" aria-pressed={source.id === s.id} aria-label={s.name} onClick={() => runSample(s)}>
+            <button key={s.id} type="button" className="font" aria-pressed={source.id === s.id} aria-label={s.name} onClick={() => (busy && source.id === s.id) || runSample(s)}>
               <svg viewBox={s.box} style={{ width: `${(s.width / (60 - s.top)) * 1.15}em` }} aria-hidden="true" focusable="false">
                 <use href={`/samples/names.svg#${s.id}`} x={0} y={s.top - 30} width={s.width} height={s.bottom - s.top + 60} />
               </svg>

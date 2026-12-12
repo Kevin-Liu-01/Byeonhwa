@@ -1,7 +1,9 @@
 // The view of the case: a camera circling a point on the case at a yaw, a pitch and a
-// distance, each easing to its goal. A drag turns it, a wheel or a pinch brings it nearer or
-// farther, and a drag with two fingers, the right button or Shift held moves the point. The
-// arrow keys turn it, and + and - bring it nearer or farther.
+// distance. Each follows its goal on a critically damped spring, so a move starts and ends at
+// rest and a new goal bends the motion without a jump. A person's hands move it on a stiff
+// spring, and the page's own moves on softer ones. A drag turns it, a wheel or a pinch brings
+// it nearer or farther, and a drag with two fingers, the right button or Shift held moves the
+// point. The arrow keys turn it, and + and - bring it nearer or farther.
 
 export type Pose = { x: number; z: number; yaw: number; pitch: number; dist: number };
 
@@ -10,10 +12,15 @@ export type Limits = { x: Range; z: Range; yaw: Range; pitch: Range; dist: Range
 
 const KEYS = ["x", "z", "yaw", "pitch", "dist"] as const;
 const clamp = (v: number, [a, b]: Range) => Math.min(b, Math.max(a, v));
+/** The spring a person's hands move the view on: it settles in about a third of a second. */
+const HANDS = 14;
 
 export class Orbit {
   now: Pose;
   goal: Pose;
+  private vel: Pose = { x: 0, z: 0, yaw: 0, pitch: 0, dist: 0 };
+  /** The spring's natural frequency, per second: a move settles in about 5 / omega seconds. */
+  omega = HANDS;
   /** When a person last moved the view, on the performance clock. */
   touched = -1e9;
 
@@ -25,25 +32,43 @@ export class Orbit {
     this.goal = { ...pose };
   }
 
-  /** Sends the view toward `p`, or puts it there at once. */
-  to(p: Partial<Pose>, now = false) {
+  /** Sends the view toward `p` on a spring of `omega`, or puts it there at once. */
+  to(p: Partial<Pose>, how: { now?: boolean; omega?: number } = {}) {
     Object.assign(this.goal, p);
     for (const k of KEYS) this.goal[k] = clamp(this.goal[k], this.limits[k]);
-    if (now) this.now = { ...this.goal };
+    if (how.omega) this.omega = how.omega;
+    if (how.now) {
+      this.now = { ...this.goal };
+      for (const k of KEYS) this.vel[k] = 0;
+    }
   }
 
-  /** Eases toward the goal over `dt` seconds; returns whether the view still moves. */
-  step(dt: number, rate = 6) {
-    const f = 1 - Math.exp(-dt * rate);
+  /** A person takes the view: a move the page set going stops where it is, on the hands'
+   * spring, keeping its speed so it comes to rest instead of halting. */
+  grab() {
+    if (this.omega >= HANDS) return;
+    this.goal = { ...this.now };
+    this.omega = HANDS;
+  }
+
+  /** Moves the view `dt` seconds along its spring; returns whether it still moves. */
+  step(dt: number) {
+    const w = this.omega, e = Math.exp(-w * dt);
     let moving = false;
     for (const k of KEYS) {
-      const d = this.goal[k] - this.now[k];
-      // close enough that the rest of the way is under a pixel
+      const x = this.now[k] - this.goal[k], v = this.vel[k];
+      // close enough, and slow enough, that the rest of the way is under a pixel
       const eps = k === "yaw" || k === "pitch" ? 4e-4 : 8e-3;
-      if (Math.abs(d) > eps) {
-        this.now[k] += d * f;
-        moving = true;
-      } else this.now[k] = this.goal[k];
+      if (Math.abs(x) < eps && Math.abs(v) < eps * w) {
+        this.now[k] = this.goal[k];
+        this.vel[k] = 0;
+        continue;
+      }
+      // the exact step of a critically damped spring, so a long frame cannot overshoot
+      const c = v + w * x;
+      this.now[k] = this.goal[k] + (x + c * dt) * e;
+      this.vel[k] = (v - w * c * dt) * e;
+      moving = true;
     }
     return moving;
   }
@@ -61,6 +86,7 @@ export class Orbit {
   /** Moves the point the camera circles by a drag of (dx, dy) pixels on a view `h` pixels tall
    * with a vertical field of view `fov`. */
   pan(dx: number, dy: number, h: number, fov: number) {
+    this.grab();
     const k = (2 * Math.tan(fov / 2) * this.goal.dist) / h;
     const { yaw, pitch } = this.goal;
     // right along the ground, and away along the ground, scaled for the tilt
@@ -71,10 +97,12 @@ export class Orbit {
   }
 
   turn(dx: number, dy: number) {
+    this.grab();
     this.to({ yaw: this.goal.yaw - dx * 0.0055, pitch: this.goal.pitch + dy * 0.004 });
   }
 
   zoom(factor: number) {
+    this.grab();
     this.to({ dist: this.goal.dist * factor });
   }
 }
