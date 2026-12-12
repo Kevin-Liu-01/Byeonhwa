@@ -29,6 +29,10 @@ const story = JSON.parse(readFileSync(join(process.cwd(), "public/story", `${dat
   glyphs: Record<string, { d: string; a: number }>;
 };
 const used = new Set(story.finale.flatMap((r) => r.inst.map(([gid]) => gid)));
+// each first-paint letter's advance, so its type body is drawn before the strokes load
+const firstAdv = Object.fromEntries(
+  [...new Set([...firstPaint.wide.inst, ...firstPaint.narrow.inst].map(([gid]) => gid))].map((gid) => [gid, story.glyphs[gid]?.a ?? 500]),
+);
 const text: StoryText = {
   captions: story.captions,
   hero: {
@@ -63,7 +67,7 @@ export default function Page() {
       <JsonLd value={CONVERTER} />
       <h1 className="unseen">{data.name}</h1>
       <Case paras={PARAS} />
-      <Story inputs={data.inputs.map(({ id, name, numbers }) => ({ id, name, numbers }))} first={firstPaint} text={text} />
+      <Story inputs={data.inputs.map(({ id, name, numbers }) => ({ id, name, numbers }))} first={{ ...firstPaint, adv: firstAdv }} text={text} />
       <Workbench samples={samples} glyphs={glyphs} preview={PREVIEW} texts={data.texts} />
     </main>
   );

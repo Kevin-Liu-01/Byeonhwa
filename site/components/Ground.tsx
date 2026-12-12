@@ -16,7 +16,7 @@ const DONE = 2; // a pen past every square, so none is vermilion
 
 type Placed = [string, number, number]; // character, column, row
 
-/** The paragraphs laid out as 원고지 is written: a paragraph opens on a new row after one
+/** The paragraphs laid out as CJK type is set: a paragraph opens on a new row after one
  * empty square, a space takes a square except at a row's start, and a stop that would open a
  * row hangs past the row's end instead. The paragraphs repeat until the rows are full. */
 function compose(paras: string[], cols: number, rows: number): Placed[] {

@@ -23,7 +23,7 @@ const LINES = { w: [3, 2, 2, 4], n: [2, 1, 1, 2, 1, 2, 2] } as const;
 const GAP = 0.3; // em: the least space between two words in a line
 const TALL = 1.15; // em: a word's height, its box from 900 above the baseline to 250 below
 const WRITE_MS = 1500; // the whole poster's writing, after the tofu has been seen
-// scripts written one character a square, as 원고지 has them, keep the square once written
+// scripts set one character to a body, as type sets them, keep the square once written
 const SQUARED = new Set(["Chinese, simplified", "Chinese, traditional", "Japanese", "Korean"]);
 
 function ordered(rows: HeroRow[]) {

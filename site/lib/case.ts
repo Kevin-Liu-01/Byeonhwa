@@ -218,12 +218,15 @@ export class TypeCase {
   private light: V3 = [-1.4, 1.0, -0.9];
   private aimAt: V3 = [-1.4, 1.0, -0.9];
   private hover = -1;
+  private focus = 0.46; // the screen height (0 at the foot) the depth of field is sharp at
   private raf = 0;
   private last = 0;
   private t0 = performance.now();
   private until = 0; // a recast keeps frames coming until this time
   private still: boolean;
   private shown = false;
+  private sized = false; // the atlas textures hold a whole atlas
+  private due: { at: number; slot: number; face: HTMLCanvasElement }[] = []; // faces cast, waiting for their dip
   visible = true;
   onFirst?: () => void;
 
@@ -321,6 +324,7 @@ export class TypeCase {
     gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
     gl.generateMipmap(gl.TEXTURE_2D);
+    this.sized = true;
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     const an = gl.getExtension("EXT_texture_filter_anisotropic");
@@ -405,6 +409,44 @@ export class TypeCase {
     this.wake();
   }
 
+  /** Casts one character's face anew from `draw`, which paints it white and mirrored into a
+   * CELL-pixel square. Every sort holding the character dips, and the new face lands at the
+   * bottom of the dip. */
+  castSlot(slot: number, draw: (ctx: CanvasRenderingContext2D, size: number) => void) {
+    if (!this.sized) return;
+    const face = document.createElement("canvas");
+    face.width = face.height = CELL;
+    draw(face.getContext("2d")!, CELL);
+    const now = performance.now();
+    if (this.still) {
+      this.due.push({ at: now, slot, face });
+      return this.wake();
+    }
+    const t = now - this.t0;
+    this.sorts.forEach((s, i) => {
+      if (s.slot === slot) this.meta[i * 4 + 3] = t;
+    });
+    this.pushMeta();
+    this.due.push({ at: now + DIP_MS / 2, slot, face });
+    this.until = Math.max(this.until, now + DIP_MS + 120);
+    this.wake();
+  }
+
+  /** The faces whose dip has reached its bottom, into both atlases at once. */
+  private land(now: number) {
+    if (!this.due.length) return false;
+    const gl = this.gl;
+    const ready = this.due.filter((d) => d.at <= now);
+    if (!ready.length) return true;
+    this.due = this.due.filter((d) => d.at > now);
+    for (const t of this.tex) {
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      for (const { slot, face } of ready) gl.texSubImage2D(gl.TEXTURE_2D, 0, (slot % COLS) * CELL, Math.floor(slot / COLS) * CELL, gl.RGBA, gl.UNSIGNED_BYTE, face);
+      gl.generateMipmap(gl.TEXTURE_2D);
+    }
+    return this.due.length > 0;
+  }
+
   /** The pointer in the canvas's own 0 to 1 coordinates, or null when it leaves. The lamp swings
    * low over the side of the case the pointer is on, and the sort under it lifts. */
   point(nx: number | null, ny = 0, lift = true) {
@@ -479,10 +521,13 @@ export class TypeCase {
       return { fb, tex, depth };
     });
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    // a tall screen looks down more steeply from nearer, so the case still fills it
-    const tall = w < h;
-    this.eye = tall ? [0, 10.5, 5.2] : [0, 7.6, 8.4];
-    this.cam = camera(this.eye, tall ? [0, 0, -0.6] : [0, 0, -0.4], tall ? 0.72 : 0.48, w / h);
+    // a tall screen looks down more steeply from nearer, so the case still fills it, and a
+    // band (the converter's) looks down on a strip of it from higher
+    const shape = w < h ? "tall" : w / h > 2.2 ? "band" : "wide";
+    this.focus = shape === "tall" ? 0.42 : shape === "band" ? 0.5 : 0.46;
+    this.eye = { tall: [0, 10.5, 5.2] as V3, band: [0, 10, 5] as V3, wide: [0, 7.6, 8.4] as V3 }[shape];
+    const at: V3 = shape === "tall" ? [0, 0, -0.6] : shape === "band" ? [0, 0, -1.4] : [0, 0, -0.4];
+    this.cam = camera(this.eye, at, { tall: 0.72, band: 0.3, wide: 0.48 }[shape], w / h);
     this.wake();
   }
 
@@ -497,6 +542,7 @@ export class TypeCase {
     const dt = Math.min(1 / 30, this.last ? (now - this.last) / 1000 : 1 / 60);
     this.last = now;
     let busy = performance.now() < this.until;
+    if (this.land(performance.now())) busy = true;
     for (let k = 0; k < 3; k++) {
       const d = this.aimAt[k] - this.light[k];
       if (Math.abs(d) > 1e-3) busy = true;
@@ -562,7 +608,7 @@ export class TypeCase {
     gl.bindVertexArray(this.quad);
     const l = this.blur;
     gl.useProgram(l);
-    gl.uniform1f(this.loc(l, "uFocus"), this.w < this.h ? 0.42 : 0.46);
+    gl.uniform1f(this.loc(l, "uFocus"), this.focus);
     gl.uniform1f(this.loc(l, "uReach"), 0.5);
     gl.uniform1f(this.loc(l, "uMax"), 0.014);
     gl.uniform1i(this.loc(l, "uSrc"), 0);

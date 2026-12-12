@@ -2,7 +2,7 @@ import data from "@/data/port.json";
 import mark from "@/data/mark.json";
 
 // Byeonhwa's mark (scripts/identity.ts): 변 and 화 drawn by Byeonhwa from Katagami Serif, each
-// in a square of manuscript paper, then the name. It sets at the em of the text it stands in;
+// in its own square, then the name. It sets at the em of the text it stands in;
 // the name is in the text beside it for readers that do not see the drawing.
 export function Logo() {
   return (

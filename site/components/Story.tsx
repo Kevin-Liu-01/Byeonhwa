@@ -49,6 +49,7 @@ const MOVE = 1.15;
 const SEED_HOLD = 0.45; // 永 alone, before it multiplies
 const CLOUD = 5.2; // the cloud grows
 export const FADE = 1.3; // the cloud dissolves while the converter rises over it
+const BODY_GAP = 4; // the hairline between two letters' bodies, in CSS pixels on the canvas
 
 function stagesEnd(n: number) {
   return FIRST_HOLD + (n - 1) * MOVE + (n - 2) * HOLD + SEED_HOLD;
@@ -120,50 +121,28 @@ function outline(d: string) {
   return p;
 }
 
-// ---- the copybook ground ------------------------------------------------------------------
-// The Latin line sits on a band of the panel colour from its baseline to its x-height, as a
-// copybook rules it, edge to edge. As 永 forms, the band closes into 永's em box, cut in
-// four by the site's gap: the practice square a character is copied into. In the cloud the
-// square shrinks with 永 and fades as the first wave buds.
+// ---- the type bodies ----------------------------------------------------------------------
+// Each Latin letter stands on its body, as a sort stands in a line of type: as wide as its
+// advance, from the ascender to the descender, a hairline from the next. A space leaves its
+// room empty. As 永 forms, the bodies gather into 永's own body, its em square. In the cloud
+// that body shrinks with 永 and fades as the first wave buds.
 
 type Box = [number, number, number, number]; // left, top, right, bottom
 
-/** One band per line of the Latin, from its x-height to its baseline. */
-function bands(st: Stage, g: Guides, left: number, right: number): Box[] {
-  const rows = new Map<number, number>();
-  for (const [, , Y, Kk] of st.inst) rows.set(Y, Kk);
-  return [...rows].map(([Y, Kk]): Box => [left, Y - g.x * Kk, right, Y]);
+/** The body of each letter in `inst`, `gap` apart. */
+function bodies(inst: Inst[], g: Guides, adv: (gid: string) => number, gap: number): Box[] {
+  return inst.filter(([gid]) => !gid.endsWith(":space")).map(([gid, X, Y, Kk]): Box => [X + gap / 2, Y - g.asc * Kk, X + adv(gid) * Kk - gap / 2, Y - g.desc * Kk]);
 }
 
-/** 永's em box: the ideographic box, 880 above the baseline and 120 below. */
+/** 永's body: the ideographic em box, 880 above the baseline and 120 below. */
 function cell(st: Stage): Box {
   const [, X, Y, Kk] = st.inst[0];
   return [X, Y - 880 * Kk, X + 1000 * Kk, Y + 120 * Kk];
 }
 
 const lerpBox = (a: Box, b: Box, e: number): Box => [0, 1, 2, 3].map((i) => a[i] + (b[i] - a[i]) * e) as Box;
-
-/** A box filled in quarters, `gap` apart through its middle. */
-function quarters(ctx: CanvasRenderingContext2D, [l, t, r, b]: Box, gap: number) {
-  if (gap <= 0.01) return ctx.fillRect(l, t, r - l, b - t);
-  const mx = (l + r) / 2, my = (t + b) / 2, h = gap / 2;
-  ctx.fillRect(l, t, mx - h - l, my - h - t);
-  ctx.fillRect(mx + h, t, r - mx - h, my - h - t);
-  ctx.fillRect(l, my + h, mx - h - l, b - my - h);
-  ctx.fillRect(mx + h, my + h, r - mx - h, b - my - h);
-}
-
-function QuarterRects({ box: [l, t, r, b], gap, className }: { box: Box; gap: number; className: string }) {
-  const mx = (l + r) / 2, my = (t + b) / 2, h = gap / 2;
-  const q: Box[] = [[l, t, mx - h, my - h], [mx + h, t, r, my - h], [l, my + h, mx - h, b], [mx + h, my + h, r, b]];
-  return (
-    <>
-      {q.map(([x0, y0, x1, y1], i) => (
-        <rect key={i} className={className} x={x0} y={y0} width={x1 - x0} height={y1 - y0} />
-      ))}
-    </>
-  );
-}
+const fillBox = (ctx: CanvasRenderingContext2D, [l, t, r, b]: Box) => ctx.fillRect(l, t, r - l, b - t);
+const BodyRect = ({ box: [l, t, r, b] }: { box: Box }) => <rect className="band" x={l} y={t} width={r - l} height={b - t} />;
 
 function drawRest(ctx: CanvasRenderingContext2D, data: Data, P: Places, st: Stage, paint: Emit, lit: Lit) {
   if (st.off) return rest(P, st, data.glyphs, paint, lit); // the measured strokes, pulled apart
@@ -283,14 +262,14 @@ function leader(p: Placed, x: number, y: number, w: number, h: number): [number,
   return [x + ux * out, y + uy * out, ex - ux * LEAD_PAD, ey - uy * LEAD_PAD];
 }
 
-type First = { n: number; caption: string; guides: Guides; wide: { inst: Inst[]; glyphs: Record<string, string> }; narrow: { inst: Inst[]; glyphs: Record<string, string> } };
+type First = { n: number; caption: string; guides: Guides; adv: Record<string, number>; wide: { inst: Inst[]; glyphs: Record<string, string> }; narrow: { inst: Inst[]; glyphs: Record<string, string> } };
 
 function FirstPaint({ first, lay }: { first: First; lay: "wide" | "narrow" }) {
   const [W, H] = BOX[lay];
   return (
     <svg className={`first ${lay}`} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
-      {bands({ inst: first[lay].inst } as Stage, first.guides, -4 * W, 5 * W).map(([l, tp, r, b], i) => (
-        <rect key={`b${i}`} className="band" x={l} y={tp} width={r - l} height={b - tp} />
+      {bodies(first[lay].inst, first.guides, (gid) => first.adv[gid] ?? 500, BODY_GAP).map((box, i) => (
+        <BodyRect key={`b${i}`} box={box} />
       ))}
       {first[lay].inst.map(([gid, X, Y, K], i) => (
         <path key={i} d={first[lay].glyphs[gid]} transform={`translate(${X} ${Y}) scale(${K})`} />
@@ -430,9 +409,9 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
       const A = stages[at.a], B = stages[at.b];
       // a named stroke is vermilion while its label shows
       const lit: Lit = (st, ii, si) => (named.get(st)?.has(ii * 1024 + si) ? vis(stages.findIndex((s) => s === st), at) : 0);
-      // the copybook ground: the Latin's band edge to edge, closing into 永's square
+      // the type bodies: one under each letter, gathering into 永's
       const ox = (cw - W * k) / 2, oy = (ch - H * k) / 2;
-      const left = -ox / k, right = (cw - ox) / k, gap = 4 / k;
+      const gap = BODY_GAP / k, adv = (gid: string) => data.glyphs[gid]?.a ?? 500;
       ctx.fillStyle = panel;
       const yong = stages[n - 1];
       if (cl.on) {
@@ -441,12 +420,13 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
         if (a > 0.004) {
           const [l, tp, r, b] = cell(yong);
           ctx.globalAlpha = a;
-          quarters(ctx, [W / 2 + z * (l - W / 2), cy + z * (tp - H / 2), W / 2 + z * (r - W / 2), cy + z * (b - H / 2)], gap * z);
+          fillBox(ctx, [W / 2 + z * (l - W / 2), cy + z * (tp - H / 2), W / 2 + z * (r - W / 2), cy + z * (b - H / 2)]);
         }
       } else if (B.key === "yong") {
         const e = at.a === at.b ? 1 : ease(at.t);
-        for (const band of bands(A, data.guides, left, right)) quarters(ctx, lerpBox(band, cell(B), e), gap * e);
-      } else for (const band of bands(A, data.guides, left, right)) ctx.fillRect(band[0], band[1], band[2] - band[0], band[3] - band[1]);
+        if (A.key === "yong") fillBox(ctx, cell(B));
+        else for (const body of bodies(A.inst, data.guides, adv, gap)) fillBox(ctx, lerpBox(body, cell(B), e));
+      } else for (const body of bodies(A.inst, data.guides, adv, gap)) fillBox(ctx, body);
       ctx.globalAlpha = 1;
       ctx.fillStyle = ink;
       if (cl.on) {
@@ -581,9 +561,9 @@ function StageSvg({ data, st, lay }: { data: Data; st: Stage; lay: "wide" | "nar
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className={`still-svg ${lay}`} role="img" aria-label={st.key}>
       {st.key === "yong" ? (
-        <QuarterRects box={cell(st)} gap={8} className="band" />
+        <BodyRect box={cell(st)} />
       ) : (
-        bands(st, data.guides, 0, W).map(([l, tp, r, b], i) => <rect key={`b${i}`} className="band" x={l} y={tp} width={r - l} height={b - tp} />)
+        bodies(st.inst, data.guides, (gid) => data.glyphs[gid]?.a ?? 500, BODY_GAP).map((box, i) => <BodyRect key={`b${i}`} box={box} />)
       )}
       {st.off
         ? stageStrokes(data, st, P).map(({ d, lit }, i) => <path key={i} d={d} className={lit ? "lit" : undefined} />)

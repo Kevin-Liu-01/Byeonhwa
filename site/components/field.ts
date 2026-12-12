@@ -1,6 +1,6 @@
-// The manuscript sheet the converter writes on: one square for every glyph the font will
-// hold, in rows with a band between them as 원고지 has, drawn on one canvas. A glyph lands in
-// its own square the moment a worker draws it, growing into place in vermilion, and eases to ink.
+// The forme the converter sets: one type body for every glyph the font will hold, a hairline
+// apart, drawn on one canvas. A glyph lands on its own body the moment a worker draws it,
+// growing into place in vermilion, and eases to ink.
 
 export type Contours = number[][][];
 
@@ -23,9 +23,9 @@ export class Sheet {
   private raf = 0;
   private cols = 1;
   private cell = 20;
-  private band = 4;
+  private gap = 2; // the hairline between two bodies
   private dpr = 1;
-  private colors = { paper: "#fff", ink: "#000", rule: "#ccc", lit: "#080" };
+  private colors = { paper: "#fff", ink: "#000", body: "#eee", lit: "#a30" };
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -36,13 +36,13 @@ export class Sheet {
     this.still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
-  /** Lays the squares out across `width` CSS pixels at about `target` pixels a square. */
+  /** Lays the bodies out across `width` CSS pixels at about `target` pixels a body. */
   layout(width: number, target: number) {
     this.cols = Math.max(8, Math.floor(width / target));
     this.cell = width / this.cols;
-    this.band = Math.max(2, Math.round(this.cell * 0.2));
+    this.gap = Math.max(1, Math.round(this.cell * 0.07));
     const rows = Math.ceil(this.keys.length / this.cols);
-    const height = rows * (this.cell + this.band);
+    const height = rows * this.cell;
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
     this.canvas.width = Math.round(width * this.dpr);
     this.canvas.height = Math.round(height * this.dpr);
@@ -56,25 +56,25 @@ export class Sheet {
     this.colors = {
       paper: cs.getPropertyValue("--paper").trim(),
       ink: cs.getPropertyValue("--ink").trim(),
-      rule: cs.getPropertyValue("--rule").trim(),
+      body: cs.getPropertyValue("--wash").trim(),
       lit: cs.getPropertyValue("--vermilion").trim(),
     };
     this.paint();
   }
 
   private origin(i: number): [number, number] {
-    return [(i % this.cols) * this.cell, Math.floor(i / this.cols) * (this.cell + this.band) + this.band];
+    return [(i % this.cols) * this.cell, Math.floor(i / this.cols) * this.cell];
   }
 
+  /** Glyph i's body, with the hairline of paper around it. */
   private square(i: number) {
     const c = this.ctx;
     const [x, y] = this.origin(i);
+    const g = this.gap / 2;
     c.fillStyle = this.colors.paper;
     c.fillRect(x, y, this.cell, this.cell);
-    c.strokeStyle = this.colors.rule;
-    c.lineWidth = 1 / this.dpr;
-    const h = 0.5 / this.dpr;
-    c.strokeRect(x + h, y + h, this.cell - 2 * h, this.cell - 2 * h);
+    c.fillStyle = this.colors.body;
+    c.fillRect(x + g, y + g, this.cell - this.gap, this.cell - this.gap);
   }
 
   /** Fills glyph i in `color`, at `size` of its square's measure about the square's centre. */
@@ -170,10 +170,10 @@ export class Sheet {
     if (this.fresh.size) this.raf = requestAnimationFrame(this.settle);
   };
 
-  /** The key whose square holds the point, in CSS pixels from the canvas's corner. */
+  /** The key whose body holds the point, in CSS pixels from the canvas's corner. */
   at(x: number, y: number): string | null {
     const col = Math.floor(x / this.cell);
-    const row = Math.floor(y / (this.cell + this.band));
+    const row = Math.floor(y / this.cell);
     const i = row * this.cols + col;
     if (col < 0 || col >= this.cols || i < 0 || i >= this.keys.length || !this.paths.has(i)) return null;
     return this.keys[i];

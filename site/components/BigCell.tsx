@@ -32,7 +32,7 @@ export default function BigCell({ anatomy, letters, play }: { anatomy: Anatomy |
   const byChar = new Map(letters.map((l) => [l.ch, l]));
   const ch = anatomy ? (anatomy.key.startsWith("ja:") ? anatomy.key.slice(3) : anatomy.key) : "";
   return (
-    <svg className={play ? "cell-big play" : "cell-big"} viewBox={VIEW.join(" ")} role="img" aria-label={ch ? `${ch}, taken apart into its strokes` : "An empty manuscript square"}>
+    <svg className={play ? "cell-big play" : "cell-big"} viewBox={VIEW.join(" ")} role="img" aria-label={ch ? `${ch}, taken apart into its strokes` : "An empty type body"}>
       <rect className="cell-edge" x={0} y={-880} width={1000} height={1000} />
       <g className="guide">
         <line x1={500} y1={-880} x2={500} y2={120} />

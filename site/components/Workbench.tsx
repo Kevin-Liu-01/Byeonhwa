@@ -6,13 +6,15 @@ import type { Anatomy } from "@/lib/byeonhwa/anatomy";
 import Specimen from "./Specimen";
 import BigCell from "./BigCell";
 import { Sheet } from "./field";
+import { cast } from "@/lib/cast";
 import { openPort } from "@/lib/screen";
 import { FADE } from "./Story";
 
 // The converter, under the story and as its own screen at #port: pick a sample or drop a font
-// anywhere, and watch Byeonhwa read its letters, take 永 apart and fill a manuscript sheet
-// with every glyph of the new font. The finished font is handed to the page's ground, which
-// writes itself again in it. Everything runs on this device in Web Workers. Nothing is
+// anywhere, and watch Byeonhwa read its letters, take 永 apart and set every glyph of the new
+// font in a forme. Each glyph also goes to the case at the top, whose sorts are cast anew as
+// their glyphs are drawn. The finished font is handed to the page's ground, which prints
+// itself again in it. Everything runs on this device in Web Workers. Nothing is
 // uploaded.
 
 export type Sample = { id: string; name: string; file: string; license: string; width: number; top: number; bottom: number; box: string };
@@ -137,6 +139,7 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
           },
           glyph(g) {
             sheet.current?.put(g.key, g.contours, g.advance);
+            cast(g);
             drawn.current++;
             if (!raf) raf = requestAnimationFrame(flush);
           },

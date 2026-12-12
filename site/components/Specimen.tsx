@@ -1,6 +1,6 @@
 import type { Probe, Specimen as SpecimenData } from "@/lib/byeonhwa/probes";
 
-// The Latin letters Byeonhwa measures, set on a copybook's four lines across the page, with
+// The Latin letters Byeonhwa measures, set on their four guide lines across the page, with
 // a mark where each number was taken. The letters rise onto their lines, then the marks draw
 // themselves one letter at a time, in the order measure() reads them.
 

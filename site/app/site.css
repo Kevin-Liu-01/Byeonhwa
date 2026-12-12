@@ -15,9 +15,8 @@
   --rule: #cfc6b6;
   --vermilion: #b8381f;
   --on-vermilion: #f2eee5;
-  --grid: #e3ddd0;
   --model: #1a1816;
-  --model-alpha: 0.05;
+  --model-alpha: 0.04;
   --fibre: 0.07;
   --sans: "UI Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "UI Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -54,14 +53,14 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --paper: #131211; --wash: #1b1a18; --ink: #ece6da; --ink-2: #a39d92; --rule: #3b3732;
-    --vermilion: #e8704b; --on-vermilion: #131211; --grid: #211f1d; --model: #ece6da; --model-alpha: 0.045;
+    --vermilion: #e8704b; --on-vermilion: #131211; --model: #ece6da; --model-alpha: 0.04;
     --fibre: 0.1; color-scheme: dark; --slip: #1d1c1a;
     --lift: inset 0 0 0 1px color-mix(in oklab, white 9%, transparent), 0 2px 8px rgb(0 0 0 / 0.4);
   }
 }
 :root[data-theme="dark"] {
   --paper: #131211; --wash: #1b1a18; --ink: #ece6da; --ink-2: #a39d92; --rule: #3b3732;
-  --vermilion: #e8704b; --on-vermilion: #131211; --grid: #211f1d; --model: #ece6da; --model-alpha: 0.045;
+  --vermilion: #e8704b; --on-vermilion: #131211; --model: #ece6da; --model-alpha: 0.04;
   --fibre: 0.1; color-scheme: dark; --slip: #1d1c1a;
   --lift: inset 0 0 0 1px color-mix(in oklab, white 9%, transparent), 0 2px 8px rgb(0 0 0 / 0.4);
 }
@@ -85,17 +84,12 @@ p { margin: 0; max-width: 62ch; }
 button { font: inherit; color: inherit; cursor: pointer; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* the sheet under everything: the squares in rows with a band between them, centred on the
-   page, printed by the CSS from the first paint; Ground's canvas writes the characters in */
+/* the proof under everything: plain paper, the page's paragraphs printed in it pale one
+   character a square, in rows with a band of leading between them (components/Ground.tsx) */
 .ground {
   --sq: round(clamp(22px, 2.1vw, 34px), 1px);
   --band: round(calc(var(--sq) * 0.28), 1px);
-  --tile: var(--sq) calc(var(--sq) + var(--band));
   position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background:
-    linear-gradient(to bottom, var(--paper) var(--band), transparent 0) 50% 0 / var(--tile),
-    linear-gradient(to right, var(--grid) 1px, transparent 0) 50% 0 / var(--tile),
-    linear-gradient(to bottom, transparent var(--band), var(--grid) 0 calc(var(--band) + 1px), transparent 0 calc(100% - 1px), var(--grid) 0) 50% 0 / var(--tile);
 }
 .ground canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 600ms ease-out; }
 .ground canvas.ready { opacity: 1; }
@@ -109,8 +103,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .case canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 700ms var(--out); }
 .case[data-ready] canvas { opacity: 1; }
-[data-screen="port"] .case { display: none; }
-:root:not([data-screen="port"]) .top .name { --ink: #efe9dd; color: var(--ink); }
+/* on the converter's screen the case is a band the run casts into */
+[data-screen="port"] .case { height: clamp(200px, 30svh, 380px); }
+.top .name { --ink: #efe9dd; color: var(--ink); }
 
 /* the paper's fibre over everything, ink included, drawn once by the browser */
 body::after {
@@ -199,9 +194,9 @@ body::after {
   grid-template-areas: "intro big" "read big" "sheet sheet" "tester tester";
   column-gap: var(--gutter); padding: clamp(96px, 12vw, 160px) var(--gutter) 0;
 }
-[data-screen="port"] .bench { padding-top: clamp(8px, 2vw, 24px); }
-/* an address ending in #port keeps the top row in view */
-#port { scroll-margin-top: 76px; }
+[data-screen="port"] .bench { padding-top: clamp(24px, 3vw, 40px); }
+/* an address ending in #port opens at the top, where the case casts */
+#port { scroll-margin-top: 100svh; }
 .intro { grid-area: intro; padding-top: clamp(8px, 3vw, 40px); }
 
 /* each sample is its own name drawn from its own outlines; the file picker sits last */
@@ -222,7 +217,7 @@ body::after {
 .own-icon { width: 14px !important; height: 14px !important; fill: none !important; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .own-name { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* the letters measure() reads, on a copybook's ruling that runs to both edges of the page */
+/* the letters measure() reads, on their guide lines, which run to both edges of the page */
 .read { grid-area: read; padding: 36px 0 8px; min-height: 230px; }
 .specimen { display: grid; gap: 18px; }
 .specimen-one, .specimen-two { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); overflow: hidden; }
@@ -238,7 +233,7 @@ body::after {
 /* the large square: 米字 guide, medians, ring letters, strokes */
 .big { grid-area: big; margin: 0; padding-top: clamp(8px, 3vw, 40px); }
 .cell-big { display: block; width: 100%; height: auto; overflow: visible; }
-.cell-edge { fill: var(--paper); stroke: color-mix(in oklab, var(--ink) 45%, transparent); stroke-width: 6; }
+.cell-edge { fill: var(--wash); }
 .guide line { stroke: var(--rule); stroke-width: 4; stroke-dasharray: 18 16; }
 .cell-big .stroke { fill: var(--ink); }
 .cell-big .median { fill: none; stroke: var(--vermilion); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
@@ -246,7 +241,7 @@ body::after {
 .tag path, .tag text { fill: var(--vermilion); }
 .tag text { font: 600 64px var(--sans); text-anchor: middle; }
 
-/* the sheet: one canvas, every glyph's square */
+/* the forme: one canvas, every glyph's body */
 .sheet { grid-area: sheet; margin: 40px calc(-1 * var(--gutter)) 0; padding-inline: var(--gutter); }
 .sheet canvas { display: block; width: 100%; cursor: crosshair; touch-action: pan-y; }
 

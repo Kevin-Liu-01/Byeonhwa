@@ -13,7 +13,7 @@ Each input becomes an installable test font of about 4,000 glyphs. It covers the
 
 https://byeonhwa.kevinliu.studio draws a CJK version of a Latin font in the browser. Nothing is uploaded.
 
-The sample fonts are Katagami Serif, Arvo, EB Garamond, Playfair Display, Katagami Sans, Fraunces, Oswald and Katagami Round, all licensed under the SIL Open Font License 1.1. A run shows each step as it happens. The font's letters stand on a copybook's four lines with a mark where each number was taken. 永 is taken apart into its medians, with the Latin letter each stroke end borrows, and then drawn. A manuscript sheet of one square for each glyph fills as the workers draw.
+The sample fonts are Katagami Serif, Arvo, EB Garamond, Playfair Display, Katagami Sans, Fraunces, Oswald and Katagami Round, all licensed under the SIL Open Font License 1.1. A run shows each step as it happens. The font's letters stand on their four guide lines with a mark where each number was taken. 永 is taken apart into its medians, with the Latin letter each stroke end borrows, and then drawn. A forme of one type body for each glyph fills as the workers draw, and the case of metal type at the top casts each of its sorts anew as its glyph is drawn.
 
 1. Open byeonhwa.kevinliu.studio and pick a sample font, or drop a .ttf, .otf, .woff or .woff2 file of up to 30 MB anywhere on the page.
 2. Byeonhwa measures the stems, serifs, terminals and curves of the font's H, E, the letters a to z and the period.
