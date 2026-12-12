@@ -209,12 +209,6 @@ export default function Workbench({ samples, order }: { samples: Sample[]; order
     };
   }, [runFile]);
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && held.send(null);
-    addEventListener("keydown", esc);
-    return () => removeEventListener("keydown", esc);
-  }, []);
-
   const busy = phase === "measuring" || phase === "drawing" || phase === "writing";
   const total = order.length;
 

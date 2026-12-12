@@ -4,14 +4,15 @@ import { useEffect, useRef } from "react";
 import { FOV, TypeCase } from "@/lib/case";
 import { trays } from "@/lib/trays";
 import { hands } from "@/lib/orbit";
-import { casting, glyphs, held } from "@/lib/cast";
+import { casting, glyphs, held, view, viewing } from "@/lib/cast";
 
 // The page: a type case holding one sort for every glyph of the font, in three trays. It opens
 // looking straight down on raw metal, and a warm ripple from the middle casts every face in
 // Byeonhwa's port of the first sample (scripts/case-font.ts) while the view tilts to look along
 // the case. A run casts each sort anew the moment a worker draws its glyph, and the view
-// follows the casting. A sort pressed is held up out of the case. Without WebGL2 the case
-// stays dark and the bench still works.
+// follows the casting. A sort pressed is held up out of the case, and a view chosen on the
+// slip at the left puts any held sort back first. Without WebGL2 the case stays dark and the
+// bench still works.
 
 /** Paints a character white and mirrored into a square of `size` pixels, centred on its ink,
  * at the size type is set in the atlas. */
@@ -64,6 +65,8 @@ export default function Case({ order }: { order: string[] }) {
       return;
     }
     tc.onFirst = () => box.setAttribute("data-ready", "");
+    tc.onView = (v) => viewing.send(v);
+    let holding: string | null = null;
     const slotOf = new Map(order.map((k, i) => [k, i]));
     // a Japanese form is set from its private-use code point in the case's own font
     const ja = new Map(order.filter((k) => k.startsWith("ja:")).map((k, i) => [k, String.fromCharCode(0xe000 + i)]));
@@ -101,7 +104,6 @@ export default function Case({ order }: { order: string[] }) {
       },
       hover: (nx, ny) => tc.point(nx, ny),
       moved: () => tc.wake(),
-      escape: () => held.send(null),
     });
     const unGlyphs = glyphs.on(({ key, contours }) => {
       const slot = slotOf.get(key);
@@ -115,9 +117,16 @@ export default function Case({ order }: { order: string[] }) {
       if (on) {
         early.length = 0;
         tc.newRun();
-      } else tc.look("whole");
+      } else tc.finish();
     });
-    const unHeld = held.on((key) => tc.hold(key === null ? null : (slotOf.get(key) ?? null)));
+    const unHeld = held.on((key) => {
+      holding = key;
+      tc.hold(key === null ? null : (slotOf.get(key) ?? null));
+    });
+    const unView = view.on((v) => {
+      if (holding) held.send(null);
+      tc.choose(v);
+    });
     return () => {
       gone = true;
       ro.disconnect();
@@ -125,13 +134,14 @@ export default function Case({ order }: { order: string[] }) {
       unGlyphs();
       unCasting();
       unHeld();
+      unView();
       tc.destroy();
     };
   }, [order]);
 
   return (
     <section className="case" aria-label={`A type case of ${order.length.toLocaleString("en")} sorts, one for every glyph of the font`}>
-      <canvas ref={ref} tabIndex={0} aria-label="The type case. Drag to turn it, pinch or scroll to come nearer, and press a sort to hold it up." />
+      <canvas ref={ref} tabIndex={0} aria-label="The type case. Drag to turn it, pinch or scroll to come nearer, and press a sort to hold it up. The keys 1 to 4 choose a view." />
     </section>
   );
 }

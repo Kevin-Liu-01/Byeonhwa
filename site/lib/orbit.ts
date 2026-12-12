@@ -1,9 +1,13 @@
 // The view of the case: a camera circling a point on the case at a yaw, a pitch and a
 // distance. Each follows its goal on a critically damped spring, so a move starts and ends at
 // rest and a new goal bends the motion without a jump. A person's hands move it on a stiff
-// spring, and the page's own moves on softer ones. A drag turns it, a wheel or a pinch brings
-// it nearer or farther, and a drag with two fingers, the right button or Shift held moves the
-// point. The arrow keys turn it, and + and - bring it nearer or farther.
+// spring, and the page's own moves on softer ones.
+//
+// A drag turns it all the way round and tilts it from straight down to the height of the type,
+// and a drag let go while moving glides on. A drag with the right button or Shift held moves
+// the point. Two fingers on a trackpad look around, and a pinch or a mouse wheel comes nearer
+// or farther toward the point under the pointer. Two fingers on a screen move the point,
+// pinch, and twist to turn. The arrow keys turn it, and + and - bring it nearer or farther.
 
 export type Pose = { x: number; z: number; yaw: number; pitch: number; dist: number };
 
@@ -14,11 +18,18 @@ const KEYS = ["x", "z", "yaw", "pitch", "dist"] as const;
 const clamp = (v: number, [a, b]: Range) => Math.min(b, Math.max(a, v));
 /** The spring a person's hands move the view on: it settles in about a third of a second. */
 const HANDS = 14;
+/** How long a let-go drag takes to lose two thirds of its speed, in seconds. */
+const GLIDE = 0.25;
+/** The fastest a let-go drag glides, in pixels a second. */
+const FLING = 1500;
+
+type Drift = { kind: "turn" | "pan"; vx: number; vy: number; h: number; fov: number };
 
 export class Orbit {
   now: Pose;
   goal: Pose;
   private vel: Pose = { x: 0, z: 0, yaw: 0, pitch: 0, dist: 0 };
+  private drift: Drift | null = null;
   /** The spring's natural frequency, per second: a move settles in about 5 / omega seconds. */
   omega = HANDS;
   /** When a person last moved the view, on the performance clock. */
@@ -32,15 +43,26 @@ export class Orbit {
     this.goal = { ...pose };
   }
 
-  /** Sends the view toward `p` on a spring of `omega`, or puts it there at once. */
+  /** Sends the view toward `p` on a spring of `omega`, or puts it there at once. A move the
+   * page sets going ends a glide. */
   to(p: Partial<Pose>, how: { now?: boolean; omega?: number } = {}) {
     Object.assign(this.goal, p);
     for (const k of KEYS) this.goal[k] = clamp(this.goal[k], this.limits[k]);
-    if (how.omega) this.omega = how.omega;
+    if (how.omega) {
+      this.omega = how.omega;
+      this.drift = null;
+    }
     if (how.now) {
       this.now = { ...this.goal };
       for (const k of KEYS) this.vel[k] = 0;
     }
+  }
+
+  /** The bearing nearest the view's own that faces the same way as `yaw`, so a named view is
+   * reached the short way round. */
+  near(yaw: number) {
+    const turn = Math.PI * 2;
+    return yaw + turn * Math.round((this.now.yaw - yaw) / turn);
   }
 
   /** A person takes the view: a move the page set going stops where it is, on the hands'
@@ -51,10 +73,30 @@ export class Orbit {
     this.omega = HANDS;
   }
 
+  /** Stops a glide, as when a finger comes down again. */
+  hold() {
+    this.drift = null;
+  }
+
+  /** Lets a drag go at (vx, vy) pixels a second, so the view glides on and slows. */
+  fling(kind: Drift["kind"], vx: number, vy: number, h: number, fov: number) {
+    const v = Math.hypot(vx, vy), k = Math.min(1, FLING / Math.max(v, 1));
+    this.drift = v > 60 ? { kind, vx: vx * k, vy: vy * k, h, fov } : null;
+  }
+
   /** Moves the view `dt` seconds along its spring; returns whether it still moves. */
   step(dt: number) {
+    const d = this.drift;
+    if (d) {
+      if (d.kind === "turn") this.turn(d.vx * dt, d.vy * dt);
+      else this.pan(d.vx * dt, d.vy * dt, d.h, d.fov);
+      const k = Math.exp(-dt / GLIDE);
+      d.vx *= k;
+      d.vy *= k;
+      if (Math.hypot(d.vx, d.vy) < 12) this.drift = null;
+    }
     const w = this.omega, e = Math.exp(-w * dt);
-    let moving = false;
+    let moving = this.drift !== null;
     for (const k of KEYS) {
       const x = this.now[k] - this.goal[k], v = this.vel[k];
       // close enough, and slow enough, that the rest of the way is under a pixel
@@ -83,6 +125,22 @@ export class Orbit {
     };
   }
 
+  /** The point of the case's top under (nx, ny) of a view of `aspect` and vertical field of
+   * view `fov`, seen from the goal pose, or null when the point looks over the horizon. */
+  ground(nx: number, ny: number, aspect: number, fov: number): [number, number] | null {
+    const { x, z, yaw, pitch, dist } = this.goal;
+    const c = Math.cos(pitch), s = Math.sin(pitch);
+    const back = [Math.sin(yaw) * c, s, Math.cos(yaw) * c];
+    const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+    const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]];
+    const t = Math.tan(fov / 2), sx = (nx * 2 - 1) * t * aspect, sy = (1 - ny * 2) * t;
+    const d = [0, 1, 2].map((i) => right[i] * sx + up[i] * sy - back[i]);
+    if (d[1] > -0.02) return null;
+    const ey = s * dist, k = -ey / d[1];
+    if (k > dist * 6) return null;
+    return [x + back[0] * dist + d[0] * k, z + back[2] * dist + d[2] * k];
+  }
+
   /** Moves the point the camera circles by a drag of (dx, dy) pixels on a view `h` pixels tall
    * with a vertical field of view `fov`. */
   pan(dx: number, dy: number, h: number, fov: number) {
@@ -101,9 +159,13 @@ export class Orbit {
     this.to({ yaw: this.goal.yaw - dx * 0.0055, pitch: this.goal.pitch + dy * 0.004 });
   }
 
-  zoom(factor: number) {
+  /** Brings the view nearer by `factor` (under 1) or farther, keeping the point `at` of the
+   * case's top where it is on the screen. */
+  zoom(factor: number, at?: [number, number] | null) {
     this.grab();
-    this.to({ dist: this.goal.dist * factor });
+    const dist = clamp(this.goal.dist * factor, this.limits.dist), f = dist / this.goal.dist;
+    if (!at) return this.to({ dist });
+    this.to({ dist, x: at[0] + (this.goal.x - at[0]) * f, z: at[1] + (this.goal.z - at[1]) * f });
   }
 }
 
@@ -114,8 +176,6 @@ export type Hands = {
   hover(nx: number | null, ny: number): void;
   /** The view moved. */
   moved(): void;
-  /** Escape. */
-  escape(): void;
 };
 
 /** Wires the pointer, the wheel and the keys on `el` to `orbit`. Returns the cleanup. */
@@ -124,9 +184,19 @@ export function hands(el: HTMLElement, orbit: Orbit, fov: () => number, on: Hand
   let start: { x: number; y: number; id: number } | null = null;
   let travelled = 0;
   let panning = false;
-  const norm = (e: PointerEvent | MouseEvent) => {
+  // the last moments of a one-finger drag, so a drag let go while moving glides on
+  let trail: { t: number; dx: number; dy: number }[] = [];
+  // a trackpad's two-finger swipe looks around, and a mouse wheel zooms; a burst of wheel
+  // events keeps the reading of its first
+  let wheelKind: "look" | "zoom" = "zoom";
+  let wheelAt = 0;
+  const norm = (x: number, y: number) => {
     const r = el.getBoundingClientRect();
-    return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] as const;
+    return [(x - r.left) / r.width, (y - r.top) / r.height] as const;
+  };
+  const groundAt = (x: number, y: number) => {
+    const [nx, ny] = norm(x, y);
+    return orbit.ground(nx, ny, el.clientWidth / Math.max(1, el.clientHeight), fov());
   };
   const touch = () => {
     orbit.touched = performance.now();
@@ -136,7 +206,9 @@ export function hands(el: HTMLElement, orbit: Orbit, fov: () => number, on: Hand
   const pointerdown = (e: PointerEvent) => {
     if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2) return;
     el.setPointerCapture(e.pointerId);
+    orbit.hold();
     down.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    trail = [];
     if (down.size === 1) {
       start = { x: e.clientX, y: e.clientY, id: e.pointerId };
       travelled = 0;
@@ -147,7 +219,7 @@ export function hands(el: HTMLElement, orbit: Orbit, fov: () => number, on: Hand
     const was = down.get(e.pointerId);
     if (!was) {
       if (e.pointerType === "mouse") {
-        const [nx, ny] = norm(e);
+        const [nx, ny] = norm(e.clientX, e.clientY);
         on.hover(nx, ny);
       }
       return;
@@ -155,15 +227,24 @@ export function hands(el: HTMLElement, orbit: Orbit, fov: () => number, on: Hand
     const dx = e.clientX - was.x, dy = e.clientY - was.y;
     travelled += Math.abs(dx) + Math.abs(dy);
     if (down.size === 2) {
-      // two fingers: the change in their spread zooms, and their midpoint pans
+      // two fingers: their spread zooms toward their midpoint, their twist turns, and their
+      // midpoint moves the point
       const [a, b] = [...down.entries()].map(([id, p]) => (id === e.pointerId ? { x: e.clientX, y: e.clientY } : p));
       const [pa, pb] = [...down.values()];
       const before = Math.hypot(pa.x - pb.x, pa.y - pb.y), after = Math.hypot(a.x - b.x, a.y - b.y);
-      if (before > 10 && after > 10) orbit.zoom(before / after);
+      if (before > 10 && after > 10) {
+        orbit.grab();
+        orbit.zoom(before / after, groundAt((a.x + b.x) / 2, (a.y + b.y) / 2));
+        let twist = Math.atan2(a.y - b.y, a.x - b.x) - Math.atan2(pa.y - pb.y, pa.x - pb.x);
+        twist = Math.atan2(Math.sin(twist), Math.cos(twist));
+        orbit.to({ yaw: orbit.goal.yaw + twist });
+      }
       orbit.pan(dx / 2, dy / 2, el.clientHeight, fov());
     } else if (travelled > 4) {
       if (panning) orbit.pan(dx, dy, el.clientHeight, fov());
       else orbit.turn(dx, dy);
+      trail.push({ t: e.timeStamp, dx, dy });
+      while (trail.length && e.timeStamp - trail[0].t > 90) trail.shift();
     }
     down.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (travelled > 4) {
@@ -173,12 +254,20 @@ export function hands(el: HTMLElement, orbit: Orbit, fov: () => number, on: Hand
   };
   const pointerup = (e: PointerEvent) => {
     if (!down.has(e.pointerId)) return;
+    const one = down.size === 1;
     down.delete(e.pointerId);
     delete el.dataset.dragging;
     if (start && start.id === e.pointerId && travelled <= 4) {
-      const [nx, ny] = norm(e);
+      const [nx, ny] = norm(e.clientX, e.clientY);
       on.tap(nx, ny);
+    } else if (one && e.type === "pointerup" && trail.length > 1 && e.timeStamp - trail[trail.length - 1].t < 50) {
+      // a drag let go while it moves glides on at its speed
+      const span = Math.max(16, e.timeStamp - trail[0].t) / 1000;
+      const sx = trail.reduce((s, p) => s + p.dx, 0) / span, sy = trail.reduce((s, p) => s + p.dy, 0) / span;
+      orbit.fling(panning ? "pan" : "turn", sx, sy, el.clientHeight, fov());
+      on.moved();
     }
+    trail = [];
     start = null;
   };
   const leave = (e: PointerEvent) => {
@@ -186,14 +275,26 @@ export function hands(el: HTMLElement, orbit: Orbit, fov: () => number, on: Hand
   };
   const wheel = (e: WheelEvent) => {
     e.preventDefault();
-    // a trackpad's pinch comes as a wheel with Control held, in smaller steps
-    const step = e.ctrlKey ? e.deltaY * 0.01 : e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0012);
-    orbit.zoom(Math.exp(Math.max(-0.5, Math.min(0.5, step))));
+    orbit.hold();
+    orbit.grab();
+    if (e.timeStamp - wheelAt > 250) {
+      // a trackpad scrolls sideways too, and reports its scroll three times finer in the old
+      // wheelDelta than in deltaY; a mouse's notch does neither
+      const legacy = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY;
+      const pad = e.deltaX !== 0 || (legacy ? legacy === -3 * e.deltaY : e.deltaMode === 0 && Math.abs(e.deltaY) < 50);
+      wheelKind = pad && !e.ctrlKey ? "look" : "zoom";
+    }
+    wheelAt = e.timeStamp;
+    if (e.ctrlKey) wheelKind = "zoom";
+    if (wheelKind === "look") orbit.turn(-e.deltaX * 0.9, -e.deltaY * 0.9);
+    else {
+      // a trackpad's pinch comes as a wheel with Control held, in smaller steps
+      const step = e.ctrlKey ? e.deltaY * 0.01 : e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0012);
+      orbit.zoom(Math.exp(Math.max(-0.5, Math.min(0.5, step))), groundAt(e.clientX, e.clientY));
+    }
     touch();
   };
   const key = (e: KeyboardEvent) => {
-    const k = e.key;
-    if (k === "Escape") return on.escape();
     const moves: Record<string, () => void> = {
       ArrowLeft: () => orbit.turn(-40, 0),
       ArrowRight: () => orbit.turn(40, 0),
@@ -203,7 +304,7 @@ export function hands(el: HTMLElement, orbit: Orbit, fov: () => number, on: Hand
       "=": () => orbit.zoom(0.85),
       "-": () => orbit.zoom(1 / 0.85),
     };
-    const m = moves[k];
+    const m = moves[e.key];
     if (!m) return;
     e.preventDefault();
     m();

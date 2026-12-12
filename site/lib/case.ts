@@ -5,9 +5,12 @@
 // sends a sort up out of the case molten, throwing sparks: the metal cools ahead of the glyph,
 // so the glyph shows written in fire before it sets, and the sort drops back under its own
 // weight while its heat lights the sorts around it. The view opens straight down on the case
-// and tilts to look along it. Nothing is drawn while nothing moves.
+// and tilts to look along it, and a person may choose a view: along the rows, straight down,
+// low among the type, or the whole case. The lens pulls focus to the sort the pointer rests
+// on. Nothing is drawn while nothing moves.
 
 import { Orbit, type Pose } from "./orbit";
+import type { View } from "./cast";
 
 export type Sort = { x: number; z: number; slot: number; seed: number; quad?: boolean };
 export type Wall = { x: number; z: number; w: number; d: number; top: number };
@@ -42,6 +45,8 @@ const LEAD = 2 / W_FOLLOW; // a spring this stiff trails a steady sweep by this 
 const W_WHOLE = 1.4;
 const W_SORT = 2.6;
 const W_BACK = 2.2;
+const W_CHOSEN = 2.0; // a view a person chose
+const FOCUS_K = 5; // how quickly the lens pulls focus, per second
 const SHADOW = 2048;
 const MIP_MS = 160; // the atlas's smaller levels catch up with new faces this often
 const POUR_MS = 4; // a frame starts casts for at most this long, after its first
@@ -436,10 +441,16 @@ export class TypeCase {
   private later: { at: number; fn: () => void }[] = []; // moves the page has planned
   private pointer: [number, number] | null = null; // the mouse over the case
   private arrived = 0; // when the view opened
-  private resting: { name: "top" | "hero" | "whole"; at: number } | null = null; // the named view it rests at
+  // the named view the camera was last sent to, and when; a person's hands since then leave
+  // the view free
+  private mode: View = "top";
+  private modeAt = 0;
+  private opening = false; // the view is straight down and waiting to tilt
+  private shownView: View | null | undefined = undefined;
   // where the view goes when a held sort is put back: a named view, framed for the screen as
   // it is then, or the pose it left
-  private back: { name?: "hero" | "whole"; pose: Pose } | null = null;
+  private back: { name?: View; pose: Pose } | null = null;
+  private focus = 0; // where the lens is focused, as a distance from the eye
   // where the casting is headed: its heat, and how fast that moves while it sweeps a tray
   private aim = { x: 0, z: 0, vx: 0, vz: 0, calm: 0, on: false };
   private due: { at: number; slot: number; face: Uint8Array }[] = []; // faces cast, waiting for their heat
@@ -451,6 +462,8 @@ export class TypeCase {
   /** Follow the heat of the sorts being cast, unless a person moved the view lately. */
   follow = false;
   onFirst?: () => void;
+  /** The named view the case shows now, or null while a person has turned it or holds a sort. */
+  onView?: (v: View | null) => void;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -512,7 +525,7 @@ export class TypeCase {
     gl.enableVertexAttribArray(1);
     gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
     gl.bindVertexArray(null);
-    this.orbit = new Orbit({ x: 0, z: 0, yaw: 0, pitch: 1, dist: 40 }, { x: [-1, 1], z: [-1, 1], yaw: [-1.2, 1.2], pitch: [0.3, Math.PI / 2], dist: [4, 200] });
+    this.orbit = new Orbit({ x: 0, z: 0, yaw: 0, pitch: 1, dist: 40 }, { x: [-1, 1], z: [-1, 1], yaw: [-Infinity, Infinity], pitch: [0.06, Math.PI / 2], dist: [4, 200] });
   }
 
   private program(vs: string, fs: string) {
@@ -711,7 +724,8 @@ export class TypeCase {
     this.until = performance.now() + ms + 280 + CAST_MS;
     // the tilt begins while the ripple is still crossing the view, unless someone has the view
     this.plan(1300, () => {
-      if (this.orbit.touched < this.arrived && this.resting?.name === "top") this.look("hero", undefined, { omega: W_OPEN });
+      if (this.opening && this.orbit.touched < this.arrived) this.look("along", undefined, { omega: W_OPEN });
+      this.opening = false;
     });
     this.wake();
   }
@@ -821,42 +835,80 @@ export class TypeCase {
     return Math.max(halfW / (t * aspect), halfD / t) * 1.04;
   }
 
-  /** Named views, square to the case: straight down on it, low along it over the hanzi, the
-   * whole case, the casting, or a sort held up. While a sort is held a view the page wants is
-   * kept for when it is put back. */
-  look(name: "top" | "hero" | "whole" | "cast" | "sort", at?: { x: number; z: number }, how: { now?: boolean; omega?: number } = {}) {
+  /** The views, square to the case. Along looks low along the rows over the hanzi, top looks
+   * straight down where the view is, low stands among the type where the view is, and whole
+   * shows the whole case. Cast follows the casting in the view chosen, and sort comes to a sort
+   * held up. While a sort is held a named view is kept for when it is put back. */
+  look(name: View | "cast" | "sort", at?: { x: number; z: number }, how: { now?: boolean; omega?: number } = {}) {
     const { x0, x1, z0, z1 } = this.layout.bounds;
     const tall = this.cssW < this.cssH;
     const g = this.orbit.goal;
+    const yaw = this.orbit.near(0);
     // how far the view aims right of a held sort, and toward the eye, in the view's own bearing
     const side = tall ? 0 : 0.8, near = (tall ? 1.2 : 0) - PICKED / Math.tan(0.62);
+    // the casting seen the way the chosen view sees the case
+    const chase: Record<View, { pitch: number; dist: number }> = {
+      along: { pitch: 0.62, dist: tall ? 30 : 26 },
+      top: { pitch: Math.PI / 2, dist: tall ? 44 : 34 },
+      low: { pitch: 0.16, dist: tall ? 20 : 16 },
+      whole: { pitch: 0.62, dist: tall ? 30 : 26 },
+    };
     const poses: Record<typeof name, Pose> = {
-      // the case fills the view past its edges, so it reads as a sheet of type with no end
-      top: { x: (x0 + x1) / 2, z: (z0 + z1) / 2, yaw: 0, pitch: Math.PI / 2, dist: this.fit(Math.PI / 2) * (tall ? 0.5 : 0.74) },
-      // low along the rows, so they run back into the dark
-      hero: tall ? { x: x0 + 13, z: z1 - 12, yaw: 0, pitch: 0.42, dist: 26 } : { x: x0 + 15, z: z1 - 14, yaw: 0, pitch: 0.34, dist: 24 },
+      along: tall ? { x: x0 + 13, z: z1 - 12, yaw, pitch: 0.42, dist: 26 } : { x: x0 + 15, z: z1 - 14, yaw, pitch: 0.34, dist: 24 },
+      // the opening fills the view past the case's edges, so it reads as a sheet of type with
+      // no end; a person's top looks straight down where the view already is
+      top: this.opening
+        ? { x: (x0 + x1) / 2, z: (z0 + z1) / 2, yaw: 0, pitch: Math.PI / 2, dist: this.fit(Math.PI / 2) * (tall ? 0.5 : 0.74) }
+        : { x: g.x, z: g.z, yaw, pitch: Math.PI / 2, dist: Math.min(this.fit(Math.PI / 2) * 0.6, tall ? 40 : 70) },
+      // the eye at the height of a few sorts, the rows running off into the dark
+      low: { x: g.x, z: g.z, yaw, pitch: tall ? 0.2 : 0.17, dist: tall ? 18 : 16 },
       // the header and the console take the top and the foot of the screen, so the case sits a
       // little farther off and a little higher
-      whole: { x: (x0 + x1) / 2, z: (z0 + z1) / 2 + 2, yaw: 0, pitch: 0.95, dist: this.fit(0.95) * 1.14 },
-      cast: { x: at?.x ?? g.x, z: at?.z ?? g.z, yaw: g.yaw, pitch: 0.62, dist: tall ? 30 : 26 },
+      whole: { x: (x0 + x1) / 2, z: (z0 + z1) / 2 + 2, yaw, pitch: 0.95, dist: this.fit(0.95) * 1.14 },
+      cast: { x: at?.x ?? g.x, z: at?.z ?? g.z, yaw: g.yaw, ...chase[this.mode] },
       // the held sort's face sits clear of the proof: left of it on a wide screen, above it on a
       // tall one
       sort: { x: (at?.x ?? 0) + Math.cos(g.yaw) * side + Math.sin(g.yaw) * near, z: (at?.z ?? 0) - Math.sin(g.yaw) * side + Math.cos(g.yaw) * near, yaw: g.yaw, pitch: 0.62, dist: tall ? 10 : 8 },
     };
-    const omega = how.omega ?? { top: W_BACK, hero: W_BACK, whole: W_WHOLE, cast: W_FOLLOW, sort: W_SORT }[name];
+    const omega = how.omega ?? { top: W_CHOSEN, along: W_BACK, low: W_CHOSEN, whole: W_WHOLE, cast: W_FOLLOW, sort: W_SORT }[name];
     if (name !== "sort" && this.picked >= 0) {
-      if (name !== "cast") this.back = { name: name === "whole" ? "whole" : "hero", pose: poses[name] };
+      if (name !== "cast") this.back = { name, pose: poses[name] };
       return;
     }
-    this.resting = name === "top" || name === "hero" || name === "whole" ? { name, at: performance.now() } : null;
+    if (name !== "cast" && name !== "sort") {
+      this.mode = name;
+      this.modeAt = performance.now();
+    }
     this.orbit.to(poses[name], { now: how.now || this.still, omega });
     this.wake();
+  }
+
+  /** A view a person chose: it takes the view as a hand would, so the opening tilt and the
+   * casting followed wait. */
+  choose(name: View) {
+    this.orbit.touched = performance.now();
+    this.opening = false;
+    this.look(name);
+  }
+
+  /** The view when a run ends: the whole case, unless a person chose to look down or from low,
+   * or has the view in hand. */
+  finish() {
+    const free = this.orbit.touched > this.modeAt;
+    if (free && performance.now() - this.orbit.touched < 3500) return;
+    this.look(!free && (this.mode === "top" || this.mode === "low") ? this.mode : "whole");
+  }
+
+  /** Whether the view rests where the page last sent it, untouched since. */
+  private get kept() {
+    return this.orbit.touched <= this.modeAt;
   }
 
   /** Opens straight down on the case; intro() tilts it to look along the case. */
   arrive() {
     this.arrived = performance.now();
-    this.look(this.still ? "hero" : "top", undefined, { now: true });
+    this.opening = !this.still;
+    this.look(this.still ? "along" : "top", undefined, { now: true });
   }
 
   /** The pointer in the canvas's own 0 to 1 coordinates, or null when it leaves. The lamp
@@ -890,8 +942,8 @@ export class TypeCase {
       }
     if (i >= 0) {
       // a sort taken up before the opening tilt comes back to the view the tilt was headed for
-      const r = this.resting && this.orbit.touched < this.resting.at ? this.resting : null;
-      if (was < 0) this.back = r ? { name: r.name === "whole" ? "whole" : "hero", pose: { ...this.orbit.goal } } : { pose: { ...this.orbit.goal } };
+      if (was < 0) this.back = { name: this.kept ? (this.opening ? "along" : this.mode) : undefined, pose: { ...this.orbit.goal } };
+      this.opening = false;
       this.look("sort", this.layout.sorts[i]);
     } else if (this.back) {
       const b = this.back;
@@ -978,8 +1030,7 @@ export class TypeCase {
     this.targets = { scene: this.target(this.w, this.h), dof: this.target(this.w, this.h), bloomA: this.target(qw, qh), bloomB: this.target(qw, qh) };
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.orbit.limits.dist = [4, this.fit(0.95) * 1.5];
-    const r = this.resting;
-    if (r && this.orbit.touched < r.at && this.picked < 0) this.look(r.name, undefined, { omega: 4 });
+    if (this.kept && this.picked < 0) this.look(this.mode, undefined, { omega: 4 });
     this.wake();
   }
 
@@ -1054,11 +1105,39 @@ export class TypeCase {
       // the view moved under a still mouse, so the sort under it changes
       if (this.pointer && !this.still) this.hoverOn(this.pick(this.pointer[0], this.pointer[1]));
     }
+    const shown = this.picked >= 0 || !this.kept ? null : this.mode;
+    if (shown !== this.shownView) {
+      this.shownView = shown;
+      this.onView?.(shown);
+    }
+    if (this.pull(t, dt)) busy = true;
     this.frame();
     this.inLoop = false;
     if (busy) this.raf = requestAnimationFrame(this.loop);
     else this.last = 0;
   };
+
+  /** Eases the lens toward the sort held up, or else the sort the pointer rests on, or else
+   * the point the view circles; returns whether it still moves. While the casting is followed
+   * the lens stays on it. */
+  private pull(t: number, dt: number) {
+    const dist = this.orbit.now.dist;
+    let goal = dist;
+    const chasing = this.follow && this.heat.pow > 0.05 && t - this.orbit.touched > 3500;
+    const i = this.picked >= 0 ? this.picked : this.pointer && !chasing && !this.still ? this.hover : -1;
+    if (i >= 0) {
+      const s = this.layout.sorts[i], e = this.eye;
+      goal = Math.hypot(s.x - e[0], this.cur[i] - e[1], s.z - e[2]);
+    }
+    if (!this.focus || this.still) this.focus = goal;
+    const d = goal - this.focus;
+    if (Math.abs(d) < goal * 0.004) {
+      this.focus = goal;
+      return false;
+    }
+    this.focus += d * (1 - Math.exp(-dt * FOCUS_K));
+    return true;
+  }
 
   /** Keeps the casting in view: the view aims ahead of the heat by as far as it trails a
    * steady sweep, and aims at the heat itself for a moment after the casting jumps to another
@@ -1077,14 +1156,16 @@ export class TypeCase {
       a.vx += (dx / dt - a.vx) * k;
       a.vz += (dz / dt - a.vz) * k;
     }
-    if (t - this.orbit.touched < 3500 || this.picked >= 0) return;
+    if (t - this.orbit.touched < 3500 || this.picked >= 0 || (this.kept && this.mode === "whole")) return;
     let lx = a.vx * LEAD, lz = a.vz * LEAD;
     const m = Math.hypot(lx, lz);
     if (m > 12) {
       lx *= 12 / m;
       lz *= 12 / m;
     }
-    this.look("cast", { x: hx + lx, z: hz + lz });
+    // a view a person turned keeps its bearing, tilt and distance, and only moves over the case
+    if (this.kept) this.look("cast", { x: hx + lx, z: hz + lz });
+    else this.orbit.to({ x: hx + lx, z: hz + lz }, { omega: W_FOLLOW });
   }
 
   /** The lamp's view of the case, an orthographic box around it, for the shadows. */
@@ -1155,8 +1236,10 @@ export class TypeCase {
     gl.uniform1f(this.loc(b, "uT"), T);
     gl.uniform1f(this.loc(b, "uCols"), COLS);
     gl.uniform1f(this.loc(b, "uCell"), this.cell);
-    gl.uniform1f(this.loc(b, "uFocus"), dist);
-    gl.uniform1f(this.loc(b, "uAperture"), 1.6);
+    gl.uniform1f(this.loc(b, "uFocus"), this.focus || dist);
+    // the lens stops down as the view comes low, so the rows near the eye stay legible
+    const p = this.orbit.now.pitch;
+    gl.uniform1f(this.loc(b, "uAperture"), 0.75 + 0.85 * Math.min(1, Math.max(0, (p - 0.12) / 0.3)));
     gl.uniform1f(this.loc(b, "uFogNear"), dist * 1.2 + 10);
     gl.uniform1f(this.loc(b, "uFogFar"), dist * 2.6 + 40);
     gl.uniform1f(this.loc(b, "uTexel"), 1 / SHADOW);
