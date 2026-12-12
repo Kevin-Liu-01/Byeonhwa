@@ -9,15 +9,16 @@ import { loadCK } from "../lib/byeonhwa/test/load-ck";
 import { Font } from "../lib/byeonhwa/font";
 import { bbox, type Poly } from "../lib/byeonhwa/geom";
 
+// the first is the font the case opens cast in (scripts/case-font.ts)
 const SAMPLES = [
-  { id: "katagami-serif", name: "Katagami Serif", file: "katagami-serif.woff2", license: "OFL-Katagami.txt" },
-  { id: "arvo", name: "Arvo", file: "arvo.ttf", license: "OFL-Arvo.txt" },
-  { id: "eb-garamond", name: "EB Garamond", file: "eb-garamond.woff2", license: "OFL-EB-Garamond.txt" },
-  { id: "playfair-display", name: "Playfair Display", file: "playfair-display.woff2", license: "OFL-Playfair-Display.txt" },
   { id: "katagami-sans", name: "Katagami Sans", file: "katagami-sans.woff2", license: "OFL-Katagami.txt" },
-  { id: "fraunces", name: "Fraunces", file: "fraunces.woff2", license: "OFL-Fraunces.txt" },
+  { id: "instrument-serif", name: "Instrument Serif", file: "instrument-serif.woff2", license: "OFL-Instrument-Serif.txt" },
+  { id: "inter", name: "Inter", file: "inter.woff2", license: "OFL-Inter.txt" },
+  { id: "eb-garamond", name: "EB Garamond", file: "eb-garamond.woff2", license: "OFL-EB-Garamond.txt" },
+  { id: "arvo", name: "Arvo", file: "arvo.ttf", license: "OFL-Arvo.txt" },
+  { id: "playfair-display", name: "Playfair Display", file: "playfair-display.woff2", license: "OFL-Playfair-Display.txt" },
   { id: "oswald", name: "Oswald", file: "oswald.woff", license: "OFL-Oswald.txt" },
-  { id: "katagami-round", name: "Katagami Round", file: "katagami-round.woff2", license: "OFL-Katagami.txt" },
+  { id: "fraunces", name: "Fraunces", file: "fraunces.woff2", license: "OFL-Fraunces.txt" },
 ];
 
 await loadCK();

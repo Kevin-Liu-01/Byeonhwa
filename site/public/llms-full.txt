@@ -20,7 +20,7 @@ Each input becomes an installable test font of about 4,000 glyphs. It covers the
 
 https://byeonhwa.kevinliu.studio runs Byeonhwa in the browser. A measuring worker reads the font, drawing workers redraw the strokes, and the page writes the font file. Nothing is uploaded.
 
-The page is a case of metal type drawn with WebGL2. It holds one sort for each of the 3,996 glyphs Byeonhwa draws, in three trays: hanzi with the Japanese forms, kana with punctuation, and Hangul. The case opens cast in Byeonhwa's port of Katagami Serif. The sample fonts are Katagami Serif, Arvo, EB Garamond, Playfair Display, Katagami Sans, Fraunces, Oswald and Katagami Round, all licensed under the SIL Open Font License 1.1. A run casts each sort again the moment a worker draws its glyph, and 永 is taken apart beside the case into its medians, with the Latin letter each stroke end borrows. A sort pressed is held up beside the case with its code point.
+The page is a case of metal type drawn with WebGL2. It holds one sort for each of the 3,996 glyphs Byeonhwa draws, in three trays: hanzi with the Japanese forms, kana with punctuation, and Hangul. The case opens cast in Byeonhwa's port of Katagami Sans. The sample fonts are Katagami Sans, Instrument Serif, Inter, EB Garamond, Arvo, Playfair Display, Oswald and Fraunces, all licensed under the SIL Open Font License 1.1. A run casts each sort again the moment a worker draws its glyph, and 永 is taken apart beside the case into its medians, with the Latin letter each stroke end borrows. A sort pressed is held up beside the case with its code point.
 
 ### How do I make a CJK version of my font?
 

@@ -1,5 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import data from "@/data/port.json";
 import { Logo } from "@/components/Logo";
 import { AUTHOR_URL } from "@/components/JsonLd";
@@ -32,11 +35,15 @@ const EARLY =
   '(function(){try{var t=localStorage.getItem("port-theme");' +
   'if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}})()';
 
+// The case's font is cached by its URL, so the URL carries a hash of its bytes: a font cast
+// from another sample reaches every visitor at once.
+const CASE = `/fonts/case.woff2?v=${createHash("sha256").update(readFileSync(join(process.cwd(), "public/fonts/case.woff2"))).digest("hex").slice(0, 10)}`;
+
 // The page's own faces, Katagami Sans and Mono, and the font the case opens cast in.
 const faces = [
   `@font-face { font-family: "UI Sans"; src: url("/fonts/ui-sans.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }`,
   `@font-face { font-family: "UI Mono"; src: url("/fonts/ui-mono.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }`,
-  `@font-face { font-family: "Byeonhwa Case"; src: url("/fonts/case.woff2") format("woff2"); font-display: block; }`,
+  `@font-face { font-family: "Byeonhwa Case"; src: url("${CASE}") format("woff2"); font-display: block; }`,
 ].join("\n");
 
 // the credit names Kevin ("Byeonhwa is by Kevin Liu."); his name links to his portfolio
@@ -49,7 +56,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: EARLY }} />
         <link rel="preload" href="/fonts/ui-sans.woff2" as="font" type="font/woff2" crossOrigin="" />
-        <link rel="preload" href="/fonts/case.woff2" as="font" type="font/woff2" crossOrigin="" />
+        <link rel="preload" href={CASE} as="font" type="font/woff2" crossOrigin="" />
         <style dangerouslySetInnerHTML={{ __html: faces }} />
       </head>
       <body>

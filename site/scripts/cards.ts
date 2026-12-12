@@ -133,5 +133,5 @@ function card(file: string, out: string, title: string) {
   surface.delete();
 }
 
-card("public/samples/katagami-serif.woff2", "public/og.png", "Byeonhwa");
+card("data/katagami-serif.woff2", "public/og.png", "Byeonhwa");
 console.log("og.png written");

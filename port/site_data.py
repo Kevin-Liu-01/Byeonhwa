@@ -1,11 +1,12 @@
 """Write the site's data and web fonts from the pipeline itself.
 
-    python port/site_data.py      # site/data/port.json, site/public/fonts/*.woff2, the Katagami samples
+    python port/site_data.py      # site/data/port.json, site/public/fonts/*.woff2, the Katagami cuts
 
 Every drawing on the page comes from here: Noto's outlines of 永, its medians, and for each
 input the ported 永 with each stroke's path and the Latin letters it borrows from. The
 web fonts are the built test fonts and the Latin inputs, cut to the characters the page sets, and
-the converter's Katagami samples are cut to Basic Latin.
+Katagami Sans, the converter's first sample, and Katagami Serif, which the mark is drawn from,
+are cut to Basic Latin.
 Run port/build_font.py for every input first.
 """
 
@@ -249,10 +250,11 @@ def main():
     ui = ascii_ + "".join(chr(c) for c in range(0xA0, 0x100)) + "‘’“”…·×←↑→↓−•"
     for name, member in (("ui-sans", "sans/KatagamiSans"), ("ui-mono", "mono/KatagamiMono")):
         sizes[name] = cut_font(KATAGAMI / f"{member}[wght].ttf", fonts / f"{name}.woff2", ui, features=UI_FEATURES)
-    # the converter's Katagami samples keep their weight axis and kerning, with the l the inputs read
-    for member in ("sans/KatagamiSans", "serif/KatagamiSerif", "round/KatagamiRound"):
+    # Katagami Sans, a sample, and Katagami Serif, the mark's source (scripts/identity.ts), keep their
+    # weight axis and kerning, with the l the inputs read
+    for member, folder in (("sans/KatagamiSans", "public/samples"), ("serif/KatagamiSerif", "data")):
         name = "katagami-" + member.split("/")[0]
-        sizes[name] = cut_font(plain_l(KATAGAMI / f"{member}[wght].ttf"), SITE / f"public/samples/{name}.woff2", basic,
+        sizes[name] = cut_font(plain_l(KATAGAMI / f"{member}[wght].ttf"), SITE / f"{folder}/{name}.woff2", basic,
                                features=["kern"])
     for (label, path, _), i in zip(INPUTS, inputs):
         names = "".join(x["name"] for x in inputs)

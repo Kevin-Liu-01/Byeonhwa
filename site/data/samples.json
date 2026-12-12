@@ -1,25 +1,36 @@
 [
  {
-  "id": "katagami-serif",
-  "name": "Katagami Serif",
-  "file": "katagami-serif.woff2",
+  "id": "katagami-sans",
+  "name": "Katagami Sans",
+  "file": "katagami-sans.woff2",
   "license": "OFL-Katagami.txt",
-  "family": "Katagami Serif",
-  "width": 6883,
-  "top": -738,
+  "family": "Katagami Sans",
+  "width": 7011,
+  "top": -751,
   "bottom": 216,
-  "box": "0 -768 6883 1014"
+  "box": "0 -781 7011 1027"
  },
  {
-  "id": "arvo",
-  "name": "Arvo",
-  "file": "arvo.ttf",
-  "license": "OFL-Arvo.txt",
-  "family": "Arvo",
-  "width": 2357,
-  "top": -740,
-  "bottom": 15,
-  "box": "0 -770 2357 815"
+  "id": "instrument-serif",
+  "name": "Instrument Serif",
+  "file": "instrument-serif.woff2",
+  "license": "OFL-Instrument-Serif.txt",
+  "family": "Instrument Serif",
+  "width": 5607,
+  "top": -748,
+  "bottom": 9,
+  "box": "0 -778 5607 817"
+ },
+ {
+  "id": "inter",
+  "name": "Inter",
+  "file": "inter.woff2",
+  "license": "OFL-Inter.txt",
+  "family": "Inter",
+  "width": 2146,
+  "top": -728,
+  "bottom": 12,
+  "box": "0 -758 2146 800"
  },
  {
   "id": "eb-garamond",
@@ -33,6 +44,17 @@
   "box": "0 -734 5519 783"
  },
  {
+  "id": "arvo",
+  "name": "Arvo",
+  "file": "arvo.ttf",
+  "license": "OFL-Arvo.txt",
+  "family": "Arvo",
+  "width": 2357,
+  "top": -740,
+  "bottom": 15,
+  "box": "0 -770 2357 815"
+ },
+ {
   "id": "playfair-display",
   "name": "Playfair Display",
   "file": "playfair-display.woff2",
@@ -42,28 +64,6 @@
   "top": -784,
   "bottom": 188,
   "box": "0 -814 7022 1032"
- },
- {
-  "id": "katagami-sans",
-  "name": "Katagami Sans",
-  "file": "katagami-sans.woff2",
-  "license": "OFL-Katagami.txt",
-  "family": "Katagami Sans",
-  "width": 7011,
-  "top": -751,
-  "bottom": 216,
-  "box": "0 -781 7011 1027"
- },
- {
-  "id": "fraunces",
-  "name": "Fraunces",
-  "file": "fraunces.woff2",
-  "license": "OFL-Fraunces.txt",
-  "family": "Fraunces",
-  "width": 4327,
-  "top": -720,
-  "bottom": 12,
-  "box": "0 -750 4327 792"
  },
  {
   "id": "oswald",
@@ -77,14 +77,14 @@
   "box": "0 -847 2581 886"
  },
  {
-  "id": "katagami-round",
-  "name": "Katagami Round",
-  "file": "katagami-round.woff2",
-  "license": "OFL-Katagami.txt",
-  "family": "Katagami Round",
-  "width": 7684,
-  "top": -751,
-  "bottom": 216,
-  "box": "0 -781 7684 1027"
+  "id": "fraunces",
+  "name": "Fraunces",
+  "file": "fraunces.woff2",
+  "license": "OFL-Fraunces.txt",
+  "family": "Fraunces",
+  "width": 4327,
+  "top": -720,
+  "bottom": 12,
+  "box": "0 -750 4327 792"
  }
 ]

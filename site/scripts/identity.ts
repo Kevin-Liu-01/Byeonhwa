@@ -1,6 +1,6 @@
 // Draws Byeonhwa's identity with Byeonhwa: the mark's two manuscript cells (변 and 화) and the
-// icons. Every glyph is drawn from the converter's Katagami Serif sample by the same code the
-// converter runs.
+// icons. Every glyph is drawn from Katagami Serif (data/katagami-serif.woff2, cut by
+// port/site_data.py) by the same code the converter runs.
 //
 //   cd site && pnpm exec tsx scripts/identity.ts
 //
@@ -15,7 +15,7 @@ import { drawGlyph, faceAdvance, styleFrom, type Style } from "../lib/byeonhwa/r
 import { ttContours } from "../lib/byeonhwa/contours";
 import type { Medians } from "../lib/byeonhwa/data";
 
-const SERIF = "public/samples/katagami-serif.woff2";
+const SERIF = "data/katagami-serif.woff2";
 
 const MARK = "변화";
 

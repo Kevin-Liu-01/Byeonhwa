@@ -82,7 +82,7 @@ const bytes = writeTTF({
   jpSubstitutions: [],
 });
 writeFileSync(join(dir, "case.ttf"), bytes);
-// the repository's own Python (README: python3 -m venv .venv), which has fontTools and brotli
-const py = existsSync("../.venv/bin/python") ? "../.venv/bin/python" : "python3";
+// a Python with fontTools and brotli: $PYTHON, or the repository's own (README: python3 -m venv .venv)
+const py = process.env.PYTHON ?? (existsSync("../.venv/bin/python") ? "../.venv/bin/python" : "python3");
 execFileSync(py, ["-I", "-m", "fontTools.ttLib.woff2", "compress", "-o", "public/fonts/case.woff2", join(dir, "case.ttf")]);
 console.log(`${glyphs.length} glyphs from ${sample.name} on ${of} processes in ${(ms / 1000).toFixed(1)} s`);
