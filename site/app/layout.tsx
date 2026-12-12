@@ -32,10 +32,11 @@ export const metadata: Metadata = {
   applicationName: data.name,
 };
 
-// The saved theme, the story's input and the screen (#port is the converter's), set before
-// the first paint so none of them pops.
+// The saved theme, the story's input, the screen (#port is the converter's) and the look under
+// exploration (?look=), set before the first paint so none of them pops.
 const EARLY =
   '(function(){var d=document.documentElement;if(location.hash==="#port")d.dataset.screen="port";' +
+  'var l=new URLSearchParams(location.search).get("look");if(l&&/^[a-z]+$/.test(l))d.dataset.look=l;' +
   'try{var t=localStorage.getItem("port-theme");' +
   'if(t==="light"||t==="dark")d.dataset.theme=t;var i=localStorage.getItem("port-input");' +
   `if(${JSON.stringify(data.inputs.map((i) => i.id))}.indexOf(i)>=0)d.dataset.input=i}catch(e){}})()`;

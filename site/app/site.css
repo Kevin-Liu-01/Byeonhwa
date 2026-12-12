@@ -99,6 +99,60 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .ground canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 600ms ease-out; }
 .ground canvas.ready { opacity: 1; }
+
+/* ---- exploration round, 2026-12-11: html[data-look] (?look=) picks the ground ---- */
+.ground .lens, .ground .monument { display: none; }
+
+/* lamp: plain paper; the squares and their characters show in a light that follows the pointer */
+[data-look="lamp"] .ground {
+  --model: var(--ink); --model-alpha: 0.32; --lamp: min(30vmax, 400px);
+  -webkit-mask-image: radial-gradient(circle var(--lamp) at var(--lx, 50%) var(--ly, 40%), #000 0, rgb(0 0 0 / 0.6) 40%, transparent 100%);
+  mask-image: radial-gradient(circle var(--lamp) at var(--lx, 50%) var(--ly, 40%), #000 0, rgb(0 0 0 / 0.6) 40%, transparent 100%);
+}
+
+/* column: larger squares written top to bottom, the columns read from the right edge */
+[data-look="column"] .ground {
+  --sq: round(clamp(30px, 3.2vw, 48px), 1px);
+  --band: round(calc(var(--sq) * 0.3), 1px);
+  --tile: calc(var(--sq) + var(--band)) var(--sq);
+  --model: var(--ink); --model-alpha: 0.075;
+  background:
+    linear-gradient(to right, var(--paper) var(--band), transparent 0) 100% 0 / var(--tile),
+    linear-gradient(to bottom, var(--grid) 1px, transparent 0) 100% 0 / var(--tile),
+    linear-gradient(to right, transparent var(--band), var(--grid) 0 calc(var(--band) + 1px), transparent 0 calc(100% - 1px), var(--grid) 0) 100% 0 / var(--tile);
+}
+
+/* monument: one character as tall as the page in its own square, drifting with the scroll */
+[data-look="monument"] .ground { background: none; }
+[data-look="monument"] .ground canvas { display: none; }
+[data-look="monument"] .ground .monument { display: block; }
+.monument {
+  --m: min(128svh, 150vw);
+  position: absolute; width: var(--m); height: var(--m); right: calc(var(--m) * -0.16); top: calc(50svh - var(--m) * 0.44);
+}
+.monument svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; }
+.monument path { stroke: var(--rule); stroke-width: 1.5; stroke-dasharray: 14 12; opacity: 0.55; vector-effect: non-scaling-stroke; }
+.monument span {
+  position: absolute; inset: 0; display: grid; place-items: center; padding-bottom: 4%;
+  font-family: var(--port), var(--sans); font-size: calc(var(--m) * 0.82); line-height: 1;
+  color: color-mix(in oklab, var(--paper), var(--ink) 10%);
+}
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .monument { animation: drift linear both; animation-timeline: scroll(root); }
+  }
+}
+@keyframes drift { to { translate: 0 -24svh; } }
+
+/* loupe: the port set small as a type specimen, and a lens under the pointer at three times */
+[data-look="loupe"] .ground { --sq: 16px; --band: 3px; --model: var(--ink); --model-alpha: 0.13; background: none; }
+[data-look="loupe"] .ground .lens { display: block; }
+.ground .lens {
+  inset: auto; left: 0; top: 0; width: 240px; height: 240px; border-radius: 50%; opacity: 0; scale: 0.92;
+  box-shadow: 0 0 0 1px var(--hair), 0 12px 32px -10px color-mix(in oklab, var(--ink) 35%, transparent);
+  transition: opacity var(--t-1) var(--out), scale var(--t-1) var(--out);
+}
+.ground .lens[data-on="true"] { opacity: 1; scale: 1; }
 /* the paper's fibre over everything, ink included, drawn once by the browser */
 body::after {
   content: ""; position: fixed; inset: 0; z-index: 40; pointer-events: none; opacity: var(--fibre);
