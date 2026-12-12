@@ -1,6 +1,6 @@
 // Byeonhwa's engine over standard input and output, one JSON request per line and one JSON
-// reply per line, so port/story.py and port/site_data.py draw Chinese, Japanese and Korean
-// with the engine the converter runs (port/ts_engine.py starts it).
+// reply per line, so port/legible.py draws Chinese, Japanese and Korean with the engine the
+// converter runs (port/ts_engine.py starts it).
 //   {op:"style", font, wght?}            -> {style}  measured, styled and matched to gray
 //   {op:"draw", strokes, style, ch, adv} -> {contours}  the glyph, as the TrueType contours a font holds
 //   {op:"parts", strokes, style, ch}     -> {parts: [{contours, kinds, stroke}]}  each stroke drawn on its own
@@ -23,8 +23,7 @@ import { ttContours } from "../lib/byeonhwa/contours";
 await loadCK();
 const { med, source } = loadDataNode("public/port");
 
-// on an eighth of a unit: whole units narrowed a hairline by up to one, and the story's
-// morph check reads a stroke a hundredth under its floor as thin
+// on an eighth of a unit: whole units narrowed a hairline by up to one
 const outline = (p: Path) => ({ contours: ttContours(p, 0.6, 8) });
 
 function reply(req: { op: string; font?: string; wght?: number; strokes?: Stroke[]; style?: Style; ch?: string; adv?: number }) {

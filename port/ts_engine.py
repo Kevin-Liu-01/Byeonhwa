@@ -1,9 +1,9 @@
-"""Byeonhwa's engine as the converter runs it (site/lib/byeonhwa), for the site's data.
+"""Byeonhwa's engine as the converter runs it (site/lib/byeonhwa), for the legibility gate.
 
 Chinese, Japanese and Korean glyphs and each input's style come from site/scripts/engine.ts,
 one Node process this module starts and talks to a line at a time. Other scripts (Greek,
 Cyrillic, Hebrew, Devanagari, Arabic) keep render.py, which draws them against their source
-outlines. The style keeps render.Style's fields, so story.py and legible.py read it as before.
+outlines. The style keeps render.Style's fields, so legible.py reads it as before.
 """
 
 from __future__ import annotations

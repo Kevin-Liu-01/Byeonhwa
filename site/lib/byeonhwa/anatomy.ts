@@ -1,6 +1,6 @@
 // One glyph taken apart: each stroke's median in the face, its drawn outline, and the Latin
 // letter each of its ends borrows. A port of port/site_data.py's borrowed() and end_letter(),
-// which build the story's 永.
+// which label the README's 永 (port/readme_images.py).
 
 import { CENTER, glyphParts, RISING, type Style } from "./render";
 import { ttContours } from "./contours";

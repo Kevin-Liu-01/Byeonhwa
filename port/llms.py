@@ -54,7 +54,7 @@ FAILURES = [
 
 LICENSE = ("The code is licensed under the MIT License. Every font Byeonhwa writes, on the site or in the "
            "browser, is licensed under the SIL Open Font License 1.1, because its strokes come from Noto Sans CJK.")
-FONTS = COPY["fonts"].rsplit(" These paragraphs", 1)[0]
+FONTS = COPY["fonts"]
 
 
 def howto_text() -> str:

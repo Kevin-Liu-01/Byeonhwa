@@ -1,4 +1,4 @@
-"""Whether a ported glyph reads as its source at the size the finale sets it on a phone.
+"""Whether a ported glyph reads as its source at the size the scroll story's finale set it on a phone.
 
     python port/legible.py [--ocr] [--debug] [--out DIR] [--inputs A,B] [src ...]
 
@@ -30,8 +30,8 @@ Ink outside, balls, spurs and jogs are read on the port drawn without the input'
 beaks, which the input adds on purpose, and a jog counts only where the port has it too. The
 second check reads each finale word with macOS Vision (port/ocr.swift), from the source and
 from every port, at five sizes around the phone's, for the scripts Vision reads; the most
-common read stands. port/story.py runs both on every finale row and the gate on every cloud
-glyph. Run alone, this script checks the finale rows of every input in about a minute,
+common read stands. The rows are the finale's "hello" in every script. This script checks
+the rows of every input in about a minute,
 prints one line per script and input, and draws the rows into proofs/legible/ with gate.json
 beside them.
 """
@@ -39,6 +39,7 @@ beside them.
 from __future__ import annotations
 
 import json
+import pickle
 import math
 import subprocess
 import sys
@@ -50,8 +51,13 @@ sys.path.insert(0, __file__.rsplit("/", 1)[0])  # -I drops the script folder; it
 
 import numpy as np  # noqa: E402
 import skia  # noqa: E402
+import uharfbuzz as hb  # noqa: E402
 
-from render import CENTER, JOIN_REACH, SOURCE_STEM, _knot_regions, _source_polys, _straighten, _turn, _unit, dist_to, face_advance, outline_jogs, script_of  # noqa: E402
+from glyphs import Font  # noqa: E402
+from measure import cjk_widths  # noqa: E402
+from render import CENTER, JOIN_REACH, SOURCE_STEM, _knot_regions, _source_polys, _straighten, _turn, _unit, dist_to, face_advance, outline_jogs, script_of, style_from  # noqa: E402
+from skeleton import HEAVY_WGHT, heavy_widths, strokes  # noqa: E402
+from testset import ROOT, SOURCE, SOURCE_JP  # noqa: E402
 
 # a finale row's em on a 390-wide phone, in CSS px: the row's svg is 72 px high for its
 # 1300-unit view box (site/app/site.css, .row-word), measured from the page with Playwright
@@ -656,10 +662,89 @@ class Drawn:
     bare: object = None  # draws the port in bare_style, for check
 
 
+# ---- the rows ------------------------------------------------------------------------------
+
+V = ROOT / "vendor"
+FONTS = {"sc": SOURCE, "jp": SOURCE_JP, "tc": V / "noto-cjk-tc-vf/NotoSansCJKtc-VF.otf",
+         "he": V / "noto-hebrew/NotoSansHebrew[wdth,wght].ttf", "ar": V / "noto-arabic/NotoSansArabic[wdth,wght].ttf",
+         "th": V / "noto-thai/NotoSansThai[wdth,wght].ttf", "de": V / "noto-devanagari/NotoSansDevanagari[wdth,wght].ttf",
+         "ns": V / "noto-sans/NotoSans[wdth,wght].ttf"}
+# Greek and Cyrillic letters drawn like Latin ones: an input without them takes these from its own Latin
+SHARED = dict(zip("АВЕКМНОРСТХаеорсухΑΒΕΖΗΙΚΜΝΟΡΤΥΧο", "ABEKMHOPCTXaeopcyxABEZHIKMNOPTYXo"))
+FINALE = [("Latin", "latin", "Hello"), ("Greek", "latin", "Γειά σας"), ("Cyrillic", "latin", "Привет"),
+          ("Chinese, simplified", "sc", "你好"), ("Chinese, traditional", "tc", "哈囉"), ("Japanese", "jp", "こんにちは"),
+          ("Korean", "sc", "안녕하세요"), ("Hebrew", "he", "שלום"), ("Arabic", "ar", "مرحبا"),
+          ("Thai", "th", "สวัสดี"), ("Devanagari", "de", "नमस्ते")]
+
+
+def shaped(path, text: str, lang: str | None = None, wght: float = 400):
+    """(glyph name, x offset, y offset, advance) per glyph, in em units, in visual order."""
+    f = hb.Font(hb.Face(hb.Blob.from_file_path(str(path))))
+    tt = Font(path, wght)
+    if tt.variable:
+        f.set_variations({"wght": wght})
+    buf = hb.Buffer()
+    buf.add_str(text)
+    buf.guess_segment_properties()
+    if lang:
+        buf.language = lang
+    hb.shape(f, buf, {})
+    return [(tt.tt.getGlyphName(i.codepoint), p.x_offset * tt.k, p.y_offset * tt.k, p.x_advance * tt.k)
+            for i, p in zip(buf.glyph_infos, buf.glyph_positions)]
+
+
+class Medians:
+    """Stroke medians per source and glyph: the cached CJK set, or traced on demand."""
+
+    def __init__(self):
+        self.cache = pickle.loads((ROOT / "build/medians-full.pkl").read_bytes())
+        self.fonts = {}
+        self.stem = cjk_widths(Font(SOURCE, HEAVY_WGHT))["v"]
+
+    def get(self, src: str, g: str, ch: str | None = None):
+        if src in ("sc", "jp") and ch is not None:
+            key = ("ja:" + ch) if src == "jp" and ("ja:" + ch) in self.cache else ch
+            if self.cache.get(key):
+                return self.cache[key]
+        if src not in self.fonts:
+            self.fonts[src] = (Font(FONTS[src], 250), Font(FONTS[src], HEAVY_WGHT), Font(FONTS[src], 400))
+        light, heavy, _ = self.fonts[src]
+        if not light.glyph(g):
+            return []
+        return heavy_widths(heavy, g, strokes(light, g, 60), self.stem)
+
+    def regular(self, src: str) -> Font:
+        if src not in self.fonts:
+            self.fonts[src] = (Font(FONTS[src], 250), Font(FONTS[src], HEAVY_WGHT), Font(FONTS[src], 400))
+        return self.fonts[src][2]
+
+    def light(self, src: str) -> Font:
+        """The light master the medians are traced from (Devanagari's knots are drawn from it)."""
+        self.regular(src)
+        return self.fonts[src][0]
+
+
+def letters_style(m: dict, m_ns: dict):
+    """The input's own Latin measures, for letters drawn from Noto Sans: style_from keeps
+    how a source pairs with its own Latin, and Noto Sans's Greek and Cyrillic are its Latin."""
+    s = style_from(m, m_ns, {"v": m_ns["stem"], "h": m_ns["bar"], "dl": m_ns["diag_down_left"],
+                             "dr": m_ns["diag_down_right"], "hook_tip": m_ns["j_tail_thick"],
+                             "dot_width": m_ns.get("i_dot_size", m_ns["dot_size"]) * m_ns["stem"]})
+    return replace(s, curve=(m["o_top"], m["o_side"], m["stress_deg"]))
+
+
+def letter_scale(latin: Font, m: dict, ns: Font, m_ns: dict, ch: str) -> tuple[float, float]:
+    """Noto Sans to the input: capitals by cap height and H's width, the rest by x-height
+    and n's width, about the baseline."""
+    up = ch.isupper()
+    sy = m["cap"] / m_ns["cap"] if up else m["xheight"] / m_ns["xheight"]
+    ref = "H" if up else "n"
+    return latin.advance(latin.glyph(ref)) / ns.advance(ns.glyph(ref)), sy
+
+
 def finale_glyphs(M, s, src: str, text: str, latin=None, m=None) -> list[Drawn]:
-    """Each glyph of a finale word. Greek and Cyrillic ("ns") are drawn as
-    story.letters_word draws them."""
-    from story import FONTS, letter_scale, letters_style, shaped  # noqa: PLC0415
+    """Each glyph of a finale word. Greek and Cyrillic ("ns") are drawn from Noto Sans's
+    strokes in the input's measures."""
     from ts_engine import draw_glyph  # noqa: PLC0415
     from measure import measure  # noqa: PLC0415
 
@@ -668,7 +753,6 @@ def finale_glyphs(M, s, src: str, text: str, latin=None, m=None) -> list[Drawn]:
         ns = M.regular("ns")
         m_ns = measure(ns)
         ls = letters_style(m, m_ns)
-        from story import SHARED  # noqa: PLC0415
 
         for ch in text:
             if ch == " ":
@@ -715,7 +799,6 @@ def main():
     from inputs import INPUTS  # noqa: PLC0415
     from measure import cjk_widths, measure  # noqa: PLC0415
     from ts_engine import input_style  # noqa: PLC0415
-    from story import FINALE, Medians  # noqa: PLC0415
     from testset import ROOT, SOURCE  # noqa: PLC0415
 
     ap = argparse.ArgumentParser()
@@ -790,8 +873,6 @@ def summary(vs: list[Verdict]) -> dict:
 
 def sheet(words, rows, labels, path: Path, em: float = 110.0):
     """The rows as drawn: one line per script, the source first in grey."""
-    from story import FONTS, shaped  # noqa: PLC0415
-
     k = em / 1000
     widths = [sum(d.a for d in gl) for gl in words.values()]
     colw = (max(widths) if widths else 2000) * k + em * 0.6

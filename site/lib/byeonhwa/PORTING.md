@@ -3,9 +3,9 @@
 The in-browser porter runs Byeonhwa's drawing rules in TypeScript, on CanvasKit (Skia
 compiled to WebAssembly, the same Skia that skia-python wraps). It began as a port of the
 Python pipeline in `port/`. For Chinese, Japanese and Korean it now leads: it draws details
-`port/render.py` does not (gray matching, Ming and Myungjo strokes), and `port/story.py`,
-`port/legible.py` and `port/site_data.py` draw those scripts through it (`port/ts_engine.py`
-runs `site/scripts/engine.ts`). `render.py` still draws the story's other scripts. A change is
+`port/render.py` does not (gray matching, Ming and Myungjo strokes), and the legibility gate
+(`port/legible.py`) draws those scripts through it (`port/ts_engine.py` runs
+`site/scripts/engine.ts`). `render.py` still draws the gate's other scripts. A change is
 measured by Vision reading it back (`test/legible-ocr.ts`), by gray against professional
 faces (`test/gray.ts`), and by proofs beside Hiragino Mincho, Hiragino Sans GB and AppleMyungjo
 (`test/proof-reference.ts`).
@@ -111,8 +111,8 @@ The phone timings are taken this way, since a test cannot drive a phone's file p
 
 ## Adding Hebrew
 
-The porter draws CJK only. Hebrew is the first script outside it that the story shows as
-ported, and adding it to the converter takes four pieces of work.
+The porter draws CJK only. Hebrew is the first script outside it that the legibility gate
+passes, and adding it to the converter takes four pieces of work.
 
 - **Data.** `port/web_data.py` writes the medians of Noto Sans Hebrew's 27 letters, the five
   final forms included, beside the CJK ones; these are a few kilobytes. Unlike CJK, the
@@ -132,8 +132,8 @@ ported, and adding it to the converter takes four pieces of work.
 - **The font.** `ttf.ts` maps U+05D0 to U+05EA, sets OS/2 Unicode range bit 11 and takes the
   advances from Noto Sans Hebrew. It adds Noto Sans Hebrew's OFL copyright line to name 0.
   Plain Hebrew letters need no GSUB.
-- **The check.** The story counts a script as ported only where every glyph keeps its source's
-  counters in all four inputs. The converter has to run that check for each dropped font: it
+- **The check.** The legibility gate passes a script only where every glyph keeps its source's
+  counters, in each of the four inputs. The converter has to run that check for each dropped font: it
   leaves out a Hebrew letter that loses a counter and says so on the page, with no Noto
   fallback. Parity gets `ref-<label>.json` entries for the Hebrew letters.
 

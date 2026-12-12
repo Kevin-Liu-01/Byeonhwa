@@ -41,7 +41,7 @@ OUT = ROOT / "site/public/port"
 BUILD = ROOT / "build/web"
 ENDS = {"free": 0, "joined": 1, "junction": 2, "closed": 3}
 Q = 16  # points are stored in sixteenths of a unit: quarters moved rules that test a threshold
-PARITY = "你好哈囉こんにちは안녕하세요"  # the finale's CJK, where the legibility rules act (port/legible.py)
+PARITY = "你好哈囉こんにちは안녕하세요"  # the CJK of the legibility gate's rows (port/legible.py)
 
 
 def plain(v):
@@ -58,7 +58,7 @@ def plain(v):
 
 
 def tc_medians(tc: Font, ch: str):
-    """Medians traced from Noto Sans CJK TC, as port/story.py traces them."""
+    """Medians traced from Noto Sans CJK TC, as port/legible.py traces them."""
     from skeleton import HEAVY_WGHT, heavy_widths, strokes  # noqa: PLC0415
 
     stem = cjk_widths(Font(SOURCE, HEAVY_WGHT))["v"]
