@@ -2,10 +2,9 @@
 
     python port/llms.py      # site/public/llms.txt, site/public/llms-full.txt
 
-llms.txt is the short summary with links. llms-full.txt is every word the site shows, the
-story's captions and the finale included, with the converter's steps, limits and messages.
-Both answer "How do I make a CJK version of my font?". Run port/story.py and port/site_data.py
-first.
+llms.txt is the short summary with links. llms-full.txt is every word the site shows, with the
+converter's steps, limits and messages. Both answer "How do I make a CJK version of my font?".
+Run port/site_data.py first.
 """
 
 from __future__ import annotations
@@ -21,6 +20,7 @@ from testset import ROOT  # noqa: E402
 SITE = ROOT / "site"
 CONVERT = URL
 SAMPLES = json.loads((SITE / "data/samples.json").read_text())
+SORTS = len(json.loads((SITE / "public/port/medians.json").read_text())["keys"])
 
 HOWTO = {
     "question": "How do I make a CJK version of my font?",
@@ -64,10 +64,12 @@ def howto_text() -> str:
 
 def live_text() -> str:
     names = ", ".join(s["name"] for s in SAMPLES[:-1]) + " and " + SAMPLES[-1]["name"]
-    return (f"The sample fonts are {names}, all licensed under the SIL Open Font License 1.1. A run shows each "
-            "step as it happens. The font's letters stand on a copybook's four lines with a mark where each number "
-            "was taken. 永 is taken apart into its medians, with the Latin letter each stroke end borrows, and then "
-            "drawn. A manuscript sheet of one square for each glyph fills as the workers draw.")
+    return (f"The page is a case of metal type drawn with WebGL2. It holds one sort for each of the {SORTS:,} glyphs "
+            "Byeonhwa draws, in three trays: hanzi with the Japanese forms, kana with punctuation, and Hangul. The case "
+            f"opens cast in Byeonhwa's port of {SAMPLES[0]['name']}. The sample fonts are {names}, all licensed under "
+            "the SIL Open Font License 1.1. A run casts each sort again the moment a worker draws its glyph, and 永 is "
+            "taken apart beside the case into its medians, with the Latin letter each stroke end borrows. A sort "
+            "pressed is held up beside the case with its code point.")
 
 
 def short() -> str:
@@ -93,7 +95,7 @@ def short() -> str:
         "",
         "## Links",
         "",
-        f"- [Byeonhwa]({URL}): the scroll story, hello in every script, and the converter with sample fonts",
+        f"- [Byeonhwa]({URL}): the type case and the converter, with sample fonts",
         f"- [Full text]({URL}/llms-full.txt): every word on the site, with the converter's messages",
         f"- [Source and README]({REPO})",
         "",
@@ -106,59 +108,17 @@ def short() -> str:
 
 def full() -> str:
     data = json.loads((SITE / "data/port.json").read_text())
-    stories = {i["id"]: json.loads((SITE / f"public/story/{i['id']}.json").read_text()) for i in data["inputs"]}
-    first = stories[data["inputs"][0]["id"]]
-    n = len(first["stages"]["wide"])
-    def names(xs):
-        return "every input" if len(xs) == len(data["inputs"]) else ", ".join(xs[:-1]) + (" and " if len(xs) > 1 else "") + xs[-1]
-
-    def shown(i, name):
-        """How an input's finale row is set: its own letters, a Noto source the port falls back to, or the port."""
-        row = next(x for x in stories[i["id"]]["finale"] if x["name"] == name)
-        note = row.get("note", "")
-        return note[len("From "):note.index(":")] if row["status"] == "source" and note.startswith("From Noto") \
-            else row["status"]
-
-    rows = []
-    for r in first["finale"]:
-        by = {}
-        for i in data["inputs"]:
-            by.setdefault(shown(i, r["name"]), []).append(i["name"])
-        parts = [f"the input's own letters in {names(xs)}" if how == "source" else
-                 f"ported by Byeonhwa in {names(xs)}" if how == "ported" else f"{how} in {names(xs)}"
-                 for how, xs in by.items()]
-        rows.append(f"- {r['name']}: " + "; ".join(parts) + ".")
-    inputs = ", ".join(i["name"] for i in data["inputs"][:-1]) + " and " + data["inputs"][-1]["name"]
     return "\n".join([
         f"# {NAME}",
         "",
         f"> {COPY['description']}",
         "",
         f"Site: {URL}",
-        f"Converter: {CONVERT}, under the story",
         f"Source and README: {REPO}",
         "",
         "## How Byeonhwa draws",
         "",
         *[f"- {s}" for s in COPY["stages"]],
-        "",
-        "## The story",
-        "",
-        f"The page opens on a scroll story, drawn on a canvas in the style of the input chosen from {inputs}. "
-        "Its captions, in order:",
-        "",
-        *[f"{i}. {c}" for i, c in enumerate(first["captions"][:n], 1)],
-        "",
-        "After the stroke morph, 永 multiplies into a cloud of Byeonhwa's own glyphs that grows in waves:",
-        "",
-        *[f"- {w['caption']}" for w in first["cloud"]["waves"]],
-        "",
-        "## Hello in every script",
-        "",
-        "The page ends on hello in every script, each row marked as the input's own letters, as ported by Byeonhwa, "
-        "or as Noto's where the port does not hold at that size:",
-        "",
-        *rows,
         "",
         "## Test fonts",
         "",

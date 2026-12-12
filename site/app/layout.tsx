@@ -2,8 +2,6 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import data from "@/data/port.json";
 import { Logo } from "@/components/Logo";
-import Ground from "@/components/Ground";
-import Screens from "@/components/Screens";
 import { AUTHOR_URL } from "@/components/JsonLd";
 import "./site.css";
 
@@ -11,10 +9,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f2eee5" },
-    { media: "(prefers-color-scheme: dark)", color: "#131211" },
-  ],
+  themeColor: "#0b0a09",
 };
 
 export const metadata: Metadata = {
@@ -32,52 +27,47 @@ export const metadata: Metadata = {
   applicationName: data.name,
 };
 
-// The saved theme, the story's input and the screen (#port is the converter's), set before
-// the first paint so none of them pops.
+// The saved theme, set before the first paint so it never pops.
 const EARLY =
-  '(function(){var d=document.documentElement;if(location.hash==="#port")d.dataset.screen="port";' +
-  'try{var t=localStorage.getItem("port-theme");' +
-  'if(t==="light"||t==="dark")d.dataset.theme=t;var i=localStorage.getItem("port-input");' +
-  `if(${JSON.stringify(data.inputs.map((i) => i.id))}.indexOf(i)>=0)d.dataset.input=i}catch(e){}})()`;
+  '(function(){try{var t=localStorage.getItem("port-theme");' +
+  'if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}})()';
 
-// The page's own faces, Katagami Sans and Mono, then each story input's Latin face and its
-// ported CJK face, which the story names through --latin and --port.
+// The page's own faces, Katagami Sans and Mono, and the font the case opens cast in.
 const faces = [
   `@font-face { font-family: "UI Sans"; src: url("/fonts/ui-sans.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }`,
   `@font-face { font-family: "UI Mono"; src: url("/fonts/ui-mono.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }`,
-  ...data.inputs.flatMap((i) => [
-    `@font-face { font-family: "Latin ${i.id}"; src: url("${i.latin}") format("woff2"); font-display: swap; }`,
-    `@font-face { font-family: "Port ${i.id}"; src: url("${i.port}") format("woff2"); font-display: swap; }`,
-  ]),
-  ...data.inputs.map((i) => `[data-input="${i.id}"] { --latin: "Latin ${i.id}"; --port: "Port ${i.id}"; }`),
+  `@font-face { font-family: "Byeonhwa Case"; src: url("/fonts/case.woff2") format("woff2"); font-display: block; }`,
 ].join("\n");
 
-// the footer names Kevin ("Byeonhwa is by Kevin Liu."); his name links to his portfolio
+// the credit names Kevin ("Byeonhwa is by Kevin Liu."); his name links to his portfolio
 const AUTHOR_NAME = "Kevin Liu";
 const nameAt = data.footer.indexOf(AUTHOR_NAME);
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" data-input={data.inputs[0].id} suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: EARLY }} />
         <link rel="preload" href="/fonts/ui-sans.woff2" as="font" type="font/woff2" crossOrigin="" />
+        <link rel="preload" href="/fonts/case.woff2" as="font" type="font/woff2" crossOrigin="" />
         <style dangerouslySetInnerHTML={{ __html: faces }} />
       </head>
       <body>
-        <Ground paras={[data.texts.zh, data.texts.ja, data.texts.ko]} />
         <header className="top">
           <a className="name" href="/" aria-label={data.name}>
             <Logo />
           </a>
-          <Screens repo={data.repo} name={data.name} />
-        </header>
-        {children}
-        <footer className="foot">
-          <p>
+          <h1 className="lede">{data.description}</h1>
+          <p className="credit">
             {nameAt < 0 ? data.footer : <>{data.footer.slice(0, nameAt)}<a href={AUTHOR_URL}>{AUTHOR_NAME}</a>{data.footer.slice(nameAt + AUTHOR_NAME.length)}</>}
           </p>
-        </footer>
+          <a className="repo" href={data.repo} target="_blank" rel="noopener noreferrer" aria-label={`${data.name} on GitHub`} title={`${data.name} on GitHub`}>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+            </svg>
+          </a>
+        </header>
+        {children}
       </body>
     </html>
   );

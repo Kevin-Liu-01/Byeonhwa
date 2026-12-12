@@ -6,9 +6,7 @@ Outlines are simplified so they hold no overlaps and fill the same even-odd or n
 Every glyph on a stage is also held as strokes, each a piece of its drawn outline with
 the stroke's median (port/pieces.py), so the page can carry one stroke into another and
 every frame is drawn from real Byeonhwa strokes. The pieces of a glyph fill exactly its
-outline, which the page shows while a stage holds still. port/check_morph.mjs then runs
-the page's own motion over every move and fails the build on a stroke that thins to a
-neck on its way or a landing that is not the glyph itself.
+outline, which the page shows while a stage holds still.
 
 The stages: the Latin line, the strokes Byeonhwa measures in it, 永 built from them (each
 stroke from the letter the pipeline says it borrows from), hanzi, kana, Hangul as jamo and
@@ -27,7 +25,6 @@ from __future__ import annotations
 import json
 import math
 import pickle
-import subprocess
 import sys
 from dataclasses import replace
 
@@ -1041,8 +1038,6 @@ def main():
             first["caption"] = data["captions"][0]
             first["guides"] = data["guides"]
     (ROOT / "site/data/story-first.json").write_text(json.dumps(first, ensure_ascii=False, separators=(",", ":")))
-    subprocess.run(["node", str(ROOT / "port/check_morph.mjs")], check=True)
-    subprocess.run(["node", str(ROOT / "port/check_waves.mjs")], check=True)
 
 
 if __name__ == "__main__":

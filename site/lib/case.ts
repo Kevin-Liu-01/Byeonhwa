@@ -1,106 +1,203 @@
-// A case of metal type, drawn with WebGL2. Each sort is a block with its glyph cast mirrored on
-// the face. The sorts stand on a grid inside a wooden tray, lit by one low lamp, and the view
-// has a shallow depth of field. Nothing is drawn while nothing moves. The lamp eases toward the
-// pointer, the sort under the pointer lifts, sorts rise or sink to their heights, and a recast
-// passes across the case as a wave.
+// A type case drawn with WebGL2: one sort of type metal for every glyph of the font, standing in
+// the trays of a wooden case on a bench, under one lamp. Each sort's glyph is cast mirrored on
+// its face, polished where it prints and inked in its counters. The lamp casts shadows, the
+// polished metal reflects the room, and the lens is focused where the view circles. A cast
+// sends a sort up out of the case molten: its face sets as it cools, it drops back, and its
+// heat lights the sorts around it. Nothing is drawn while nothing moves.
 
-export type Sort = { x: number; z: number; slot: number; top: number; seed: number };
-export type Tray = { x0: number; x1: number; z0: number; z1: number };
+import { Orbit, type Pose } from "./orbit";
 
+export type Sort = { x: number; z: number; slot: number; seed: number; quad?: boolean };
+export type Wall = { x: number; z: number; w: number; d: number; top: number };
+export type Bounds = { x0: number; x1: number; z0: number; z1: number };
+export type Layout = { sorts: Sort[]; walls: Wall[]; bounds: Bounds };
+/** Paints one face white on black into a square `size` pixels across at the context's origin. */
+export type Paint = (ctx: CanvasRenderingContext2D, slot: number, size: number) => void;
+
+export const COLS = 64; // atlas cells a row
+export const BLANK = COLS * COLS - 1; // the last cell stays empty, for a quad
 const SIZE = 0.94; // a sort's face, on a pitch of 1
-const DEPTH = 3; // how far a body runs below the case's top
-const CELL = 128; // an atlas cell in pixels
-const COLS = 16; // atlas cells a row
-export const SLOTS = COLS * COLS - 1; // the last cell stays empty, for a quad
-export const BLANK = SLOTS;
-const RECAST_MS = 900; // a recast's wave across the case
-const DIP_MS = 280; // one sort dipping while its face changes
-const LIFT = 0.14; // the sort under the pointer lifts this far
-// the sorts' spring: its stiffness, and a damping a little under critical, so a sort pushed up
-// settles with a slight overshoot
-const K = 260;
-const C = 26;
-const LAMP_K = 0.12; // the lamp's share of the way to the pointer each frame
+const FLOOR = 1.4; // how far below the type the bench is
+const QUAD = -0.3; // a quad stands lower than type, so it never prints
+const LIFT = 0.12; // the sort under the pointer lifts this far
+const PICKED = 1.25; // and a picked sort this far
+// a sort's spring: its stiffness, and a damping a little under critical
+const K = 230;
+const C = 24;
+const LAMP_K = 0.08;
+export const FOV = 0.5;
+const CAST_MS = 1300; // a cast's whole motion, from rising molten to resting cold
+const FACE_AT = 90; // ms into a cast when its new face lands, the metal at its hottest
+const SHADOW = 2048;
+const MIP_MS = 160; // the atlas's smaller levels catch up with new faces this often
+const POUR_MS = 4; // a frame starts casts for at most this long, after its first
+const PIXELS = 3.4e6; // the most pixels a frame is drawn at
 
 const VS = `#version 300 es
 layout(location=0) in vec3 p;
 layout(location=1) in vec3 n;
 layout(location=2) in vec4 inst;   // x, z, width, depth
-layout(location=3) in vec4 meta;   // slot (-1 for wood), top, seed, recast time
-uniform mat4 uVP;
-uniform float uDepth, uT, uDip;
-out vec3 vN; out vec3 vW; out vec2 vUV; flat out vec4 vMeta; out float vTop;
+layout(location=3) in vec4 meta;   // slot (-1 wood, -2 the bench), top, seed, cast time
+layout(location=4) in float power; // a cast's heat; below 0 the face is blank until it is cast
+uniform mat4 uVP, uLVP;
+uniform float uDepth, uT;
+out vec3 vN; out vec3 vW; out vec2 vUV; flat out vec4 vMeta; out float vTop; out float vHeat; out float vForm; out vec4 vLS;
+float rise(float a) {
+  if (a < 0.0) return 0.0;
+  float up = 1.0 - pow(1.0 - clamp(a / 170.0, 0.0, 1.0), 3.0);
+  float fall = clamp((a - 520.0) / 260.0, 0.0, 1.0);
+  float b = clamp((a - 780.0) / 320.0, 0.0, 1.0);
+  return 0.8 * up * (1.0 - fall * fall) - 0.05 * sin(b * 3.14159) * (1.0 - b);
+}
+float heat(float a) {
+  if (a < 0.0) return 0.0;
+  return smoothstep(0.0, 70.0, a) * exp(-max(a - 150.0, 0.0) / 360.0);
+}
 void main() {
-  float d = clamp((uT - meta.w) / uDip, 0.0, 1.0);
-  float top = meta.y - 0.2 * sin(3.14159 * d) * step(0.0, meta.x);
-  vec3 w = vec3(inst.x + p.x * inst.z, mix(-uDepth, top, p.y), inst.y + p.z * inst.w);
-  vN = n; vW = w; vUV = p.xz + 0.5; vMeta = meta; vTop = top;
+  float a = uT - meta.w;
+  float top = meta.y;
+  float h = 0.0, form = 1.0;
+  if (meta.x >= 0.0) {
+    float pw = abs(power);
+    top += rise(a) * pw;
+    h = heat(a) * pw;
+    form = a < 0.0 ? step(0.0, power) : 1.0 - smoothstep(0.12, 0.55, heat(a));
+  }
+  float bottom = meta.x < -1.5 ? top - 1.0 : -uDepth;
+  vec3 w = vec3(inst.x + p.x * inst.z, mix(bottom, top, p.y), inst.y + p.z * inst.w);
+  vN = n; vW = w; vUV = p.xz + 0.5; vMeta = meta; vTop = top; vHeat = h; vForm = form;
+  vLS = uLVP * vec4(w, 1.0);
   gl_Position = uVP * vec4(w, 1.0);
 }`;
 
+const DEPTH_FS = `#version 300 es
+precision mediump float;
+void main() {}`;
+
 const FS = `#version 300 es
 precision highp float;
-in vec3 vN; in vec3 vW; in vec2 vUV; flat in vec4 vMeta; in float vTop;
-uniform sampler2D uOld, uNew;
-uniform float uCols, uT, uCell, uDip;
-uniform vec3 uLight, uEye, uLamp;
+precision highp sampler2DShadow;
+in vec3 vN; in vec3 vW; in vec2 vUV; flat in vec4 vMeta; in float vTop; in float vHeat; in float vForm; in vec4 vLS;
+uniform sampler2D uFaces;
+uniform sampler2DShadow uShadow;
+uniform float uCols, uCell, uFocus, uAperture, uFogNear, uFogFar, uHeatPow, uTexel, uT;
+uniform vec3 uLight, uEye, uLamp, uHeatPos, uBack, uPool;
 out vec4 o;
 float hash(vec2 q) { return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 q) {
   vec2 i = floor(q), f = fract(q); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
-float face(vec2 a, float bias) {
-  return uT > vMeta.w + 0.5 * uDip ? texture(uNew, a, bias).r : texture(uOld, a, bias).r;
+float faceAt(vec2 a, float bias) { return texture(uFaces, a, bias).r; }
+float shadowAt(vec3 N, vec3 L) {
+  vec3 q = vLS.xyz / vLS.w * 0.5 + 0.5;
+  if (q.x <= 0.0 || q.x >= 1.0 || q.y <= 0.0 || q.y >= 1.0 || q.z >= 1.0) return 1.0;
+  float bias = 0.0006 + 0.0016 * (1.0 - max(dot(N, L), 0.0));
+  float s = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec2 off = (vec2(float(i & 1), float(i >> 1)) - 0.5) * 1.6 * uTexel;
+    s += texture(uShadow, vec3(q.xy + off, q.z - bias));
+  }
+  return s * 0.25;
 }
+// a dark workshop, and the lamp's shade over the bench as the one bright thing metal reflects
+vec3 room(vec3 R, vec3 L) {
+  vec3 c = mix(vec3(0.006, 0.0055, 0.005), vec3(0.04, 0.036, 0.032), smoothstep(-0.2, 1.0, R.y));
+  float shade = smoothstep(0.88, 0.99, dot(R, normalize(L + vec3(0.0, 0.5, 0.0))));
+  return c + uLamp * shade * 2.4;
+}
+// molten type metal by its heat: white, then yellow, orange and a last dull red
+vec3 glow(float h) {
+  vec3 c = mix(vec3(0.3, 0.01, 0.0), vec3(1.0, 0.2, 0.02), smoothstep(0.0, 0.4, h));
+  c = mix(c, vec3(1.0, 0.42, 0.07), smoothstep(0.4, 0.8, h));
+  c = mix(c, vec3(1.0, 0.74, 0.4), smoothstep(0.9, 1.0, h));
+  return c * h * h * 2.6;
+}
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 void main() {
   vec3 N = normalize(vN);
   vec3 V = normalize(uEye - vW);
   vec3 L = normalize(uLight);
   float seed = vMeta.z;
   float grain = noise(vW.xz * 38.0 + seed * 17.0) * 0.55 + noise(vW.xz * 7.0 + seed * 3.0) * 0.45;
-  vec3 base; float spec; float shine; float sheen = 0.0;
-  if (vMeta.x < 0.0) {
-    // the tray: worn wood, its grain running along each wall
+  vec3 albedo, F0;
+  float shine, refl, ao = 1.0;
+  if (vMeta.x < -1.5) {
+    // the bench: dark oiled wood, its grain running across
+    float g = noise(vec2(vW.x * 0.22, vW.z * 5.0)) * 0.6 + noise(vec2(vW.x * 1.1, vW.z * 19.0)) * 0.4;
+    albedo = mix(vec3(0.011, 0.0085, 0.007), vec3(0.04, 0.029, 0.021), g);
+    F0 = vec3(0.03); shine = 40.0; refl = 0.3;
+  } else if (vMeta.x < 0.0) {
+    // the case's wood, its grain running along each wall
     float along = abs(vN.x) > 0.5 ? vW.z : vW.x;
     float g = noise(vec2(along * 0.9, (vW.y + vW.x * 0.07 + vW.z * 0.07) * 24.0));
     float rings = 0.5 + 0.5 * sin(vW.y * 46.0 + g * 7.0 + along * 0.4);
-    base = mix(vec3(0.13, 0.08, 0.05), vec3(0.32, 0.21, 0.13), g * 0.55 + rings * 0.3);
-    spec = 0.06; shine = 8.0;
+    albedo = mix(vec3(0.026, 0.018, 0.013), vec3(0.085, 0.058, 0.04), g * 0.55 + rings * 0.3);
+    F0 = vec3(0.03); shine = 18.0; refl = 0.1;
   } else if (N.y > 0.5) {
-    // the face: the glyph stands polished from printing, its counters hold old ink
+    // the face: the glyph stands polished from printing, its counters hold old ink, and a
+    // face still blank or molten is plain bright metal
     float s = vMeta.x;
     vec2 c = vec2(mod(s, uCols), floor(s / uCols));
-    vec2 a = (c + clamp(vUV, 0.02, 0.98)) / uCols;
-    float h = face(a, 0.0);
-    float e = 1.5 / (uCell * uCols);
-    float hx = face(a + vec2(e, 0.0), 1.0) - face(a - vec2(e, 0.0), 1.0);
-    float hz = face(a + vec2(0.0, e), 1.0) - face(a - vec2(0.0, e), 1.0);
-    N = normalize(vec3(-hx * 1.4, 1.0, -hz * 1.4));
+    vec2 a = (c + clamp(vUV, 0.03, 0.97)) / uCols;
+    float f = vForm;
+    float h = faceAt(a, 0.0) * f;
+    float e = 1.0 / (uCell * uCols);
+    float hx = (faceAt(a + vec2(e, 0.0), 0.6) - faceAt(a - vec2(e, 0.0), 0.6)) * f;
+    float hz = (faceAt(a + vec2(0.0, e), 0.6) - faceAt(a - vec2(0.0, e), 0.6)) * f;
+    N = normalize(vec3(-hx * 1.8, 1.0, -hz * 1.8));
     vec2 d = abs(vUV - 0.5);
-    float rim = smoothstep(0.435, 0.5, max(d.x, d.y));
+    float rim = smoothstep(0.44, 0.5, max(d.x, d.y));
     vec2 side = d.x > d.y ? vec2(sign(vUV.x - 0.5), 0.0) : vec2(0.0, sign(vUV.y - 0.5));
-    N = normalize(mix(N, normalize(vec3(side.x, 0.6, side.y)), rim * 0.9));
-    float stroke = smoothstep(0.25, 0.75, h);
-    vec3 inked = vec3(0.035, 0.034, 0.033) * (0.7 + 0.6 * grain);
-    vec3 polished = vec3(0.8, 0.775, 0.735) * (0.86 + 0.24 * seed) * (0.88 + 0.24 * grain);
-    base = mix(inked, polished, stroke);
-    base = mix(base, vec3(0.3, 0.295, 0.285) * (0.8 + 0.4 * grain), rim * 0.6 * (1.0 - stroke));
-    spec = mix(0.08, 1.0, stroke) + rim * 0.5; shine = mix(8.0, 48.0, stroke);
-    sheen = 0.3 * stroke;
+    N = normalize(mix(N, normalize(vec3(side.x, 0.7, side.y)), rim * 0.85));
+    float stroke = smoothstep(0.3, 0.7, h);
+    vec3 metal = vec3(0.66, 0.64, 0.6) * (0.88 + 0.22 * seed) * (0.9 + 0.2 * grain);
+    vec3 ink = vec3(0.01, 0.0095, 0.009) * (0.7 + 0.6 * grain);
+    albedo = mix(ink, metal * 0.5, stroke);
+    albedo = mix(albedo, vec3(0.1, 0.098, 0.094), rim * 0.6 * (1.0 - stroke));
+    F0 = mix(vec3(0.035), metal, stroke);
+    shine = mix(12.0, 110.0, stroke);
+    refl = mix(0.04, 1.0, stroke);
+    // a face not yet cast is the dull grey of metal straight from the mould
+    float raw = 1.0 - f;
+    albedo = mix(albedo, metal * 0.16 * (0.8 + 0.4 * grain), raw);
+    F0 = mix(F0, metal * 0.3, raw);
+    shine = mix(shine, 16.0, raw);
+    refl = mix(refl, 0.12, raw);
   } else {
-    // the body's sides, darker the deeper they stand between their neighbours
-    float lit = smoothstep(-0.9, vTop, vW.y);
-    base = vec3(0.21, 0.205, 0.198) * (0.84 + 0.3 * seed) * (0.04 + 0.96 * lit * lit) * (0.8 + 0.4 * grain);
-    spec = 0.45 * lit * lit; shine = 24.0;
+    // the body's sides, darker the deeper they stand among their neighbours, with the nick a
+    // founder cuts across the front of a sort
+    float lit = smoothstep(-1.0, vTop, vW.y);
+    ao = 0.04 + 0.96 * lit * lit;
+    float nick = vN.z > 0.5 ? 1.0 - smoothstep(0.015, 0.04, abs(vW.y - (vTop - 0.5))) : 0.0;
+    vec3 metal = vec3(0.4, 0.39, 0.37) * (0.84 + 0.3 * seed) * (0.8 + 0.4 * grain);
+    albedo = metal * 0.45 * (1.0 - nick * 0.7);
+    F0 = metal * 0.6; shine = 30.0; refl = 0.35 * (1.0 - nick);
   }
-  float diff = max(dot(N, L), 0.0);
+  float sh = shadowAt(N, L);
+  float diff = max(dot(N, L), 0.0) * sh;
   vec3 H = normalize(L + V);
-  float nh = max(dot(N, H), 0.0);
-  float sp = pow(nh, shine) * spec + pow(nh, 5.0) * sheen;
-  vec3 amb = vec3(0.1, 0.105, 0.12) * (0.6 + 0.4 * N.y);
-  vec3 col = base * (amb + 1.35 * diff * uLamp) + sp * uLamp * 0.9;
-  o = vec4(col, 1.0);
+  vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(V, H), 0.0), 5.0);
+  vec3 spec = F * pow(max(dot(N, H), 0.0), shine) * (shine + 8.0) / 25.0 * diff;
+  vec3 Fv = F0 + (1.0 - F0) * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+  vec3 amb = mix(vec3(0.01, 0.01, 0.012), vec3(0.045, 0.043, 0.046), N.y * 0.5 + 0.5);
+  // the lamp's pool of light, falling away into the dark of the room
+  vec2 dp = vW.xz - uPool.xy;
+  float pool = 0.04 + 0.96 * exp(-dot(dp, dp) / (uPool.z * uPool.z));
+  // a faint cool fill from where the person stands, so no face is wholly black
+  float fill = max(dot(N, normalize(vec3(V.x, 0.7, V.z))), 0.0);
+  vec3 col = albedo * (amb * ao + fill * vec3(0.05, 0.056, 0.066) * ao + diff * uLamp * 2.4 * pool) + spec * uLamp * 2.0 * pool + room(reflect(-V, N), L) * Fv * refl * mix(ao, 1.0, sh * 0.3) * pool;
+  // the sorts being cast light the case around them
+  vec3 dh = uHeatPos - vW;
+  float dd = dot(dh, dh);
+  col += (albedo + F0 * 0.6) * vec3(1.0, 0.34, 0.07) * uHeatPow * max(dot(N, dh * inversesqrt(dd)), 0.0) / (1.0 + dd * 0.3) * ao;
+  // the molten face shimmers, and the sides run cooler than the face, so each sort keeps its form
+  float melt = 0.82 + 0.36 * noise(vW.xz * 9.0 + vec2(uT * 0.003, -uT * 0.002));
+  col += glow(vHeat) * (N.y > 0.5 ? melt : 0.32 * mix(0.4, 1.0, smoothstep(vTop - 1.0, vTop, vW.y)));
+  float dist = length(uEye - vW);
+  col = mix(col, uBack, smoothstep(uFogNear, uFogFar, dist));
+  col = pow(aces(col * 1.25), vec3(1.0 / 2.2));
+  o = vec4(col, clamp(uAperture * abs(1.0 - uFocus / dist), 0.0, 1.0));
 }`;
 
 const QUAD_VS = `#version 300 es
@@ -108,40 +205,76 @@ layout(location=0) in vec2 p;
 out vec2 vUV;
 void main() { vUV = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }`;
 
-// the depth of field: sharp along the focus line, softer above and below it, one axis a pass
+// the bright parts at a quarter of the size, for the glow of molten metal and polished glints
+const BRIGHT_FS = `#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uSrc;
+uniform vec2 uTexel;
+out vec4 o;
+void main() {
+  vec3 c = vec3(0.0);
+  for (int i = 0; i < 4; i++) c += texture(uSrc, vUV + (vec2(float(i & 1), float(i >> 1)) - 0.5) * 2.0 * uTexel).rgb;
+  c *= 0.25;
+  float l = max(c.r, max(c.g, c.b));
+  o = vec4(c * smoothstep(0.62, 0.95, l), 1.0);
+}`;
+
 const BLUR_FS = `#version 300 es
 precision highp float;
 in vec2 vUV;
 uniform sampler2D uSrc;
 uniform vec2 uDir;
-uniform float uFocus, uReach, uMax;
 out vec4 o;
 void main() {
-  float r = uMax * smoothstep(0.0, uReach, abs(vUV.y - uFocus));
-  vec3 acc = vec3(0.0); float wsum = 0.0;
+  vec3 acc = vec3(0.0); float ws = 0.0;
   for (int i = -6; i <= 6; i++) {
-    float t = float(i) / 6.0;
-    float w = exp(-t * t * 2.5);
-    acc += texture(uSrc, vUV + uDir * t * r).rgb * w;
-    wsum += w;
+    float w = exp(-float(i * i) / 14.0);
+    acc += texture(uSrc, vUV + uDir * float(i)).rgb * w;
+    ws += w;
   }
-  o = vec4(acc / wsum, 1.0);
+  o = vec4(acc / ws, 1.0);
 }`;
 
-// the last pass: a vignette and a still grain, as a photograph of the case has
-const FINISH_FS = `#version 300 es
+// the depth of field, one axis a pass: each pixel spreads by its own blur, and a sharp
+// neighbour lends little to a blurred one, so what is in focus does not bleed
+const DOF_FS = `#version 300 es
 precision highp float;
 in vec2 vUV;
 uniform sampler2D uSrc;
+uniform vec2 uDir;
+uniform float uMax;
+out vec4 o;
+void main() {
+  vec4 c0 = texture(uSrc, vUV);
+  float r = c0.a * uMax;
+  vec3 acc = c0.rgb; float ws = 1.0;
+  for (int i = -6; i <= 6; i++) {
+    if (i == 0) continue;
+    float t = float(i) / 6.0;
+    vec4 s = texture(uSrc, vUV + uDir * t * r);
+    float w = exp(-t * t * 2.0) * clamp(s.a * 2.0 + 0.1, 0.0, 1.0);
+    acc += s.rgb * w; ws += w;
+  }
+  o = vec4(acc / ws, c0.a);
+}`;
+
+// the last pass: the glow added, a vignette and a still grain, as a photograph of the case has
+const FINISH_FS = `#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uSrc, uBloom;
 uniform vec2 uRes;
+uniform float uBloomK;
 out vec4 o;
 float hash(vec2 q) { return fract(sin(dot(q, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
   vec3 c = texture(uSrc, vUV).rgb;
-  vec2 q = (vUV - 0.5) * vec2(1.0, 1.25);
-  c *= 1.0 - 0.6 * dot(q, q);
-  c += (hash(floor(vUV * uRes)) - 0.5) * 0.025;
-  c = pow(max(c, 0.0), vec3(1.0 / 1.15));
+  vec3 b = texture(uBloom, vUV).rgb;
+  c = 1.0 - (1.0 - c) * (1.0 - b * uBloomK);
+  vec2 q = (vUV - 0.5) * vec2(1.0, 1.15);
+  c *= 1.0 - 0.7 * dot(q, q);
+  c += (hash(floor(vUV * uRes)) - 0.5) * 0.018;
   o = vec4(c, 1.0);
 }`;
 
@@ -154,95 +287,115 @@ const norm = (a: V3): V3 => {
 const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-/** A perspective camera at `eye` looking at `at`, with its basis kept for picking. */
-function camera(eye: V3, at: V3, fov: number, aspect: number) {
-  const f = 1 / Math.tan(fov / 2), near = 0.5, far = 80, nf = 1 / (near - far);
-  const z = norm(sub(eye, at)), x = norm(cross([0, 1, 0], z)), y = cross(z, x);
-  const P = [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0];
-  const Vw = [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1];
-  const vp = new Float32Array(16);
+/** a × b for column-major 4 × 4 matrices. */
+function mul(a: ArrayLike<number>, b: ArrayLike<number>) {
+  const m = new Float32Array(16);
   for (let i = 0; i < 4; i++)
     for (let j = 0; j < 4; j++) {
       let s = 0;
-      for (let k = 0; k < 4; k++) s += P[k * 4 + j] * Vw[i * 4 + k];
-      vp[i * 4 + j] = s;
+      for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k];
+      m[i * 4 + j] = s;
     }
-  return { vp, x, y, z, t: Math.tan(fov / 2), aspect };
+  return m;
 }
 
-/** Draws the characters into an atlas one to a cell, white and mirrored, as type is cast. */
-export function atlas(chars: string[], family: string): HTMLCanvasElement {
-  const cv = document.createElement("canvas");
-  cv.width = cv.height = CELL * COLS;
-  const ctx = cv.getContext("2d")!;
-  ctx.fillStyle = "#fff";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.font = `${Math.round(CELL * 0.8)}px ${family}`;
-  chars.slice(0, SLOTS).forEach((ch, i) => {
-    const m = ctx.measureText(ch);
-    // centred on its ink, so every face sits square on its body
-    const dy = (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
-    ctx.save();
-    ctx.translate((i % COLS) * CELL + CELL / 2, Math.floor(i / COLS) * CELL + CELL / 2);
-    ctx.scale(-1, 1);
-    ctx.fillText(ch, 0, dy);
-    ctx.restore();
-  });
-  return cv;
+/** The view matrix of an eye looking along -z, with its basis. */
+function view(eye: V3, z: V3) {
+  const x = norm(cross(Math.abs(z[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0], z)), y = cross(z, x);
+  return { V: [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1], x, y };
 }
+
+/** A perspective camera at `eye` looking at `at`, with its basis kept for picking. */
+function camera(eye: V3, at: V3, fov: number, aspect: number, near: number, far: number) {
+  const f = 1 / Math.tan(fov / 2), nf = 1 / (near - far);
+  const z = norm(sub(eye, at));
+  const { V, x, y } = view(eye, z);
+  const P = [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0];
+  return { vp: mul(P, V), x, y, z, t: Math.tan(fov / 2), aspect };
+}
+
+type Target = { fb: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number };
 
 export class TypeCase {
   private gl: WebGL2RenderingContext;
   private box: WebGLProgram;
-  private blur: WebGLProgram;
-  private finish: WebGLProgram;
+  private depthProg: WebGLProgram;
+  private post: Record<"bright" | "blur" | "dof" | "finish", WebGLProgram>;
   private vao: WebGLVertexArrayObject;
   private quad: WebGLVertexArrayObject;
   private instBuf: WebGLBuffer;
   private metaBuf: WebGLBuffer;
-  private tex: [WebGLTexture, WebGLTexture];
-  private fbo: { fb: WebGLFramebuffer; tex: WebGLTexture; depth: WebGLRenderbuffer }[] = [];
-  private u = new Map<string, WebGLUniformLocation | null>();
-  private sorts: Sort[] = [];
+  private powBuf: WebGLBuffer;
+  private faces: WebGLTexture;
+  readonly cell: number; // an atlas cell in pixels
+  private strip: HTMLCanvasElement;
+  private shadow: { fb: WebGLFramebuffer; tex: WebGLTexture };
+  private msaa: { fb: WebGLFramebuffer; color: WebGLRenderbuffer; depth: WebGLRenderbuffer } | null = null;
+  private targets: { scene: Target; dof: Target; bloomA: Target; bloomB: Target } | null = null;
+  private samples: number;
+  private u = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>();
+  private layout: Layout = { sorts: [], walls: [], bounds: { x0: -1, x1: 1, z0: -1, z1: 1 } };
   private count = 0;
+  private bySlot = new Map<number, number>();
   private meta = new Float32Array(0);
+  private power = new Float32Array(0);
   private cur = new Float32Array(0); // each sort's height now
   private vel = new Float32Array(0);
   private goal = new Float32Array(0); // and the height it is going to
-  private from = new Float64Array(0); // when it starts going there
+  private moving = new Set<number>();
   private w = 1;
   private h = 1;
+  private cssW = 1;
+  private cssH = 1;
+  private cam = camera([0, 9, 9], [0, 0, 0], FOV, 1, 0.5, 80);
   private eye: V3 = [0, 9, 9];
-  private cam = camera([0, 9, 9], [0, 0, 0], 0.5, 1);
-  private light: V3 = [-1.4, 1.0, -0.9];
-  private aimAt: V3 = [-1.4, 1.0, -0.9];
+  private light: V3 = [-1.0, 1.15, 0.2];
+  private aimAt: V3 = [-1.0, 1.15, 0.2];
   private hover = -1;
-  private focus = 0.46; // the screen height (0 at the foot) the depth of field is sharp at
+  private picked = -1;
   private raf = 0;
+  private inLoop = false;
   private last = 0;
   private t0 = performance.now();
-  private until = 0; // a recast keeps frames coming until this time
+  private until = 0; // casts keep frames coming until this time
+  private casts: { i: number; at: number }[] = []; // recent casts, for the heat they give off
+  private heat = { x: 0, z: 0, pow: 0 };
+  private pour: { slot: number; paint: Paint }[] = []; // glyphs waiting to be cast, a few a frame
+  private pen: CanvasRenderingContext2D; // where a face is painted on its way into the atlas
+  private due: { at: number; slot: number; face: Uint8Array }[] = []; // faces cast, waiting for their heat
+  private mipAt = 0;
+  private mipDirty = false;
   private still: boolean;
   private shown = false;
-  private sized = false; // the atlas textures hold a whole atlas
-  private due: { at: number; slot: number; face: HTMLCanvasElement }[] = []; // faces cast, waiting for their dip
-  visible = true;
+  private rate = 6; // how quickly the view eases to its goal
+  readonly orbit: Orbit;
+  /** Follow the heat of the sorts being cast, unless a person moved the view lately. */
+  follow = false;
   onFirst?: () => void;
 
-  constructor(private canvas: HTMLCanvasElement, still: boolean) {
-    const gl = canvas.getContext("webgl2", { antialias: true, alpha: false, depth: true });
+  constructor(
+    private canvas: HTMLCanvasElement,
+    still: boolean,
+  ) {
+    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: false, powerPreference: "high-performance" });
     if (!gl) throw new Error("WebGL2 is unavailable");
     this.gl = gl;
     this.still = still;
     this.box = this.program(VS, FS);
-    this.blur = this.program(QUAD_VS, BLUR_FS);
-    this.finish = this.program(QUAD_VS, FINISH_FS);
+    this.depthProg = this.program(VS, DEPTH_FS);
+    this.post = {
+      bright: this.program(QUAD_VS, BRIGHT_FS),
+      blur: this.program(QUAD_VS, BLUR_FS),
+      dof: this.program(QUAD_VS, DOF_FS),
+      finish: this.program(QUAD_VS, FINISH_FS),
+    };
+    this.samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) as number);
     this.vao = gl.createVertexArray()!;
     gl.bindVertexArray(this.vao);
     this.geometry();
-    this.instBuf = this.instanced(2);
-    this.metaBuf = this.instanced(3);
+    this.instBuf = this.instanced(2, 4);
+    this.metaBuf = this.instanced(3, 4);
+    this.powBuf = this.instanced(4, 1);
     this.quad = gl.createVertexArray()!;
     gl.bindVertexArray(this.quad);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -250,7 +403,24 @@ export class TypeCase {
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
-    this.tex = [this.texture(), this.texture()];
+    // the atlas: one 8-bit channel, 64 cells a row, as large as the device allows up to 4096
+    this.cell = (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) >= COLS * 64 ? 64 : 32;
+    this.faces = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.faces);
+    gl.texStorage2D(gl.TEXTURE_2D, Math.log2(this.cell * COLS) + 1, gl.R8, this.cell * COLS, this.cell * COLS);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const an = gl.getExtension("EXT_texture_filter_anisotropic");
+    if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    this.strip = document.createElement("canvas");
+    this.strip.width = this.cell * COLS;
+    this.strip.height = this.cell;
+    const pen = document.createElement("canvas");
+    pen.width = pen.height = this.cell;
+    this.pen = pen.getContext("2d", { willReadFrequently: true })!;
+    this.shadow = this.shadowMap();
+    this.orbit = new Orbit({ x: 0, z: 0, yaw: 0, pitch: 1, dist: 40 }, { x: [-1, 1], z: [-1, 1], yaw: [-1.2, 1.2], pitch: [0.3, 1.5], dist: [4, 200] });
   }
 
   private program(vs: string, fs: string) {
@@ -271,17 +441,18 @@ export class TypeCase {
   }
 
   private loc(p: WebGLProgram, name: string) {
-    const key = `${p === this.box ? "b" : p === this.blur ? "l" : "f"}${name}`;
-    if (!this.u.has(key)) this.u.set(key, this.gl.getUniformLocation(p, name));
-    return this.u.get(key)!;
+    let m = this.u.get(p);
+    if (!m) this.u.set(p, (m = new Map()));
+    if (!m.has(name)) m.set(name, this.gl.getUniformLocation(p, name));
+    return m.get(name)!;
   }
 
-  private instanced(at: number) {
+  private instanced(at: number, size: number) {
     const gl = this.gl;
     const b = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, b);
     gl.enableVertexAttribArray(at);
-    gl.vertexAttribPointer(at, 4, gl.FLOAT, false, 16, 0);
+    gl.vertexAttribPointer(at, size, gl.FLOAT, false, size * 4, 0);
     gl.vertexAttribDivisor(at, 1);
     return b;
   }
@@ -311,164 +482,268 @@ export class TypeCase {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
   }
 
-  private texture() {
+  private shadowMap() {
     const gl = this.gl;
-    const t = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
-    return t;
-  }
-
-  private upload(t: WebGLTexture, img: HTMLCanvasElement) {
-    const gl = this.gl;
-    gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    this.sized = true;
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SHADOW, SHADOW);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    const an = gl.getExtension("EXT_texture_filter_anisotropic");
-    if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fb = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { fb, tex };
   }
 
-  /** The sorts, standing at `heights` (their own tops when left out), and the tray's four walls
-   * around them. */
-  set(sorts: Sort[], tray: Tray, heights?: number[]) {
+  private target(w: number, h: number): Target {
     const gl = this.gl;
-    this.sorts = sorts;
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fb = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return { fb, tex, w, h };
+  }
+
+  /** The sorts and the case's walls. Every face starts blank. */
+  set(layout: Layout) {
+    const gl = this.gl;
+    this.layout = layout;
+    const { sorts, walls, bounds } = layout;
     const n = sorts.length;
-    const mx = (tray.x0 + tray.x1) / 2, mz = (tray.z0 + tray.z1) / 2;
-    const walls = [
-      [tray.x0 - 0.5, mz, 0.9, tray.z1 - tray.z0 + 1.9],
-      [tray.x1 + 0.5, mz, 0.9, tray.z1 - tray.z0 + 1.9],
-      [mx, tray.z0 - 0.5, tray.x1 - tray.x0 + 0.1, 0.9],
-      [mx, tray.z1 + 0.5, tray.x1 - tray.x0 + 0.1, 0.9],
-    ];
-    this.count = n + walls.length;
+    this.count = n + walls.length + 1;
     const inst = new Float32Array(this.count * 4);
     this.meta = new Float32Array(this.count * 4);
+    this.power = new Float32Array(this.count);
     this.cur = new Float32Array(n);
     this.vel = new Float32Array(n);
     this.goal = new Float32Array(n);
-    this.from = new Float64Array(n);
-    this.hover = -1;
+    this.bySlot = new Map();
+    this.hover = this.picked = -1;
     sorts.forEach((s, i) => {
-      const y = heights?.[i] ?? s.top;
+      const top = s.quad ? QUAD : 0;
       inst.set([s.x, s.z, SIZE, SIZE], i * 4);
-      this.meta.set([s.slot, y, s.seed, -1e9], i * 4);
-      this.cur[i] = this.goal[i] = y;
+      this.meta.set([s.slot, top, s.seed, -1e9], i * 4);
+      this.cur[i] = this.goal[i] = top;
+      if (!s.quad) this.bySlot.set(s.slot, i);
     });
     walls.forEach((wl, k) => {
-      inst.set(wl, (n + k) * 4);
-      this.meta.set([-1, 0.7, 0.5, -1e9], (n + k) * 4);
+      inst.set([wl.x, wl.z, wl.w, wl.d], (n + k) * 4);
+      this.meta.set([-1, wl.top, 0.5, -1e9], (n + k) * 4);
     });
+    // the bench, far wider than the case, so its edge is never in view
+    inst.set([(bounds.x0 + bounds.x1) / 2, (bounds.z0 + bounds.z1) / 2, 600, 600], (this.count - 1) * 4);
+    this.meta.set([-2, -FLOOR, 0.5, -1e9], (this.count - 1) * 4);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instBuf);
     gl.bufferData(gl.ARRAY_BUFFER, inst, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.metaBuf);
     gl.bufferData(gl.ARRAY_BUFFER, this.meta, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.powBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, this.power, gl.DYNAMIC_DRAW);
+    const pad = 2;
+    this.orbit.limits.x = [bounds.x0 - pad, bounds.x1 + pad];
+    this.orbit.limits.z = [bounds.z0 - pad, bounds.z1 + pad];
+    this.orbit.limits.dist = [4, this.fit(0.95) * 1.5];
     this.wake();
   }
 
-  /** Sends each sort to its own top after `delay` ms; of those that move, each starts `stagger`
-   * ms after the one before. */
-  settle(stagger = 0, delay = 0) {
-    const now = performance.now() + delay;
+  /** Paints `slots`' faces with `paint`, an atlas row at a time, yielding a frame every few
+   * rows, then fills in the atlas's smaller levels. */
+  async paint(slots: number[], paint: Paint) {
+    const gl = this.gl;
+    const rows = new Map<number, number[]>();
+    for (const s of slots) {
+      const r = Math.floor(s / COLS);
+      rows.set(r, [...(rows.get(r) ?? []), s]);
+    }
+    const ctx = this.strip.getContext("2d")!;
     let k = 0;
-    this.sorts.forEach((s, i) => {
-      const top = s.top + (i === this.hover ? LIFT : 0);
-      if (this.still) this.cur[i] = top;
-      else if (top !== this.goal[i]) this.from[i] = now + k++ * stagger;
-      this.goal[i] = top;
+    for (const [r, row] of rows) {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, this.strip.width, this.strip.height);
+      for (const s of row) {
+        ctx.save();
+        ctx.translate((s % COLS) * this.cell, 0);
+        paint(ctx, s, this.cell);
+        ctx.restore();
+      }
+      gl.bindTexture(gl.TEXTURE_2D, this.faces);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r * this.cell, this.strip.width, this.cell, gl.RED, gl.UNSIGNED_BYTE, this.strip);
+      if (++k % 6 === 0) await new Promise(requestAnimationFrame);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.faces);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    this.wake();
+  }
+
+  /** Casts every sort in a wave that crosses the case from the front left, a little warm: each
+   * face shows as its sort cools. */
+  intro(ms = 2200) {
+    if (this.still) return this.wake();
+    const { x0, x1, z0, z1 } = this.layout.bounds;
+    const t = performance.now() - this.t0 + 120;
+    this.layout.sorts.forEach((s, i) => {
+      if (s.quad) return;
+      const d = ((s.x - x0) / (x1 - x0)) * 0.55 + ((z1 - s.z) / (z1 - z0)) * 0.45;
+      this.meta[i * 4 + 3] = t + d * ms + s.seed * 160;
+      this.power[i] = -0.32;
     });
+    this.push();
+    this.until = performance.now() + ms + 160 + CAST_MS;
     this.wake();
   }
 
-  /** The faces from a new atlas: all at once the first time, then in a wave from the left. */
-  recast(img: HTMLCanvasElement, first: boolean) {
-    if (first || this.still) {
-      this.upload(this.tex[0], img);
-      this.upload(this.tex[1], img);
-      for (let i = 0; i < this.sorts.length; i++) this.meta[i * 4 + 3] = -1e9;
-      this.pushMeta();
-      return this.wake();
-    }
-    // the faces showing become the old ones, and the new ones land sort by sort
-    const showing = this.tex[1];
-    this.tex[1] = this.tex[0];
-    this.tex[0] = showing;
-    this.upload(this.tex[1], img);
-    const t = performance.now() - this.t0;
-    let lo = Infinity, hi = -Infinity;
-    for (const s of this.sorts) {
-      lo = Math.min(lo, s.x);
-      hi = Math.max(hi, s.x);
-    }
-    this.sorts.forEach((s, i) => (this.meta[i * 4 + 3] = t + ((s.x - lo) / Math.max(1, hi - lo)) * RECAST_MS + s.seed * 140));
-    this.pushMeta();
-    this.until = performance.now() + RECAST_MS + DIP_MS + 160;
+  /** Casts one glyph's sort anew from `paint`, in its turn: it rises molten, its new face lands
+   * at its hottest and shows as it cools, and it drops back. */
+  cast(slot: number, paint: Paint) {
+    if (!this.bySlot.has(slot)) return;
+    this.pour.push({ slot, paint });
     this.wake();
   }
 
-  /** Casts one character's face anew from `draw`, which paints it white and mirrored into a
-   * CELL-pixel square. Every sort holding the character dips, and the new face lands at the
-   * bottom of the dip. */
-  castSlot(slot: number, draw: (ctx: CanvasRenderingContext2D, size: number) => void) {
-    if (!this.sized) return;
-    const face = document.createElement("canvas");
-    face.width = face.height = CELL;
-    draw(face.getContext("2d")!, CELL);
-    const now = performance.now();
-    if (this.still) {
-      this.due.push({ at: now, slot, face });
-      return this.wake();
+  /** Starts the casts waiting: enough to keep the line short, and no more than fit POUR_MS. */
+  private pourSome(now: number) {
+    if (!this.pour.length) return false;
+    const want = Math.max(2, Math.ceil(this.pour.length / 20));
+    const ctx = this.pen, n = this.cell;
+    for (let k = 0; this.pour.length && k < want && (k === 0 || performance.now() - now < POUR_MS); k++) {
+      const { slot, paint } = this.pour.shift()!;
+      const i = this.bySlot.get(slot)!;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, n, n);
+      ctx.save();
+      paint(ctx, slot, n);
+      ctx.restore();
+      const rgba = ctx.getImageData(0, 0, n, n).data;
+      const face = new Uint8Array(n * n);
+      for (let q = 0; q < face.length; q++) face[q] = rgba[q * 4];
+      if (this.still) {
+        this.due.push({ at: now, slot, face });
+        continue;
+      }
+      this.meta[i * 4 + 3] = now - this.t0;
+      this.power[i] = 1;
+      this.casts.push({ i, at: now });
+      this.due.push({ at: now + FACE_AT, slot, face });
+      this.until = Math.max(this.until, now + CAST_MS);
     }
-    const t = now - this.t0;
-    this.sorts.forEach((s, i) => {
-      if (s.slot === slot) this.meta[i * 4 + 3] = t;
-    });
-    this.pushMeta();
-    this.due.push({ at: now + DIP_MS / 2, slot, face });
-    this.until = Math.max(this.until, now + DIP_MS + 120);
-    this.wake();
+    if (!this.still) this.push();
+    return this.pour.length > 0;
   }
 
-  /** The faces whose dip has reached its bottom, into both atlases at once. */
+  /** The faces whose heat has peaked, into the atlas. */
   private land(now: number) {
-    if (!this.due.length) return false;
+    if (!this.due.length && !this.mipDirty) return false;
     const gl = this.gl;
     const ready = this.due.filter((d) => d.at <= now);
-    if (!ready.length) return true;
-    this.due = this.due.filter((d) => d.at > now);
-    for (const t of this.tex) {
-      gl.bindTexture(gl.TEXTURE_2D, t);
-      for (const { slot, face } of ready) gl.texSubImage2D(gl.TEXTURE_2D, 0, (slot % COLS) * CELL, Math.floor(slot / COLS) * CELL, gl.RGBA, gl.UNSIGNED_BYTE, face);
-      gl.generateMipmap(gl.TEXTURE_2D);
+    if (ready.length) {
+      this.due = this.due.filter((d) => d.at > now);
+      gl.bindTexture(gl.TEXTURE_2D, this.faces);
+      for (const { slot, face } of ready) gl.texSubImage2D(gl.TEXTURE_2D, 0, (slot % COLS) * this.cell, Math.floor(slot / COLS) * this.cell, this.cell, this.cell, gl.RED, gl.UNSIGNED_BYTE, face);
+      this.mipDirty = true;
     }
-    return this.due.length > 0;
+    if (this.mipDirty && (now - this.mipAt > MIP_MS || !this.due.length)) {
+      gl.bindTexture(gl.TEXTURE_2D, this.faces);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      this.mipAt = now;
+      this.mipDirty = false;
+    }
+    return this.due.length > 0 || this.mipDirty;
   }
 
-  /** The pointer in the canvas's own 0 to 1 coordinates, or null when it leaves. The lamp swings
-   * low over the side of the case the pointer is on, and the sort under it lifts. */
-  point(nx: number | null, ny = 0, lift = true) {
-    if (nx === null) return this.lift(-1);
-    this.aimAt = [(nx - 0.5) * 3.2, 0.85 + 0.4 * ny, (ny - 0.75) * 2.4];
-    if (this.still) this.light = [...this.aimAt];
-    this.lift(lift ? this.pick(nx, ny) : -1);
+  /** The distance at which the whole case fits the view at `pitch`. */
+  private fit(pitch: number) {
+    const { x0, x1, z0, z1 } = this.layout.bounds;
+    const t = Math.tan(FOV / 2), aspect = this.cssW / this.cssH;
+    const halfW = (x1 - x0) / 2 + 1.5;
+    const halfD = ((z1 - z0) / 2 + 1.5) * Math.sin(pitch) + 1.5 * Math.cos(pitch);
+    return Math.max(halfW / (t * aspect), halfD / t) * 1.04;
+  }
+
+  /** Named views: close over the front of the case, the whole case, the casting, or a sort held up. */
+  look(name: "hero" | "whole" | "cast" | "sort", at?: { x: number; z: number }, now = false) {
+    const { x0, x1, z0, z1 } = this.layout.bounds;
+    const tall = this.cssW < this.cssH;
+    const g = this.orbit.goal;
+    const poses: Record<typeof name, Pose> = {
+      hero: tall
+        ? { x: x0 + (x1 - x0) * 0.15, z: z1 - 7, yaw: -0.4, pitch: 0.56, dist: 30 }
+        : { x: x0 + (x1 - x0) * 0.17, z: z1 - 8, yaw: -0.55, pitch: 0.44, dist: 32 },
+      // the header and the console take the top and the foot of the screen, so the case sits a
+      // little farther off and a little higher
+      whole: { x: (x0 + x1) / 2, z: (z0 + z1) / 2 + 2, yaw: 0, pitch: 0.95, dist: this.fit(0.95) * 1.14 },
+      cast: { ...g, x: at?.x ?? g.x, z: at?.z ?? g.z, pitch: Math.max(g.pitch, 0.7), dist: tall ? 30 : 28 },
+      sort: { ...g, x: at?.x ?? 0, z: (at?.z ?? 0) + 0.4, pitch: 0.62, dist: 8 },
+    };
+    this.orbit.to(poses[name], now || this.still);
     this.wake();
   }
 
-  private lift(i: number) {
+  /** Opens on the whole case and comes down to the front of it, slowly. */
+  arrive() {
+    this.look("whole", undefined, true);
+    this.orbit.to({ yaw: -0.15 }, true);
+    if (this.still) return this.look("hero", undefined, true);
+    this.rate = 1.1;
+    this.look("hero");
+  }
+
+  /** The pointer in the canvas's own 0 to 1 coordinates, or null when it leaves. The lamp
+   * leans toward the side of the case the pointer is on, and the sort under it lifts. */
+  point(nx: number | null, ny = 0) {
+    if (nx === null) return this.hoverOn(-1);
+    this.aimAt = [-1.0 + (nx - 0.5) * 0.9, 1.15, 0.2 + (ny - 0.5) * 0.6];
+    if (this.still) this.light = [...this.aimAt];
+    this.hoverOn(this.pick(nx, ny));
+    this.wake();
+  }
+
+  /** The glyph slot under a point of the canvas, or -1. */
+  slotAt(nx: number, ny: number) {
+    const i = this.pick(nx, ny);
+    return i < 0 ? -1 : this.layout.sorts[i].slot;
+  }
+
+  /** Lifts the sort holding `slot` out of the case and brings the view to it, or sets it back. */
+  hold(slot: number | null) {
+    const i = slot === null ? -1 : (this.bySlot.get(slot) ?? -1);
+    if (i === this.picked) return;
+    const was = this.picked;
+    this.picked = i;
+    for (const j of [was, i]) if (j >= 0) this.lift(j);
+    if (i >= 0) this.look("sort", this.layout.sorts[i]);
+    this.wake();
+  }
+
+  private hoverOn(i: number) {
     if (i === this.hover) return;
     const was = this.hover;
     this.hover = i;
-    const now = performance.now();
-    for (const j of [was, i]) {
-      if (j < 0) continue;
-      this.goal[j] = this.sorts[j].top + (j === i ? LIFT : 0);
-      this.from[j] = now;
-      if (this.still) this.cur[j] = this.goal[j];
-    }
+    for (const j of [was, i]) if (j >= 0) this.lift(j);
     this.wake();
+  }
+
+  private lift(j: number) {
+    const base = this.layout.sorts[j].quad ? QUAD : 0;
+    this.goal[j] = base + (j === this.picked ? PICKED : j === this.hover ? LIFT : 0);
+    if (this.still) {
+      this.cur[j] = this.goal[j];
+      this.meta[j * 4 + 1] = this.goal[j];
+      this.push();
+    } else this.moving.add(j);
   }
 
   /** The sort whose face is under a point of the canvas, found on the plane of the case's top. */
@@ -479,155 +754,251 @@ export class TypeCase {
     if (d[1] >= 0) return -1;
     const k = -this.eye[1] / d[1];
     const px = this.eye[0] + d[0] * k, pz = this.eye[2] + d[2] * k;
-    let best = -1;
-    this.sorts.forEach((s, i) => {
-      if (Math.abs(s.x - px) <= 0.5 && Math.abs(s.z - pz) <= 0.5 && s.top >= 0) best = i;
-    });
-    return best;
+    const sorts = this.layout.sorts;
+    for (let i = 0; i < sorts.length; i++) {
+      const s = sorts[i];
+      if (!s.quad && Math.abs(s.x - px) <= 0.5 && Math.abs(s.z - pz) <= 0.5) return i;
+    }
+    return -1;
   }
 
-  private pushMeta() {
+  private push() {
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.metaBuf);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.meta);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.powBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.power);
   }
 
   resize(w: number, h: number, dpr: number) {
     const gl = this.gl;
-    this.w = Math.max(1, Math.round(w * dpr));
-    this.h = Math.max(1, Math.round(h * dpr));
+    this.cssW = Math.max(1, w);
+    this.cssH = Math.max(1, h);
+    const scale = Math.min(dpr, 2, Math.sqrt(PIXELS / (this.cssW * this.cssH)));
+    this.w = Math.max(1, Math.round(w * scale));
+    this.h = Math.max(1, Math.round(h * scale));
     this.canvas.width = this.w;
     this.canvas.height = this.h;
-    for (const f of this.fbo) {
-      gl.deleteFramebuffer(f.fb);
-      gl.deleteTexture(f.tex);
-      gl.deleteRenderbuffer(f.depth);
+    if (this.msaa) {
+      gl.deleteFramebuffer(this.msaa.fb);
+      gl.deleteRenderbuffer(this.msaa.color);
+      gl.deleteRenderbuffer(this.msaa.depth);
     }
-    this.fbo = [0, 1].map(() => {
-      const tex = gl.createTexture()!;
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, this.w, this.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      const depth = gl.createRenderbuffer()!;
-      gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, this.w, this.h);
-      const fb = gl.createFramebuffer()!;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
-      return { fb, tex, depth };
-    });
+    if (this.targets)
+      for (const t of Object.values(this.targets)) {
+        gl.deleteFramebuffer(t.fb);
+        gl.deleteTexture(t.tex);
+      }
+    const color = gl.createRenderbuffer()!;
+    gl.bindRenderbuffer(gl.RENDERBUFFER, color);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, this.samples, gl.RGBA8, this.w, this.h);
+    const depth = gl.createRenderbuffer()!;
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, this.samples, gl.DEPTH_COMPONENT24, this.w, this.h);
+    const fb = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    this.msaa = { fb, color, depth };
+    const qw = Math.max(1, Math.round(this.w / 4)), qh = Math.max(1, Math.round(this.h / 4));
+    this.targets = { scene: this.target(this.w, this.h), dof: this.target(this.w, this.h), bloomA: this.target(qw, qh), bloomB: this.target(qw, qh) };
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    // a tall screen looks down more steeply from nearer, so the case still fills it, and a
-    // band (the converter's) looks down on a strip of it from higher
-    const shape = w < h ? "tall" : w / h > 2.2 ? "band" : "wide";
-    this.focus = shape === "tall" ? 0.42 : shape === "band" ? 0.5 : 0.46;
-    this.eye = { tall: [0, 10.5, 5.2] as V3, band: [0, 10, 5] as V3, wide: [0, 7.6, 8.4] as V3 }[shape];
-    const at: V3 = shape === "tall" ? [0, 0, -0.6] : shape === "band" ? [0, 0, -1.4] : [0, 0, -0.4];
-    this.cam = camera(this.eye, at, { tall: 0.72, band: 0.3, wide: 0.48 }[shape], w / h);
+    this.orbit.limits.dist = [4, this.fit(0.95) * 1.5];
     this.wake();
   }
 
   /** Asks for a frame; frames keep coming until nothing moves. */
   wake() {
-    if (this.raf === 0) this.raf = requestAnimationFrame(this.loop);
+    if (this.raf === 0 && !this.inLoop) this.raf = requestAnimationFrame(this.loop);
   }
 
   private loop = (now: number) => {
     if (this.raf < 0) return;
     this.raf = 0;
+    // a wake() from inside the frame asks for nothing: the frame decides at its end
+    this.inLoop = true;
     const dt = Math.min(1 / 30, this.last ? (now - this.last) / 1000 : 1 / 60);
     this.last = now;
-    let busy = performance.now() < this.until;
-    if (this.land(performance.now())) busy = true;
+    const t = performance.now();
+    let busy = t < this.until;
+    if (this.pourSome(t)) busy = true;
+    if (this.land(t)) busy = true;
     for (let k = 0; k < 3; k++) {
       const d = this.aimAt[k] - this.light[k];
       if (Math.abs(d) > 1e-3) busy = true;
       this.light[k] += d * LAMP_K;
     }
+    // the heat of the casts of the last moment, gathered where most of it is
+    this.casts = this.casts.filter((c) => t - c.at < 900);
+    let hx = 0, hz = 0, hp = 0;
+    for (const c of this.casts) {
+      const a = t - c.at;
+      const w = a < 70 ? a / 70 : Math.exp(-(a - 70) / 360);
+      const s = this.layout.sorts[c.i];
+      hx += s.x * w;
+      hz += s.z * w;
+      hp += w;
+    }
+    if (hp > 0) {
+      const k = this.heat.pow > 0.01 ? 0.12 : 1;
+      this.heat.x += (hx / hp - this.heat.x) * k;
+      this.heat.z += (hz / hp - this.heat.z) * k;
+    }
+    this.heat.pow += (Math.min(1.6, hp * 0.12) - this.heat.pow) * 0.15;
+    if (this.heat.pow > 0.005) busy = true;
+    if (this.follow && hp > 0 && t - this.orbit.touched > 3500 && this.picked < 0) this.look("cast", this.heat);
     let moved = false;
-    const t = performance.now();
-    for (let i = 0; i < this.sorts.length; i++) {
-      if (t < this.from[i]) {
-        busy = true;
-        continue;
-      }
+    for (const i of this.moving) {
       const x = this.cur[i] - this.goal[i];
       if (Math.abs(x) < 1e-4 && Math.abs(this.vel[i]) < 1e-3) {
-        if (this.meta[i * 4 + 1] !== this.goal[i]) {
-          this.cur[i] = this.meta[i * 4 + 1] = this.goal[i];
-          this.vel[i] = 0;
-          moved = true;
-        }
+        this.cur[i] = this.meta[i * 4 + 1] = this.goal[i];
+        this.vel[i] = 0;
+        this.moving.delete(i);
+        moved = true;
         continue;
       }
       this.vel[i] += (-K * x - C * this.vel[i]) * dt;
       this.cur[i] += this.vel[i] * dt;
       this.meta[i * 4 + 1] = this.cur[i];
-      moved = busy = true;
+      moved = true;
     }
-    if (moved) this.pushMeta();
+    if (this.moving.size) busy = true;
+    if (moved) this.push();
+    if (this.orbit.step(dt, this.rate)) busy = true;
+    else this.rate = 6;
     this.frame();
-    if (busy && this.visible) this.raf = requestAnimationFrame(this.loop);
+    this.inLoop = false;
+    if (busy) this.raf = requestAnimationFrame(this.loop);
     else this.last = 0;
   };
 
+  /** The lamp's view of the case, an orthographic box around it, for the shadows. */
+  private lightView() {
+    const { x0, x1, z0, z1 } = this.layout.bounds;
+    const L = norm(this.light);
+    const c: V3 = [(x0 + x1) / 2, 0, (z0 + z1) / 2];
+    const eye: V3 = [c[0] + L[0] * 80, c[1] + L[1] * 80, c[2] + L[2] * 80];
+    const { V, x, y } = view(eye, L);
+    let l = Infinity, r = -Infinity, b = Infinity, tp = -Infinity, n = Infinity, f = -Infinity;
+    for (const px of [x0 - 2, x1 + 2])
+      for (const py of [-FLOOR - 0.2, PICKED + 1])
+        for (const pz of [z0 - 2, z1 + 2]) {
+          const p = sub([px, py, pz], eye);
+          const vx = dot(x, p), vy = dot(y, p), vz = -dot(L, p);
+          l = Math.min(l, vx);
+          r = Math.max(r, vx);
+          b = Math.min(b, vy);
+          tp = Math.max(tp, vy);
+          n = Math.min(n, vz);
+          f = Math.max(f, vz);
+        }
+    n -= 1;
+    f += 1;
+    const P = [2 / (r - l), 0, 0, 0, 0, 2 / (tp - b), 0, 0, 0, 0, -2 / (f - n), 0, -(r + l) / (r - l), -(tp + b) / (tp - b), -(f + n) / (f - n), 1];
+    return mul(P, V);
+  }
+
   private frame() {
-    if (!this.visible || !this.count) return;
+    if (!this.count || !this.msaa || !this.targets) return;
     const gl = this.gl;
-    const b = this.box;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo[0].fb);
-    gl.viewport(0, 0, this.w, this.h);
-    gl.clearColor(0.012, 0.011, 0.01, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const { eye, at } = this.orbit.eye();
+    this.eye = eye;
+    const dist = this.orbit.now.dist;
+    this.cam = camera(eye, at, FOV, this.cssW / this.cssH, Math.max(0.3, dist * 0.05), dist * 3 + 120);
+    const lvp = this.lightView();
+    const T = performance.now() - this.t0;
+
+    gl.bindVertexArray(this.vao);
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
+
+    // the lamp's depth, for the shadows
+    const d = this.depthProg;
+    gl.useProgram(d);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadow.fb);
+    gl.viewport(0, 0, SHADOW, SHADOW);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(1.5, 3);
+    gl.uniformMatrix4fv(this.loc(d, "uVP"), false, lvp);
+    gl.uniformMatrix4fv(this.loc(d, "uLVP"), false, lvp);
+    gl.uniform1f(this.loc(d, "uDepth"), FLOOR);
+    gl.uniform1f(this.loc(d, "uT"), T);
+    gl.drawElementsInstanced(gl.TRIANGLES, 30, gl.UNSIGNED_SHORT, 0, this.count);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+
+    // the case
+    const b = this.box;
     gl.useProgram(b);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.msaa.fb);
+    gl.viewport(0, 0, this.w, this.h);
+    gl.clearColor(0.03, 0.028, 0.026, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.uniformMatrix4fv(this.loc(b, "uVP"), false, this.cam.vp);
-    gl.uniform1f(this.loc(b, "uDepth"), DEPTH);
-    gl.uniform1f(this.loc(b, "uT"), performance.now() - this.t0);
-    gl.uniform1f(this.loc(b, "uDip"), DIP_MS);
+    gl.uniformMatrix4fv(this.loc(b, "uLVP"), false, lvp);
+    gl.uniform1f(this.loc(b, "uDepth"), FLOOR);
+    gl.uniform1f(this.loc(b, "uT"), T);
     gl.uniform1f(this.loc(b, "uCols"), COLS);
-    gl.uniform1f(this.loc(b, "uCell"), CELL);
+    gl.uniform1f(this.loc(b, "uCell"), this.cell);
+    gl.uniform1f(this.loc(b, "uFocus"), dist);
+    gl.uniform1f(this.loc(b, "uAperture"), 1.6);
+    gl.uniform1f(this.loc(b, "uFogNear"), dist * 1.2 + 10);
+    gl.uniform1f(this.loc(b, "uFogFar"), dist * 2.6 + 40);
+    gl.uniform1f(this.loc(b, "uTexel"), 1 / SHADOW);
+    gl.uniform1f(this.loc(b, "uHeatPow"), this.heat.pow);
+    gl.uniform3fv(this.loc(b, "uHeatPos"), [this.heat.x, 0.9, this.heat.z]);
     gl.uniform3fv(this.loc(b, "uLight"), this.light);
-    gl.uniform3fv(this.loc(b, "uEye"), this.eye);
-    gl.uniform3fv(this.loc(b, "uLamp"), [1.0, 0.88, 0.72]);
+    gl.uniform3fv(this.loc(b, "uEye"), eye);
+    gl.uniform3fv(this.loc(b, "uLamp"), [1.0, 0.9, 0.78]);
+    gl.uniform3fv(this.loc(b, "uPool"), [this.orbit.now.x, this.orbit.now.z, Math.max(12, dist * 1.1)]);
+    gl.uniform3fv(this.loc(b, "uBack"), [0.004, 0.0035, 0.003]);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.tex[0]);
-    gl.uniform1i(this.loc(b, "uOld"), 0);
+    gl.bindTexture(gl.TEXTURE_2D, this.faces);
+    gl.uniform1i(this.loc(b, "uFaces"), 0);
     gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.tex[1]);
-    gl.uniform1i(this.loc(b, "uNew"), 1);
-    gl.bindVertexArray(this.vao);
+    gl.bindTexture(gl.TEXTURE_2D, this.shadow.tex);
+    gl.uniform1i(this.loc(b, "uShadow"), 1);
     gl.drawElementsInstanced(gl.TRIANGLES, 30, gl.UNSIGNED_SHORT, 0, this.count);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
+
+    const { scene, dof, bloomA, bloomB } = this.targets;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.msaa.fb);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, scene.fb);
+    gl.blitFramebuffer(0, 0, this.w, this.h, 0, 0, this.w, this.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+
     gl.bindVertexArray(this.quad);
-    const l = this.blur;
-    gl.useProgram(l);
-    gl.uniform1f(this.loc(l, "uFocus"), this.focus);
-    gl.uniform1f(this.loc(l, "uReach"), 0.5);
-    gl.uniform1f(this.loc(l, "uMax"), 0.014);
-    gl.uniform1i(this.loc(l, "uSrc"), 0);
-    gl.activeTexture(gl.TEXTURE0);
-    const pass = (src: WebGLTexture, dst: WebGLFramebuffer, dir: number[]) => {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, dst);
+    const pass = (p: WebGLProgram, src: WebGLTexture, dst: Target | null, set: (p: WebGLProgram) => void) => {
+      gl.useProgram(p);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.fb : null);
+      gl.viewport(0, 0, dst ? dst.w : this.w, dst ? dst.h : this.h);
+      gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, src);
-      gl.uniform2fv(this.loc(l, "uDir"), dir);
+      gl.uniform1i(this.loc(p, "uSrc"), 0);
+      set(p);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     };
-    pass(this.fbo[0].tex, this.fbo[1].fb, [this.h / this.w, 0]);
-    pass(this.fbo[1].tex, this.fbo[0].fb, [0, 1]);
-    const f = this.finish;
-    gl.useProgram(f);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.bindTexture(gl.TEXTURE_2D, this.fbo[0].tex);
-    gl.uniform1i(this.loc(f, "uSrc"), 0);
-    gl.uniform2fv(this.loc(f, "uRes"), [this.w, this.h]);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    // the glow
+    pass(this.post.bright, scene.tex, bloomA, (p) => gl.uniform2fv(this.loc(p, "uTexel"), [1 / this.w, 1 / this.h]));
+    pass(this.post.blur, bloomA.tex, bloomB, (p) => gl.uniform2fv(this.loc(p, "uDir"), [1.6 / bloomA.w, 0]));
+    pass(this.post.blur, bloomB.tex, bloomA, (p) => gl.uniform2fv(this.loc(p, "uDir"), [0, 1.6 / bloomA.h]));
+    // the depth of field, its reach in pixels set by the screen's size
+    const reach = Math.min(this.w, this.h) * 0.016;
+    pass(this.post.dof, scene.tex, dof, (p) => {
+      gl.uniform2fv(this.loc(p, "uDir"), [1 / this.w, 0]);
+      gl.uniform1f(this.loc(p, "uMax"), reach);
+    });
+    pass(this.post.dof, dof.tex, scene, (p) => {
+      gl.uniform2fv(this.loc(p, "uDir"), [0, 1 / this.h]);
+      gl.uniform1f(this.loc(p, "uMax"), reach);
+    });
+    pass(this.post.finish, scene.tex, null, (p) => {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, bloomA.tex);
+      gl.uniform1i(this.loc(p, "uBloom"), 1);
+      gl.uniform2fv(this.loc(p, "uRes"), [this.w, this.h]);
+      gl.uniform1f(this.loc(p, "uBloomK"), 0.9);
+    });
     if (!this.shown) {
       this.shown = true;
       this.onFirst?.();
