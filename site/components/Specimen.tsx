@@ -1,13 +1,13 @@
 import type { Probe, Specimen as SpecimenData } from "@/lib/byeonhwa/probes";
 
 // The Latin letters Byeonhwa measures, set on a copybook's four lines across the page, with
-// a mark where each number was taken. The marks arrive one letter at a time, in the order
-// measure() reads them.
+// a mark where each number was taken. The letters rise onto their lines, then the marks draw
+// themselves one letter at a time, in the order measure() reads them.
 
 const GAP = 140;
 
 function ProbeMark({ p }: { p: Probe }) {
-  if (p.kind === "ring") return <circle className="probe ring" cx={p.c[0]} cy={-p.c[1]} r={p.r} />;
+  if (p.kind === "ring") return <circle className="probe ring" cx={p.c[0]} cy={-p.c[1]} r={p.r} pathLength={1} />;
   if (p.kind === "axis") return <line className="probe axis" x1={p.a[0]} y1={-p.a[1]} x2={p.b[0]} y2={-p.b[1]} />;
   // a span: the measured width, with a short tick across each end
   const [ax, ay] = [p.a[0], -p.a[1]];
@@ -16,9 +16,9 @@ function ProbeMark({ p }: { p: Probe }) {
   const [nx, ny] = [(-(by - ay) / len) * 34, ((bx - ax) / len) * 34];
   return (
     <g className="probe span">
-      <line x1={ax} y1={ay} x2={bx} y2={by} />
-      <line x1={ax - nx} y1={ay - ny} x2={ax + nx} y2={ay + ny} />
-      <line x1={bx - nx} y1={by - ny} x2={bx + nx} y2={by + ny} />
+      <line x1={ax} y1={ay} x2={bx} y2={by} pathLength={1} />
+      <line x1={ax - nx} y1={ay - ny} x2={ax + nx} y2={ay + ny} pathLength={1} />
+      <line x1={bx - nx} y1={by - ny} x2={bx + nx} y2={by + ny} pathLength={1} />
     </g>
   );
 }

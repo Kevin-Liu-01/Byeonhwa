@@ -1,10 +1,16 @@
 // The manuscript sheet the converter writes on: one square for every glyph the font will
 // hold, in rows with a band between them as 원고지 has, drawn on one canvas. A glyph lands in
-// its own square the moment a worker draws it, in green, and settles to ink.
+// its own square the moment a worker draws it, growing into place in green, and eases to ink.
 
 export type Contours = number[][][];
 
-const FRESH_MS = 700;
+const LAND_MS = 260; // a new glyph grows from LAND_FROM of its size to its square
+const LAND_FROM = 0.72;
+const FRESH_MS = 700; // then stays green this long after it landed
+const SETTLE_MS = 360; // and eases to ink over this long
+
+/** Ease-out that overshoots by 5 % and settles, as the page's --pop does. */
+const land = (t: number) => 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2);
 
 export class Sheet {
   private ctx: CanvasRenderingContext2D;
@@ -12,6 +18,8 @@ export class Sheet {
   private paths = new Map<number, Path2D>();
   private shift = new Map<number, number>();
   private fresh = new Map<number, number>();
+  private still = false; // reduced motion: glyphs land whole and turn to ink at once
+  private whole = new Set<number>(); // new glyphs drawn at their full size, still green
   private raf = 0;
   private cols = 1;
   private cell = 20;
@@ -25,6 +33,7 @@ export class Sheet {
   ) {
     this.ctx = canvas.getContext("2d")!;
     keys.forEach((k, i) => this.index.set(k, i));
+    this.still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
   /** Lays the squares out across `width` CSS pixels at about `target` pixels a square. */
@@ -68,7 +77,8 @@ export class Sheet {
     c.strokeRect(x + h, y + h, this.cell - 2 * h, this.cell - 2 * h);
   }
 
-  private glyph(i: number, color: string) {
+  /** Fills glyph i in `color`, at `size` of its square's measure about the square's centre. */
+  private glyph(i: number, color: string, size = 1, alpha = 1) {
     const p = this.paths.get(i);
     if (!p) return;
     const c = this.ctx;
@@ -76,7 +86,10 @@ export class Sheet {
     const pad = this.cell * 0.12;
     const k = (this.cell - 2 * pad) / 1000;
     c.save();
-    c.translate(x + pad + (this.shift.get(i) ?? 0) * k, y + pad + 880 * k);
+    c.globalAlpha = alpha;
+    c.translate(x + this.cell / 2, y + this.cell / 2);
+    c.scale(size, size);
+    c.translate(-this.cell / 2 + pad + (this.shift.get(i) ?? 0) * k, -this.cell / 2 + pad + 880 * k);
     c.scale(k, -k);
     c.fillStyle = color;
     c.fill(p);
@@ -97,6 +110,7 @@ export class Sheet {
     this.paths.clear();
     this.shift.clear();
     this.fresh.clear();
+    this.whole.clear();
     this.paint();
   }
 
@@ -112,22 +126,46 @@ export class Sheet {
     this.paths.set(i, p);
     this.shift.set(i, (1000 - advance) / 2);
     this.fresh.set(i, performance.now());
+    this.whole.delete(i);
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.square(i);
-    this.glyph(i, this.colors.lit);
+    this.glyph(i, this.colors.lit, this.still ? 1 : LAND_FROM);
     if (!this.raf) this.raf = requestAnimationFrame(this.settle);
   }
 
-  /** Turns glyphs older than FRESH_MS from green to ink, a few squares a frame. */
+  /** Grows each new glyph into its square, then eases it from green to ink. */
   private settle = () => {
     this.raf = 0;
     const now = performance.now();
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     for (const [i, t] of this.fresh) {
-      if (now - t < FRESH_MS) continue;
-      this.fresh.delete(i);
+      const age = now - t;
+      if (this.still) {
+        if (age < FRESH_MS) continue;
+        this.fresh.delete(i);
+        this.square(i);
+        this.glyph(i, this.colors.ink);
+        continue;
+      }
+      if (age > LAND_MS && age < FRESH_MS) {
+        // landed: drawn once more at exactly its size, then nothing moves until it settles
+        if (this.whole.has(i)) continue;
+        this.whole.add(i);
+        this.square(i);
+        this.glyph(i, this.colors.lit);
+        continue;
+      }
       this.square(i);
-      this.glyph(i, this.colors.ink);
+      if (age <= LAND_MS) {
+        this.glyph(i, this.colors.lit, LAND_FROM + (1 - LAND_FROM) * land(age / LAND_MS));
+      } else if (age < FRESH_MS + SETTLE_MS) {
+        this.glyph(i, this.colors.lit);
+        this.glyph(i, this.colors.ink, 1, (age - FRESH_MS) / SETTLE_MS);
+      } else {
+        this.fresh.delete(i);
+        this.whole.delete(i);
+        this.glyph(i, this.colors.ink);
+      }
     }
     if (this.fresh.size) this.raf = requestAnimationFrame(this.settle);
   };

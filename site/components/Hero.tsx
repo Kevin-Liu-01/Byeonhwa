@@ -6,7 +6,10 @@
 // it set the whole page in another input, and the poster is written again in it. CSS runs the
 // writing from the first paint; with reduced motion the poster shows its end.
 
-import { Fragment } from "react";
+import { Fragment, useEffect, useRef } from "react";
+import { useGlide } from "@/lib/glide";
+import { portShown, SCREEN } from "@/lib/screen";
+import { useThumb } from "@/lib/thumb";
 
 type Inst = [string, number, number, number];
 export type HeroRow = { name: string; status: string; note: string; inst: Inst[]; width: number; rtl: boolean };
@@ -56,11 +59,22 @@ export default function Hero({ words, shown, inputs, input, pick }: { words: Her
   const wide = sizes(rows, LINES.w, "var(--Hw)");
   const tall = sizes(rows, LINES.n, "var(--Hn)");
   const total = rows.reduce((n, r) => n + (r.status === "ported" ? r.inst.length : 0), 0);
+  const thumb = useThumb<HTMLDivElement>(input);
+  useGlide(thumb);
+  // leaving for the converter marks this poster written, so the story comes back as it was left
+  const say = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const left = () => {
+      if (portShown()) say.current?.setAttribute("data-written", "");
+    };
+    addEventListener(SCREEN, left);
+    return () => removeEventListener(SCREEN, left);
+  }, []);
   let n = 0;
   return (
     <section className="hero" aria-label="Hello in every script" style={{ ["--lw" as string]: wide.lines, ["--ln" as string]: tall.lines }}>
       <h2 className="unseen">Hello in every script</h2>
-      <div className="say" key={shown} style={{ ["--step" as string]: `${Math.round(WRITE_MS / Math.max(1, total))}ms` }}>
+      <div className="say" key={shown} ref={say} style={{ ["--step" as string]: `${Math.round(WRITE_MS / Math.max(1, total))}ms` }}>
         {rows.map((r) => {
           const ported = r.status === "ported";
           return (
@@ -87,7 +101,7 @@ export default function Hero({ words, shown, inputs, input, pick }: { words: Her
           );
         })}
       </div>
-      <div className="inputs" role="radiogroup" aria-label="Latin input">
+      <div className="inputs switch glide" role="radiogroup" aria-label="Latin input" ref={thumb}>
         {inputs.map((i) => (
           <button
             key={i.id}

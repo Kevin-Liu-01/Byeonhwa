@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Porter, type Measured, type Written } from "@/lib/porter";
 import type { Anatomy } from "@/lib/byeonhwa/anatomy";
 import Specimen from "./Specimen";
@@ -273,6 +273,19 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
 
   const busy = phase === "measuring" || phase === "drawing" || phase === "writing";
 
+  // the dock takes the width of what it holds, so a change of step reshapes it in one motion
+  const dock = useRef<HTMLDivElement>(null);
+  const dockBody = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const d = dock.current, b = dockBody.current;
+    if (!d || !b) return;
+    const fit = () => d.style.setProperty("--dock-w", `${Math.ceil(b.scrollWidth)}px`);
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(b);
+    return () => ro.disconnect();
+  }, [phase, font]);
+
   return (
     <div ref={root} id="port" className={dropping ? "bench dropping" : "bench"} style={{ ["--fade" as string]: FADE }}>
       <section className="intro" aria-label="Port a font">
@@ -291,9 +304,12 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
               </svg>
             </button>
           ))}
-          <label className={source.id === "file" ? "font own on" : "font own"}>
+          <label className="font own" data-on={source.id === "file"}>
             <input type="file" accept={ACCEPT} onChange={(e) => e.target.files?.[0] && runFile(e.target.files[0])} />
-            {source.id === "file" ? source.label : "Your Font"}
+            <svg className="own-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <path d="M8 3v10M3 8h10" />
+            </svg>
+            <span className="own-name">{source.id === "file" ? source.label : "Your Font"}</span>
           </label>
         </div>
       </section>
@@ -321,26 +337,45 @@ export default function Workbench({ samples, glyphs, preview, texts }: { samples
         </section>
       ) : null}
 
-      <div className="status" role="status" aria-live="polite">
-        {phase === "error" ? (
-          <p className="status-line error">{error}</p>
-        ) : phase === "idle" ? null : (
-          <p className="status-line" aria-label={`${count} of ${total.current} glyphs`}>
-            {count.toLocaleString()} / {total.current.toLocaleString()}
-          </p>
-        )}
-        <div className="status-act">
-          {busy ? <span className="spin" aria-hidden="true" /> : null}
-          {phase === "preview" ? (
-            <button type="button" className="cta" onClick={more}>
-              Draw All
-            </button>
-          ) : null}
-          {font ? (
-            <a className="cta" href={font.url} download={font.file}>
-              Download
-            </a>
-          ) : null}
+      <div className="dock" ref={dock} data-phase={phase} role="status" aria-live="polite">
+        <div className="dock-body" ref={dockBody}>
+          {phase === "error" ? (
+            <p className="dock-line error">{error}</p>
+          ) : phase === "done" && font ? (
+            <>
+              <svg className="dock-check" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                <path d="M5 10.5l3.2 3.2L15 6.8" pathLength={1} />
+              </svg>
+              <p className="dock-line file">{font.file}</p>
+              <a className="cta" href={font.url} download={font.file}>
+                Download
+              </a>
+            </>
+          ) : (
+            <>
+              {busy ? <span className="spin" aria-hidden="true" /> : null}
+              <p className="dock-line" aria-label={`${count} of ${total.current} glyphs`}>
+                <span className="dock-count">{count.toLocaleString()}</span>
+                <span className="dock-of"> / {total.current.toLocaleString()}</span>
+              </p>
+              {phase === "preview" ? (
+                <button type="button" className="cta" onClick={more}>
+                  Draw All
+                </button>
+              ) : null}
+            </>
+          )}
+        </div>
+        <span className="dock-bar" aria-hidden="true" style={{ ["--done" as string]: total.current ? count / total.current : 0 }} />
+      </div>
+
+      <div className="drop" data-on={dropping} aria-hidden="true">
+        <div className="drop-card">
+          <svg viewBox="0 0 100 100" focusable="false">
+            <rect x="4" y="4" width="92" height="92" rx="10" />
+            <path d="M50 4v92M4 50h92M4 4l92 92M96 4L4 96" />
+          </svg>
+          <p>Drop to Port</p>
         </div>
       </div>
     </div>

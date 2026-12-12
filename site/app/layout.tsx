@@ -50,24 +50,6 @@ const faces = [
     `@font-face { font-family: "Port ${i.id}"; src: url("${i.port}") format("woff2"); font-display: swap; }`,
   ]),
   ...data.inputs.map((i) => `[data-input="${i.id}"] { --latin: "Latin ${i.id}"; --port: "Port ${i.id}"; }`),
-  // only the chosen input's drawings show
-  ...data.inputs.map((i) => `[data-input="${i.id}"] .by-input:not([data-show="${i.id}"]) { display: none; }`),
-  // a letter the chosen input's 永 does not borrow from stays quiet
-  ...data.inputs.map(
-    (i) =>
-      `[data-input="${i.id}"] .letter:is(${data.letters
-        .filter((l) => !i.feeds.includes(l))
-        .map((l) => `[data-letter="${l}"]`)
-        .join(", ") || "[data-none]"}) { color: var(--ink-2); opacity: 0.45; }`,
-  ),
-  // the lit letter, and every stroke, median and label that borrows from it
-  ...data.letters.map(
-    (l) =>
-      `[data-letter="${l}"] .letter[data-letter="${l}"] { background: var(--green); color: var(--on-green); opacity: 1; }\n` +
-      `[data-letter="${l}"] .lit[data-l~="${l}"] { fill: var(--green); }\n` +
-      `[data-letter="${l}"] .lit-line[data-l~="${l}"] { stroke: var(--green); }\n` +
-      `[data-letter="${l}"] .end-letter[data-l="${l}"] { fill: var(--green); }`,
-  ),
 ].join("\n");
 
 // the footer names Kevin ("Byeonhwa is by Kevin Liu."); his name links to his portfolio
