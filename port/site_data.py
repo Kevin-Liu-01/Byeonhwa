@@ -5,7 +5,7 @@
 Every drawing on the page comes from here: Noto's outlines of 永, its medians, and for each
 input the ported 永 with each stroke's path and the Latin letters it borrows from. The
 web fonts are the built test fonts and the Latin inputs, cut to the characters the page sets, and
-Katagami Sans, the converter's first sample, and Katagami Serif, which the mark is drawn from,
+Katagami Sans, one of the converter's samples, and Katagami Serif, which the mark is drawn from,
 are cut to Basic Latin.
 Run port/build_font.py for every input first.
 """

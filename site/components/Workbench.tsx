@@ -253,7 +253,7 @@ export default function Workbench({ samples, order }: { samples: Sample[]; order
         <div className="fonts" role="group" aria-label="Fonts to cast from">
           {samples.map((s) => (
             <button key={s.id} type="button" className="font" aria-pressed={source.id === s.id} aria-label={s.name} onClick={() => runSample(s)}>
-              <svg viewBox={s.box} style={{ width: `${(s.width / (s.bottom - s.top + 60)) * 1.15}em` }} aria-hidden="true" focusable="false">
+              <svg viewBox={s.box} style={{ width: `${(s.width / (60 - s.top)) * 1.15}em` }} aria-hidden="true" focusable="false">
                 <use href={`/samples/names.svg#${s.id}`} x={0} y={s.top - 30} width={s.width} height={s.bottom - s.top + 60} />
               </svg>
             </button>

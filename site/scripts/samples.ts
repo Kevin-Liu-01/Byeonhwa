@@ -11,10 +11,16 @@ import { bbox, type Poly } from "../lib/byeonhwa/geom";
 
 // the first is the font the case opens cast in (scripts/case-font.ts)
 const SAMPLES = [
-  { id: "katagami-sans", name: "Katagami Sans", file: "katagami-sans.woff2", license: "OFL-Katagami.txt" },
-  { id: "instrument-serif", name: "Instrument Serif", file: "instrument-serif.woff2", license: "OFL-Instrument-Serif.txt" },
   { id: "inter", name: "Inter", file: "inter.woff2", license: "OFL-Inter.txt" },
+  { id: "geist", name: "Geist", file: "geist.woff2", license: "OFL-Geist.txt" },
+  { id: "dm-sans", name: "DM Sans", file: "dm-sans.woff2", license: "OFL-DM-Sans.txt" },
+  { id: "ibm-plex-sans", name: "IBM Plex Sans", file: "ibm-plex-sans.woff2", license: "OFL-IBM-Plex.txt" },
+  { id: "roboto", name: "Roboto", file: "roboto.woff2", license: "OFL-Roboto.txt" },
+  { id: "jetbrains-mono", name: "JetBrains Mono", file: "jetbrains-mono.woff2", license: "OFL-JetBrains-Mono.txt" },
+  { id: "manrope", name: "Manrope", file: "manrope.woff2", license: "OFL-Manrope.txt" },
+  { id: "instrument-serif", name: "Instrument Serif", file: "instrument-serif.woff2", license: "OFL-Instrument-Serif.txt" },
   { id: "eb-garamond", name: "EB Garamond", file: "eb-garamond.woff2", license: "OFL-EB-Garamond.txt" },
+  { id: "katagami-sans", name: "Katagami Sans", file: "katagami-sans.woff2", license: "OFL-Katagami.txt" },
   { id: "arvo", name: "Arvo", file: "arvo.ttf", license: "OFL-Arvo.txt" },
   { id: "playfair-display", name: "Playfair Display", file: "playfair-display.woff2", license: "OFL-Playfair-Display.txt" },
   { id: "oswald", name: "Oswald", file: "oswald.woff", license: "OFL-Oswald.txt" },
@@ -46,5 +52,7 @@ writeFileSync(
   "public/samples/names.svg",
   `<svg xmlns="http://www.w3.org/2000/svg">` + out.map((s) => `<symbol id="${s.id}" viewBox="${box(s)}"><path d="${s.d}"/></symbol>`).join("") + `</svg>\n`,
 );
-writeFileSync("data/samples.json", JSON.stringify(out.map(({ d, ...rest }) => ({ ...rest, box: box({ d, ...rest }) })), null, 1) + "\n");
+// a button's box runs 30 units past the ink above and 30 below the baseline, so every name's capitals
+// set at one size on one baseline and a descender hangs below the box
+writeFileSync("data/samples.json", JSON.stringify(out.map(({ d, ...rest }) => ({ ...rest, box: `0 ${rest.top - 30} ${rest.width} ${60 - rest.top}` })), null, 1) + "\n");
 console.log(out.map((s) => `${s.id} ${s.d.length}`).join("\n"));

@@ -1,14 +1,80 @@
 [
  {
-  "id": "katagami-sans",
-  "name": "Katagami Sans",
-  "file": "katagami-sans.woff2",
-  "license": "OFL-Katagami.txt",
-  "family": "Katagami Sans",
-  "width": 7011,
-  "top": -751,
-  "bottom": 216,
-  "box": "0 -781 7011 1027"
+  "id": "inter",
+  "name": "Inter",
+  "file": "inter.woff2",
+  "license": "OFL-Inter.txt",
+  "family": "Inter",
+  "width": 2146,
+  "top": -728,
+  "bottom": 12,
+  "box": "0 -758 2146 788"
+ },
+ {
+  "id": "geist",
+  "name": "Geist",
+  "file": "geist.woff2",
+  "license": "OFL-Geist.txt",
+  "family": "Geist",
+  "width": 2417,
+  "top": -726,
+  "bottom": 16,
+  "box": "0 -756 2417 786"
+ },
+ {
+  "id": "dm-sans",
+  "name": "DM Sans",
+  "file": "dm-sans.woff2",
+  "license": "OFL-DM-Sans.txt",
+  "family": "DM Sans",
+  "width": 3995,
+  "top": -712,
+  "bottom": 12,
+  "box": "0 -742 3995 772"
+ },
+ {
+  "id": "ibm-plex-sans",
+  "name": "IBM Plex Sans",
+  "file": "ibm-plex-sans.woff2",
+  "license": "OFL-IBM-Plex.txt",
+  "family": "IBM Plex Sans",
+  "width": 6441,
+  "top": -740,
+  "bottom": 12,
+  "box": "0 -770 6441 800"
+ },
+ {
+  "id": "roboto",
+  "name": "Roboto",
+  "file": "roboto.woff2",
+  "license": "OFL-Roboto.txt",
+  "family": "Roboto",
+  "width": 3216,
+  "top": -750,
+  "bottom": 10,
+  "box": "0 -780 3216 810"
+ },
+ {
+  "id": "jetbrains-mono",
+  "name": "JetBrains Mono",
+  "file": "jetbrains-mono.woff2",
+  "license": "OFL-JetBrains-Mono.txt",
+  "family": "JetBrains Mono",
+  "width": 8400,
+  "top": -777,
+  "bottom": 10,
+  "box": "0 -807 8400 837"
+ },
+ {
+  "id": "manrope",
+  "name": "Manrope",
+  "file": "manrope.woff2",
+  "license": "OFL-Manrope.txt",
+  "family": "Manrope",
+  "width": 4119,
+  "top": -720,
+  "bottom": 240,
+  "box": "0 -750 4119 780"
  },
  {
   "id": "instrument-serif",
@@ -19,18 +85,7 @@
   "width": 5607,
   "top": -748,
   "bottom": 9,
-  "box": "0 -778 5607 817"
- },
- {
-  "id": "inter",
-  "name": "Inter",
-  "file": "inter.woff2",
-  "license": "OFL-Inter.txt",
-  "family": "Inter",
-  "width": 2146,
-  "top": -728,
-  "bottom": 12,
-  "box": "0 -758 2146 800"
+  "box": "0 -778 5607 808"
  },
  {
   "id": "eb-garamond",
@@ -41,7 +96,18 @@
   "width": 5519,
   "top": -704,
   "bottom": 19,
-  "box": "0 -734 5519 783"
+  "box": "0 -734 5519 764"
+ },
+ {
+  "id": "katagami-sans",
+  "name": "Katagami Sans",
+  "file": "katagami-sans.woff2",
+  "license": "OFL-Katagami.txt",
+  "family": "Katagami Sans",
+  "width": 7011,
+  "top": -751,
+  "bottom": 216,
+  "box": "0 -781 7011 811"
  },
  {
   "id": "arvo",
@@ -52,7 +118,7 @@
   "width": 2357,
   "top": -740,
   "bottom": 15,
-  "box": "0 -770 2357 815"
+  "box": "0 -770 2357 800"
  },
  {
   "id": "playfair-display",
@@ -63,7 +129,7 @@
   "width": 7022,
   "top": -784,
   "bottom": 188,
-  "box": "0 -814 7022 1032"
+  "box": "0 -814 7022 844"
  },
  {
   "id": "oswald",
@@ -74,7 +140,7 @@
   "width": 2581,
   "top": -817,
   "bottom": 9,
-  "box": "0 -847 2581 886"
+  "box": "0 -847 2581 877"
  },
  {
   "id": "fraunces",
@@ -85,6 +151,6 @@
   "width": 4327,
   "top": -720,
   "bottom": 12,
-  "box": "0 -750 4327 792"
+  "box": "0 -750 4327 780"
  }
 ]
