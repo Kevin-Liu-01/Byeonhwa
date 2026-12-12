@@ -1,7 +1,7 @@
 // The first screen: hello in every script, all in one Latin font, set as large as the screen
 // allows. The words the font already has stand drawn. Every glyph it lacks starts as tofu, the
 // empty box a font shows for a character it does not have, and Byeonhwa writes each one in: a
-// green pen traces its outline and the ink fills it. A Chinese, Japanese or Korean glyph keeps
+// vermilion pen traces its outline and the ink fills it. A Chinese, Japanese or Korean glyph keeps
 // the box as the square it was written in; around the other scripts it fades. The fonts under
 // it set the whole page in another input, and the poster is written again in it. CSS runs the
 // writing from the first paint; with reduced motion the poster shows its end.

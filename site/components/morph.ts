@@ -360,7 +360,7 @@ export function warm(P: Places, stages: MoveStage[], glyphs: StrokeGlyphs) {
 }
 
 export type Emit = (px: Float32Array, py: Float32Array, alpha: number, red: number) => void;
-/** How far (0 to 1) stroke k of letter ii on a stage is lit in the green: the strokes a label names. */
+/** How far (0 to 1) stroke k of letter ii on a stage is lit in the vermilion: the strokes a label names. */
 export type Lit = (st: MoveStage, ii: number, k: number) => number;
 
 const PX = new Float32Array(K), PY = new Float32Array(K);

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import data from "@/data/port.json";
 import first from "@/data/story-first.json";
 import samples from "@/data/samples.json";
+import Case from "@/components/Case";
 import Story, { type StoryText } from "@/components/Story";
 import type { HeroWords } from "@/components/Hero";
 import Workbench from "@/components/Workbench";
@@ -44,6 +45,9 @@ const keys = (JSON.parse(readFileSync(join(process.cwd(), "public/port/medians.j
 const glyphs = { chars: keys.filter((k) => !k.startsWith("ja:")).join(""), ja: keys.filter((k) => k.startsWith("ja:")).map((k) => k.slice(3)).join("") };
 const PREVIEW = [..."永一人大天中国日月山水火木心文字学书道我和あいのするかアカナン한글가나다랑서울의를"].filter((k) => keys.includes(k));
 
+// the paragraphs the case is set with, in the order it sets them
+const PARAS = [data.texts.zh, data.texts.ja, data.texts.ko];
+
 export const metadata = pageMeta({
   path: "/",
   title: data.name,
@@ -58,6 +62,7 @@ export default function Page() {
       <JsonLd value={WEBSITE} />
       <JsonLd value={CONVERTER} />
       <h1 className="unseen">{data.name}</h1>
+      <Case paras={PARAS} />
       <Story inputs={data.inputs.map(({ id, name, numbers }) => ({ id, name, numbers }))} first={firstPaint} text={text} />
       <Workbench samples={samples} glyphs={glyphs} preview={PREVIEW} texts={data.texts} />
     </main>

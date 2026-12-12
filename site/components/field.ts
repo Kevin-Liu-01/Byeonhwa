@@ -1,12 +1,12 @@
 // The manuscript sheet the converter writes on: one square for every glyph the font will
 // hold, in rows with a band between them as 원고지 has, drawn on one canvas. A glyph lands in
-// its own square the moment a worker draws it, growing into place in green, and eases to ink.
+// its own square the moment a worker draws it, growing into place in vermilion, and eases to ink.
 
 export type Contours = number[][][];
 
 const LAND_MS = 260; // a new glyph grows from LAND_FROM of its size to its square
 const LAND_FROM = 0.72;
-const FRESH_MS = 700; // then stays green this long after it landed
+const FRESH_MS = 700; // then stays vermilion this long after it landed
 const SETTLE_MS = 360; // and eases to ink over this long
 
 /** Ease-out that overshoots by 5 % and settles, as the page's --pop does. */
@@ -19,7 +19,7 @@ export class Sheet {
   private shift = new Map<number, number>();
   private fresh = new Map<number, number>();
   private still = false; // reduced motion: glyphs land whole and turn to ink at once
-  private whole = new Set<number>(); // new glyphs drawn at their full size, still green
+  private whole = new Set<number>(); // new glyphs drawn at their full size, still vermilion
   private raf = 0;
   private cols = 1;
   private cell = 20;
@@ -57,7 +57,7 @@ export class Sheet {
       paper: cs.getPropertyValue("--paper").trim(),
       ink: cs.getPropertyValue("--ink").trim(),
       rule: cs.getPropertyValue("--rule").trim(),
-      lit: cs.getPropertyValue("--green").trim(),
+      lit: cs.getPropertyValue("--vermilion").trim(),
     };
     this.paint();
   }
@@ -133,7 +133,7 @@ export class Sheet {
     if (!this.raf) this.raf = requestAnimationFrame(this.settle);
   }
 
-  /** Grows each new glyph into its square, then eases it from green to ink. */
+  /** Grows each new glyph into its square, then eases it from vermilion to ink. */
   private settle = () => {
     this.raf = 0;
     const now = performance.now();

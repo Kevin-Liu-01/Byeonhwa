@@ -12,8 +12,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f4f1e6" },
-    { media: "(prefers-color-scheme: dark)", color: "#111814" },
+    { media: "(prefers-color-scheme: light)", color: "#f2eee5" },
+    { media: "(prefers-color-scheme: dark)", color: "#131211" },
   ],
 };
 
@@ -32,11 +32,10 @@ export const metadata: Metadata = {
   applicationName: data.name,
 };
 
-// The saved theme, the story's input, the screen (#port is the converter's) and the look under
-// exploration (?look=), set before the first paint so none of them pops.
+// The saved theme, the story's input and the screen (#port is the converter's), set before
+// the first paint so none of them pops.
 const EARLY =
   '(function(){var d=document.documentElement;if(location.hash==="#port")d.dataset.screen="port";' +
-  'var l=new URLSearchParams(location.search).get("look");if(l&&/^[a-z]+$/.test(l))d.dataset.look=l;' +
   'try{var t=localStorage.getItem("port-theme");' +
   'if(t==="light"||t==="dark")d.dataset.theme=t;var i=localStorage.getItem("port-input");' +
   `if(${JSON.stringify(data.inputs.map((i) => i.id))}.indexOf(i)>=0)d.dataset.input=i}catch(e){}})()`;

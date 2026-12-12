@@ -80,7 +80,7 @@ function cloudAt(u: number, n: number) {
 
 const clamp = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-/** A stroke's polygon onto the canvas, in the colour between ink and green its lit share asks for. */
+/** A stroke's polygon onto the canvas, in the colour between ink and vermilion its lit share asks for. */
 function painter(ctx: CanvasRenderingContext2D, ink: string, cut: string): Emit {
   const mix = mixer(ctx, ink, cut);
   return (px, py, alpha, red) => {
@@ -209,7 +209,7 @@ function drawCloud(ctx: CanvasRenderingContext2D, data: Data, L: Layout, atlases
     const dx = dpr * (ox + k * (cx + E * z * x)), dy = dpr * (oy + k * (cy + E * z * y));
     const half = S * 0.75;
     if (dx < -half || dy < -half || dx > right + half || dy > bottom + half) continue;
-    // the glyphs of the wave whose caption shows are green, and settle to ink as the next comes
+    // the glyphs of the wave whose caption shows are vermilion, and settle to ink as the next comes
     const r = redAt(L, i, v);
     const stamp = (set: Atlas[], fill: string, alpha: number) => {
       ctx.globalAlpha = alpha;
@@ -355,7 +355,7 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
     // the cloud's sprites are drawn in idle time, smallest first; until one is ready its
     // glyphs are filled paths
     let atlases: Atlas[] = [];
-    let reds: Atlas[] = []; // the same sprites in the green a new wave buds in
+    let reds: Atlas[] = []; // the same sprites in the vermilion a new wave buds in
     let idle = 0;
     const w = window as unknown as { requestIdleCallback?: (f: () => void) => number; cancelIdleCallback?: (h: number) => void };
     const later = (f: () => void) => (w.requestIdleCallback ? w.requestIdleCallback(f) : globalThis.setTimeout(f, 60) as unknown as number);
@@ -391,7 +391,7 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
     const theme = () => {
       const cs = getComputedStyle(document.documentElement);
       ink = cs.getPropertyValue("--ink").trim();
-      cut = cs.getPropertyValue("--green").trim();
+      cut = cs.getPropertyValue("--vermilion").trim();
       panel = cs.getPropertyValue("--wash").trim();
       last = "";
       sprites();
@@ -428,7 +428,7 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
       ctx.clearRect(0, 0, cv.width, cv.height);
       ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * (cw - W * k) / 2, dpr * (ch - H * k) / 2);
       const A = stages[at.a], B = stages[at.b];
-      // a named stroke is green while its label shows
+      // a named stroke is vermilion while its label shows
       const lit: Lit = (st, ii, si) => (named.get(st)?.has(ii * 1024 + si) ? vis(stages.findIndex((s) => s === st), at) : 0);
       // the copybook ground: the Latin's band edge to edge, closing into 永's square
       const ox = (cw - W * k) / 2, oy = (ch - H * k) / 2;
@@ -544,7 +544,7 @@ export default function Story({ inputs, first, text }: { inputs: Input[]; first:
 /** The stages before the cloud, in order, for the captions the page draws before its data loads. */
 const STAGE_KEYS = ["latin", "parts", "yong"];
 
-/** A caption with the names of its wave's scripts set apart, to show in the green its glyphs bud in. */
+/** A caption with the names of its wave's scripts set apart, to show in the vermilion its glyphs bud in. */
 function marked(text: string, marks: string[] | undefined): ReactNode {
   if (!marks?.length) return text;
   const out: ReactNode[] = [];
