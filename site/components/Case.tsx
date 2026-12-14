@@ -143,7 +143,7 @@ export default function Case({ order }: { order: string[] }) {
 
   return (
     <section className="case" aria-label={`A type case of ${order.length.toLocaleString("en")} sorts, one for every glyph of the font`}>
-      <canvas ref={ref} tabIndex={0} aria-label="The type case. Drag to turn it, pinch or scroll to come nearer, and press a sort to hold it up. The keys 1 to 4 choose a view." />
+      <canvas ref={ref} tabIndex={0} aria-label="The type case. Drag to slide it, drag with the right button or Shift to turn it, pinch or scroll to come nearer, and press a sort to hold it up. The keys 1 to 4 choose a view." />
     </section>
   );
 }
