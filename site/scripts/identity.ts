@@ -1,6 +1,6 @@
-// Draws Byeonhwa's identity with Byeonhwa: the mark's two manuscript cells (변 and 화) and the
-// icons. Every glyph is drawn from Katagami Serif (data/katagami-serif.woff2, cut by
-// port/site_data.py) by the same code the converter runs.
+// Draws Byeonhwa's identity with Byeonhwa: the mark's two manuscript cells (변 and 화), and the
+// icons, 변 polished on the face of a sort of type metal. Every glyph is drawn from Katagami
+// Serif (data/katagami-serif.woff2, cut by port/site_data.py) by the same code the converter runs.
 //
 //   cd site && pnpm exec tsx scripts/identity.ts
 //
@@ -19,9 +19,14 @@ const SERIF = "data/katagami-serif.woff2";
 
 const MARK = "변화";
 
-const PAPER = [0xf4, 0xf1, 0xe6];
-const INK = [0x1b, 0x1f, 0x1c];
-const RULE = [0x3f, 0x8f, 0x5c];
+// type metal as the page draws it (app/site.css): gradients from top to bottom, as stops of
+// [offset, colour, opacity]. The body is lit from above, its top edge catches the lamp and its
+// foot falls into shadow, and the face is polished where it prints.
+type Stop = [number, string, number];
+const BODY: Stop[] = [[0, "#5f5b55", 1], [0.46, "#3b3834", 1], [1, "#272522", 1]];
+const EDGE: Stop[] = [[0, "#fff8ec", 0.42], [0.1, "#fff8ec", 0], [0.9, "#000000", 0], [1, "#000000", 0.6]];
+const FACE: Stop[] = [[0, "#fffaf0", 1], [0.6, "#ebe4d6", 1], [1, "#c9c1b2", 1]];
+const ROUND = 0.16; // a tile's corner radius, as a share of its side
 
 const ck = await loadCK();
 const { med, source } = loadDataNode("public/port");
@@ -45,38 +50,61 @@ const markStyle = styleAt(620);
 const mark = Object.fromEntries([...MARK].map((ch) => [ch, svgD(glyph(med, ch, markStyle).contours)]));
 writeFileSync("data/mark.json", JSON.stringify(mark) + "\n");
 
-// the icons: one manuscript cell on paper, with 변 drawn heavier for small sizes
+// the icons: one sort, with 변 drawn heavier for small sizes
 const iconStyle = styleAt(760);
 const bian = svgD(glyph(med, "변", iconStyle).contours);
+// the glyph's ink box, centred on the face with its longer side at `art` of the face's side
+const INK_BOX = (() => {
+  const p = ck.Path.MakeFromSVGString(bian)!;
+  const b = p.computeTightBounds();
+  p.delete();
+  return { x: b[0], y: b[1], w: b[2] - b[0], h: b[3] - b[1] };
+})();
+const ART = 0.7;
+// a maskable icon keeps its art inside a circle of 40 percent of the side
+const MASKABLE_ART = 0.54;
+/** The scale and offset that set the ink box on a face of `size`. */
+function place(size: number, art: number) {
+  const k = (size * art) / Math.max(INK_BOX.w, INK_BOX.h);
+  return { k, x: (size - INK_BOX.w * k) / 2 - INK_BOX.x * k, y: (size - INK_BOX.h * k) / 2 - INK_BOX.y * k };
+}
 
-/** One cell on paper at `size` px: the cell's square, inset by `pad`, and 변 inside it. */
-function iconPNG(size: number, pad: number, line: number): Uint8Array {
+const ckStops = (stops: Stop[]) => ({
+  colors: stops.map(([, c, a]) => ck.Color(parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16), a)),
+  pos: stops.map(([o]) => o),
+});
+
+/** One sort's face at `size` px. A tile is rounded and stands on a clear ground; a full icon
+ * fills its square, for the platforms that cut their own shape from it. `art` is the share of
+ * the side the glyph's ink may take, smaller for a maskable icon. */
+function iconPNG(size: number, { tile, art = ART }: { tile: boolean; art?: number }): Uint8Array {
   const surface = ck.MakeSurface(size, size)!;
   const c = surface.getCanvas();
-  c.clear(ck.Color(PAPER[0], PAPER[1], PAPER[2], 1));
-  const rule = new ck.Paint();
-  rule.setAntiAlias(true);
-  rule.setStyle(ck.PaintStyle.Stroke);
-  rule.setStrokeWidth(line);
-  rule.setColor(ck.Color(RULE[0], RULE[1], RULE[2], 1));
-  const side = size - 2 * pad;
-  c.drawRect(ck.LTRBRect(pad + line / 2, pad + line / 2, size - pad - line / 2, size - pad - line / 2), rule);
-  const ink = new ck.Paint();
-  ink.setAntiAlias(true);
-  ink.setColor(ck.Color(INK[0], INK[1], INK[2], 1));
+  c.clear(ck.TRANSPARENT);
+  const box = ck.LTRBRect(0, 0, size, size);
+  const shape = ck.RRectXY(box, tile ? size * ROUND : 0, tile ? size * ROUND : 0);
+  const fill = (stops: Stop[], y0: number, y1: number) => {
+    const { colors, pos } = ckStops(stops);
+    const paint = new ck.Paint();
+    paint.setAntiAlias(true);
+    paint.setShader(ck.Shader.MakeLinearGradient([0, y0], [0, y1], colors, pos, ck.TileMode.Clamp));
+    return paint;
+  };
+  const body = fill(BODY, 0, size);
+  c.drawRRect(shape, body);
+  const edge = fill(EDGE, 0, size);
+  c.drawRRect(shape, edge);
+  const at = place(size, art);
   const p = ck.Path.MakeFromSVGString(bian)!;
-  // the em box runs from -880 to 120 in y down; the glyph fills the cell less a margin
-  const inner = side - 2 * line;
-  const k = (inner * 0.86) / 1000;
   c.save();
-  c.translate(pad + line + (inner - 1000 * k) / 2, pad + line + (inner - 1000 * k) / 2 + 880 * k);
-  c.scale(k, k);
-  c.drawPath(p, ink);
+  c.translate(at.x, at.y);
+  c.scale(at.k, at.k);
+  const face = fill(FACE, INK_BOX.y, INK_BOX.y + INK_BOX.h);
+  c.drawPath(p, face);
   c.restore();
   const img = surface.makeImageSnapshot();
   const png = img.encodeToBytes()!;
-  img.delete();
-  p.delete();
+  for (const x of [img, p, body, edge, face]) x.delete();
   surface.delete();
   return png;
 }
@@ -103,19 +131,26 @@ function ico(pngs: [number, Uint8Array][]): Uint8Array {
   return out;
 }
 
-writeFileSync("public/favicon.ico", ico([16, 32, 48].map((s) => [s, iconPNG(s, 0, Math.max(1, s / 16))])));
-writeFileSync("public/apple-touch-icon.png", iconPNG(180, 22, 4));
-writeFileSync("public/icon-192.png", iconPNG(192, 16, 4));
-writeFileSync("public/icon-512.png", iconPNG(512, 40, 10));
-// a maskable icon keeps its art inside the middle 80 percent
-writeFileSync("public/icon-maskable-512.png", iconPNG(512, 96, 10));
+writeFileSync("public/favicon.ico", ico([16, 32, 48].map((s) => [s, iconPNG(s, { tile: true, art: 0.76 })])));
+// iOS rounds the touch icon itself and fills a clear corner with black, so it fills its square
+writeFileSync("public/apple-touch-icon.png", iconPNG(180, { tile: false }));
+writeFileSync("public/icon-192.png", iconPNG(192, { tile: true }));
+writeFileSync("public/icon-512.png", iconPNG(512, { tile: true }));
+writeFileSync("public/icon-maskable-512.png", iconPNG(512, { tile: false, art: MASKABLE_ART }));
 
-const hex = (c: number[]) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+const svgStops = (stops: Stop[]) =>
+  stops.map(([o, c, a]) => `<stop offset="${o}" stop-color="${c}"${a < 1 ? ` stop-opacity="${a}"` : ""}/>`).join("");
+const R = 1000 * ROUND;
+const svgAt = place(1000, 0.76);
+const fmt = (n: number) => +n.toFixed(2);
 writeFileSync(
   "public/favicon.svg",
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><rect width="1000" height="1000" fill="${hex(PAPER)}"/>` +
-    `<rect x="31" y="31" width="938" height="938" fill="none" stroke="${hex(RULE)}" stroke-width="62"/>` +
-    `<path transform="translate(${(1000 - 806) / 2 + 0} ${(1000 - 806) / 2 + 880 * 0.806}) scale(0.806)" fill="${hex(INK)}" d="${bian}"/></svg>\n`,
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><defs>` +
+    `<linearGradient id="b" x2="0" y2="1">${svgStops(BODY)}</linearGradient>` +
+    `<linearGradient id="e" x2="0" y2="1">${svgStops(EDGE)}</linearGradient>` +
+    `<linearGradient id="f" x2="0" y2="1">${svgStops(FACE)}</linearGradient></defs>` +
+    `<rect width="1000" height="1000" rx="${R}" fill="url(#b)"/><rect width="1000" height="1000" rx="${R}" fill="url(#e)"/>` +
+    `<path transform="translate(${fmt(svgAt.x)} ${fmt(svgAt.y)}) scale(${fmt(svgAt.k)})" fill="url(#f)" d="${bian}"/></svg>\n`,
 );
 
 console.log("mark and icons written");

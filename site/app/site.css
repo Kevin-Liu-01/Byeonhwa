@@ -1,8 +1,8 @@
 /* Byeonhwa is a type case: one sort of type metal for every glyph of the font, filling the
    screen in a dark workshop under one lamp (components/Case.tsx). The bench's controls float
    over it on slips of paper: the fonts to cast from, the count of a run, and the proof of a
-   sort held up. What is chosen or cast is type metal, like the sorts: the mark, the font and
-   view chosen, and the font a run casts. The accent is the colour of the metal as it is
+   sort held up. What is chosen or cast is type metal, like the sorts: the font and view chosen,
+   and the font a run casts. The accent is the colour of the metal as it is
    cast, so it marks what Byeonhwa is doing now. The page's type is IBM Plex: Sans for the
    interface and Mono for numbers. */
 :root {
@@ -116,7 +116,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .links .repo { width: 32px; }
 .links .repo svg { width: 17px; height: 17px; fill: currentColor; }
 @media (hover: hover) { .links a:hover { background: var(--hover); color: var(--ink); } }
-.logo { display: block; height: 1.5em; width: auto; overflow: visible; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.5)) drop-shadow(0 3px 6px rgb(0 0 0 / 0.25)); }
+.logo { display: block; height: 1.45em; width: auto; fill: currentColor; overflow: visible; }
+.logo-cell { fill: none; stroke: currentColor; stroke-opacity: 0.4; stroke-width: 56; }
 
 /* anything pressed gives under the finger, quickly, and comes back more slowly */
 @media (prefers-reduced-motion: no-preference) {
