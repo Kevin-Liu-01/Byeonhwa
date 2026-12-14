@@ -1,12 +1,13 @@
 // The view of the case: a camera circling a point on the case at a yaw, a pitch and a
 // distance. Each follows its goal on a critically damped spring, so a move starts and ends at
-// rest and a new goal bends the motion without a jump. A person's hands move it on a stiff
-// spring, and the page's own moves on softer ones.
+// rest and a new goal bends the motion without a jump. A held pointer moves it on a stiff
+// spring that keeps up with the pointer, the wheel and the keys on a softer one, and the page's
+// own moves on softer ones still.
 //
-// A drag slides the case under the pointer, keeping the point grabbed under it, and a drag let
-// go while moving glides on. A drag with the right button, or with Shift, Option or Control
-// held, turns the view all the way round and tilts it from straight down to the height of the
-// type. Two fingers on a trackpad look around, and a pinch or a mouse wheel comes nearer or
+// A drag slides the case under the pointer, keeping the point grabbed under it. Let go, the
+// view glides on at the speed it moved and slows. A drag with the right button, or with Shift,
+// Option or Control held, turns the view all the way round and tilts it from straight down to
+// the height of the type. Two fingers on a trackpad look around, and a pinch or a mouse wheel comes nearer or
 // farther toward the point under the pointer. On a screen one finger slides the case, and two
 // pinch, twist to turn, and tilt as they move up or down together. The arrow keys move the
 // view, with Shift they turn it, and + and - bring it nearer or farther.
@@ -18,22 +19,23 @@ export type Limits = { x: Range; z: Range; yaw: Range; pitch: Range; dist: Range
 
 const KEYS = ["x", "z", "yaw", "pitch", "dist"] as const;
 const clamp = (v: number, [a, b]: Range) => Math.min(b, Math.max(a, v));
-/** The spring a person's hands move the view on: it settles in about a third of a second. */
+/** The spring the wheel and the keys move the view on: it settles in about a third of a second. */
 const HANDS = 14;
-/** How long a let-go drag takes to lose two thirds of its speed, in seconds. */
-const GLIDE = 0.25;
-/** The fastest a let-go drag glides, in pixels a second. */
-const FLING = 1500;
-
-type Drift = { kind: "turn" | "pan"; vx: number; vy: number; h: number; fov: number };
+/** The spring a held pointer moves the view on, so the case keeps up with the pointer. */
+const GRIP = 40;
+/** How long a let-go view takes to lose two thirds of its speed, in seconds. */
+const GLIDE = 0.4;
 
 export class Orbit {
   now: Pose;
   goal: Pose;
   private vel: Pose = { x: 0, z: 0, yaw: 0, pitch: 0, dist: 0 };
-  private drift: Drift | null = null;
+  /** While the view glides, the rate each axis slows at, per second. */
+  private glide: Pose | null = null;
   /** The spring's natural frequency, per second: a move settles in about 5 / omega seconds. */
   omega = HANDS;
+  /** The spring a person's next move goes on. */
+  grip = HANDS;
   /** When a person last moved the view, on the performance clock. */
   touched = -1e9;
 
@@ -45,14 +47,13 @@ export class Orbit {
     this.goal = { ...pose };
   }
 
-  /** Sends the view toward `p` on a spring of `omega`, or puts it there at once. A move the
-   * page sets going ends a glide. */
+  /** Sends the view toward `p` on a spring of `omega`, or puts it there at once. */
   to(p: Partial<Pose>, how: { now?: boolean; omega?: number } = {}) {
     Object.assign(this.goal, p);
     for (const k of KEYS) this.goal[k] = clamp(this.goal[k], this.limits[k]);
     if (how.omega) {
       this.omega = how.omega;
-      this.drift = null;
+      this.glide = null;
     }
     if (how.now) {
       this.now = { ...this.goal };
@@ -67,39 +68,40 @@ export class Orbit {
     return yaw + turn * Math.round((this.now.yaw - yaw) / turn);
   }
 
-  /** A person takes the view: a move the page set going stops where it is, on the hands'
-   * spring, keeping its speed so it comes to rest instead of halting. */
+  /** A person takes the view on the spring `grip`: a move the page set going, or a glide,
+   * stops where it is, keeping its speed so it comes to rest instead of halting. */
   grab() {
-    if (this.omega >= HANDS) return;
-    this.goal = { ...this.now };
-    this.omega = HANDS;
+    if (this.omega < HANDS) this.goal = { ...this.now };
+    this.omega = this.grip;
+    this.glide = null;
   }
 
   /** Stops a glide, as when a finger comes down again. */
   hold() {
-    this.drift = null;
+    if (this.glide) this.grab();
   }
 
-  /** Lets a drag go at (vx, vy) pixels a second, so the view glides on and slows. */
-  fling(kind: Drift["kind"], vx: number, vy: number, h: number, fov: number) {
-    const v = Math.hypot(vx, vy), k = Math.min(1, FLING / Math.max(v, 1));
-    this.drift = v > 60 ? { kind, vx: vx * k, vy: vy * k, h, fov } : null;
+  /** Lets the view go, so it glides on at the speed it moves and slows by two thirds every
+   * GLIDE seconds. A spring of 1 / GLIDE whose goal lies GLIDE seconds of that speed ahead
+   * moves exactly so, from the speed it has, with no jump. */
+  fling() {
+    const g = { ...this.now };
+    for (const k of KEYS) g[k] += this.vel[k] * GLIDE;
+    this.to(g, { omega: 1 / GLIDE });
+    // an axis whose glide would pass its limit slows sooner, on a spring that stops it there
+    const rate = {} as Pose;
+    for (const k of KEYS) {
+      const d = this.goal[k] - this.now[k], v = this.vel[k];
+      rate[k] = d * v >= 0 && Math.abs(v * GLIDE) > Math.abs(d) ? Math.abs(v) / Math.max(Math.abs(d), 1e-9) : 1 / GLIDE;
+    }
+    this.glide = rate;
   }
 
   /** Moves the view `dt` seconds along its spring; returns whether it still moves. */
   step(dt: number) {
-    const d = this.drift;
-    if (d) {
-      if (d.kind === "turn") this.turn(d.vx * dt, d.vy * dt);
-      else this.pan(d.vx * dt, d.vy * dt, d.h, d.fov);
-      const k = Math.exp(-dt / GLIDE);
-      d.vx *= k;
-      d.vy *= k;
-      if (Math.hypot(d.vx, d.vy) < 12) this.drift = null;
-    }
-    const w = this.omega, e = Math.exp(-w * dt);
-    let moving = this.drift !== null;
+    let moving = false;
     for (const k of KEYS) {
+      const w = this.glide ? this.glide[k] : this.omega, e = Math.exp(-w * dt);
       const x = this.now[k] - this.goal[k], v = this.vel[k];
       // close enough, and slow enough, that the rest of the way is under a pixel
       const eps = k === "yaw" || k === "pitch" ? 4e-4 : 8e-3;
@@ -199,8 +201,6 @@ export function hands(el: HTMLElement, orbit: Orbit, fov: () => number, on: Hand
   let start: { x: number; y: number; id: number } | null = null;
   let travelled = 0;
   let turning = false;
-  // the last moments of a one-finger drag, so a drag let go while moving glides on
-  let trail: { t: number; dx: number; dy: number }[] = [];
   // a trackpad's two-finger swipe looks around, and a mouse wheel zooms; a burst of wheel
   // events keeps the reading of its first
   let wheelKind: "look" | "zoom" = "zoom";
@@ -221,9 +221,9 @@ export function hands(el: HTMLElement, orbit: Orbit, fov: () => number, on: Hand
   const pointerdown = (e: PointerEvent) => {
     if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2) return;
     el.setPointerCapture(e.pointerId);
+    orbit.grip = GRIP;
     orbit.hold();
     down.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    trail = [];
     if (down.size === 1) {
       start = { x: e.clientX, y: e.clientY, id: e.pointerId };
       travelled = 0;
@@ -258,8 +258,6 @@ export function hands(el: HTMLElement, orbit: Orbit, fov: () => number, on: Hand
     } else if (travelled > 4) {
       if (turning) orbit.turn(dx, dy);
       else orbit.slide(norm(was.x, was.y), norm(e.clientX, e.clientY), el.clientWidth, el.clientHeight, fov());
-      trail.push({ t: e.timeStamp, dx, dy });
-      while (trail.length && e.timeStamp - trail[0].t > 90) trail.shift();
     }
     down.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (travelled > 4) {
@@ -275,14 +273,10 @@ export function hands(el: HTMLElement, orbit: Orbit, fov: () => number, on: Hand
     if (start && start.id === e.pointerId && travelled <= 4) {
       const [nx, ny] = norm(e.clientX, e.clientY);
       on.tap(nx, ny);
-    } else if (one && e.type === "pointerup" && trail.length > 1 && e.timeStamp - trail[trail.length - 1].t < 50) {
-      // a drag let go while it moves glides on at its speed
-      const span = Math.max(16, e.timeStamp - trail[0].t) / 1000;
-      const sx = trail.reduce((s, p) => s + p.dx, 0) / span, sy = trail.reduce((s, p) => s + p.dy, 0) / span;
-      orbit.fling(turning ? "turn" : "pan", sx, sy, el.clientHeight, fov());
+    } else if (one && e.type === "pointerup") {
+      orbit.fling();
       on.moved();
     }
-    trail = [];
     start = null;
   };
   const leave = (e: PointerEvent) => {
@@ -290,6 +284,7 @@ export function hands(el: HTMLElement, orbit: Orbit, fov: () => number, on: Hand
   };
   const wheel = (e: WheelEvent) => {
     e.preventDefault();
+    orbit.grip = HANDS;
     orbit.hold();
     orbit.grab();
     if (e.timeStamp - wheelAt > 250) {
@@ -323,6 +318,7 @@ export function hands(el: HTMLElement, orbit: Orbit, fov: () => number, on: Hand
     const m = moves[e.key];
     if (!m) return;
     e.preventDefault();
+    orbit.grip = HANDS;
     m();
     touch();
   };
