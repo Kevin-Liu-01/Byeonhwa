@@ -27,6 +27,7 @@ const FLOOR = 1.4; // how far below the type the bench is
 const QUAD = -0.3; // a quad stands lower than type, so it never prints
 const LIFT = 0.12; // the sort under the pointer lifts this far
 const PICKED = 1.25; // and a picked sort this far
+const HOLD_PITCH = 1.38; // a sort held up is seen from nearly straight above, where its glyph reads best
 // a sort's spring: its stiffness, and a damping a little under critical; a sort picked up or
 // put back moves on a softer one, so it is lifted rather than flicked
 const K = 230;
@@ -37,7 +38,7 @@ const LAMP_K = 0.08;
 export const FOV = 0.5;
 const CAST_MS = 2600; // a cast's whole motion, from rising molten to its glyph's last smoulder
 const FACE_AT = 140; // ms into a cast when its new face lands, the metal at its hottest
-const SPARKS = 1024; // sparks alive at once, at most
+const SPARKS = 2048; // sparks and embers alive at once, at most
 // the springs of the page's own moves (orbit.ts): the opening tilt, the casting followed, the
 // whole case when a run ends, a sort held up and the way back from it, and the turn to look
 // down under the about sheet
@@ -118,6 +119,8 @@ uniform sampler2D uFaces;
 uniform sampler2DShadow uShadow;
 uniform float uCols, uCell, uFocus, uAperture, uFogNear, uFogFar, uHeatPow, uTexel, uT;
 uniform vec3 uLight, uEye, uLamp, uHeatPos, uBack, uPool;
+uniform vec4 uHold; // the held sort's face, and how strongly it burns
+uniform float uHoldSlot;
 out vec4 o;
 float hash(vec2 q) { return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 q) {
@@ -178,6 +181,7 @@ void main() {
   // it creeps across the faces
   bool hot = vPow > 0.0 && vAge > -500.0 && vAge < ${CAST_MS + 2000}.0;
   float age = hot ? vAge + (noise(vW.xz * 0.9 + 4.0) - 0.5) * 320.0 + (noise(vW.xz * 3.1) - 0.5) * 140.0 : vAge;
+  bool held = uHold.w > 0.0 && abs(vMeta.x - uHoldSlot) < 0.5;
   if (vMeta.x < -1.5) {
     // the bench: dark oiled wood, its grain running across
     float g = noise(vec2(vW.x * 0.22, vW.z * 5.0)) * 0.6 + noise(vec2(vW.x * 1.1, vW.z * 19.0)) * 0.4;
@@ -207,6 +211,13 @@ void main() {
       float glyph = burn(landed ? age * 0.7 : age) * vPow * (0.8 + 0.45 * faceAt(a, 3.0));
       fire = glow(mix(lava(vW.xz, field, seed, 1.0), lava(vW.xz, glyph, seed, 0.35), smoothstep(0.3, 0.7, mask)));
     }
+    // a sort held up burns on as an ember, breathing: its glyph glows gold and its face glows
+    // in the cracks of a dark skin
+    if (held) {
+      float g = smoothstep(0.3, 0.7, mask);
+      float k = uHold.w * (0.8 + 0.2 * sin(uT * 0.0021 + seed * 6.0));
+      fire += glow(lava(vW.xz, k * mix(0.3, 0.72 * (0.8 + 0.45 * faceAt(a, 3.0)), g), seed, mix(1.0, 0.4, g)));
+    }
     float e = 1.0 / (uCell * uCols);
     float hx = (faceAt(a + vec2(e, 0.0), 0.6) - faceAt(a - vec2(e, 0.0), 0.6)) * f;
     float hz = (faceAt(a + vec2(0.0, e), 0.6) - faceAt(a - vec2(0.0, e), 0.6)) * f;
@@ -229,6 +240,12 @@ void main() {
     F0 = mix(F0, metal * 0.06, raw);
     shine = mix(shine, 10.0, raw);
     refl = mix(refl, 0.04, raw);
+    // a sort held up dulls under its heat, so its fire shows
+    if (held) {
+      albedo *= 1.0 - 0.7 * uHold.w;
+      F0 *= 1.0 - 0.75 * uHold.w;
+      refl *= 1.0 - 0.8 * uHold.w;
+    }
   } else {
     // the body's sides, darker the deeper they stand among their neighbours, with the nick a
     // founder cuts across the front of a sort
@@ -239,7 +256,8 @@ void main() {
     albedo = metal * 0.45 * (1.0 - nick * 0.7);
     F0 = metal * 0.6; shine = 30.0; refl = 0.35 * (1.0 - nick);
     // the sides run cooler than the face, so each sort keeps its form
-    if (hot) fire = glow(lava(vec2(vW.x + vW.z, vW.y * 1.5), burn(age) * vPow, seed, 1.0)) * 0.32 * mix(0.4, 1.0, smoothstep(vTop - 1.0, vTop, vW.y));
+    float sideHeat = (hot ? burn(age) * vPow : 0.0) + (held ? uHold.w * 0.45 : 0.0);
+    fire = glow(lava(vec2(vW.x + vW.z, vW.y * 1.5), sideHeat, seed, 1.0)) * 0.32 * mix(0.4, 1.0, smoothstep(vTop - 1.0, vTop, vW.y));
   }
   float sh = shadowAt(N, L);
   float diff = max(dot(N, L), 0.0) * sh;
@@ -259,6 +277,12 @@ void main() {
   float dd = dot(dh, dh);
   float flame = 0.78 + 0.34 * noise(vec2(uT * 0.008, 3.7)) + 0.12 * noise(vec2(uT * 0.031, 9.1));
   col += (albedo + F0 * 0.6) * vec3(1.0, 0.34, 0.07) * uHeatPow * flame * max(dot(N, dh * inversesqrt(dd)), 0.0) / (1.0 + dd * 0.3) * ao;
+  // and a sort held up lights the type under it
+  if (uHold.w > 0.0 && !held) {
+    vec3 dk = uHold.xyz - vW;
+    float dk2 = dot(dk, dk);
+    col += (albedo + F0 * 0.6) * vec3(1.0, 0.3, 0.06) * uHold.w * 0.7 * flame * max(dot(N, dk * inversesqrt(dk2)), 0.0) / (1.0 + dk2 * 0.9) * ao;
+  }
   col += fire;
   float dist = length(uEye - vW);
   col = mix(col, uBack, smoothstep(uFogNear, uFogFar, dist));
@@ -285,7 +309,7 @@ void main() {
   vec3 q;
   if (b.w < 0.0) {
     float up = (1.0 - exp(-0.7 * t)) / 0.7;
-    q = a.xyz + b.xyz * up + vec3(sin(t * (1.1 + vSeed) + vSeed * 6.28), 0.0, cos(t * (0.9 + vSeed) + vSeed * 9.0)) * 0.3 * t;
+    q = a.xyz + b.xyz * up + vec3(sin(t * (1.1 + vSeed) + vSeed * 6.28), 0.0, cos(t * (0.9 + vSeed) + vSeed * 9.0)) * 0.35 * t;
   } else {
     // the air slows it, and it falls
     float s = (1.0 - exp(-1.6 * t)) / 1.6;
@@ -293,7 +317,7 @@ void main() {
   }
   vec4 c = uVP * vec4(q, 1.0);
   gl_Position = c;
-  gl_PointSize = b.w < 0.0 ? clamp(uH * 0.02 / (uTan * c.w), 1.2, uH * 0.005) : clamp(uH * 0.034 / (uTan * c.w) * (1.0 - vAge * 0.5), 1.5, uH * 0.009);
+  gl_PointSize = b.w < 0.0 ? clamp(uH * 0.08 / (uTan * c.w) * (0.7 + 0.6 * vSeed), 4.0, uH * 0.022) : clamp(uH * 0.034 / (uTan * c.w) * (1.0 - vAge * 0.5), 1.5, uH * 0.009);
 }`;
 
 const SPARK_FS = `#version 300 es
@@ -303,10 +327,13 @@ out vec4 o;
 void main() {
   vec2 d = gl_PointCoord - 0.5;
   if (vEmber > 0.5) {
-    float k = exp(-dot(d, d) * 10.0) * smoothstep(0.0, 0.08, vAge) * (1.0 - smoothstep(0.45, 1.0, vAge));
-    float fl = 0.55 + 0.45 * sin(vAge * 47.0 + vSeed * 31.0) * sin(vAge * 23.0 + vSeed * 17.0);
-    vec3 c = mix(vec3(1.0, 0.58, 0.18), vec3(0.75, 0.1, 0.02), smoothstep(0.1, 0.9, vAge));
-    o = vec4(c * k * fl * 1.8, 0.0);
+    // a hot core in a soft halo
+    float r2 = dot(d, d);
+    float k = (exp(-r2 * 22.0) + 0.4 * exp(-r2 * 6.0)) * smoothstep(0.0, 0.06, vAge) * (1.0 - smoothstep(0.55, 1.0, vAge));
+    float fl = 0.65 + 0.35 * sin(vAge * 47.0 + vSeed * 31.0) * sin(vAge * 23.0 + vSeed * 17.0);
+    vec3 c = mix(vec3(1.0, 0.72, 0.36), vec3(1.0, 0.36, 0.06), smoothstep(0.05, 0.5, vAge));
+    c = mix(c, vec3(0.7, 0.08, 0.02), smoothstep(0.5, 1.0, vAge));
+    o = vec4(c * k * fl * 4.5, 0.0);
     return;
   }
   float k = exp(-dot(d, d) * 14.0) * (1.0 - smoothstep(0.45, 1.0, vAge));
@@ -509,6 +536,7 @@ export class TypeCase {
   private casts: { i: number; at: number }[] = []; // recent casts, for the heat they give off
   private heat = { x: 0, z: 0, pow: 0 };
   private haze = 0; // how much the air shimmers, while anything is cast
+  private glowing = { slot: -1, pow: 0, embers: 0 }; // the sort held up, burning as an ember
   private pour: { slot: number; paint: Paint }[] = []; // glyphs waiting to be cast, a few a frame
   private credit = 0; // casts the pour may start, carried between frames so the stream stays even
   private pen: CanvasRenderingContext2D; // where a face is painted on its way into the atlas
@@ -799,7 +827,7 @@ export class TypeCase {
     const { x0, x1, z0, z1 } = this.layout.bounds;
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, r = Math.hypot((x1 - x0) / 2, (z1 - z0) / 2);
     const t = performance.now() - this.t0 + 120;
-    const embers = Math.min(SPARKS * 0.6, sorts.length / 8) / sorts.length;
+    const embers = Math.min(SPARKS * 0.6, sorts.length / 3) / sorts.length;
     sorts.forEach((s, i) => {
       if (s.quad || this.meta[i * 4 + 3] < 1e11) return;
       const d = Math.hypot(s.x - cx, s.z - cz) / r;
@@ -894,16 +922,16 @@ export class TypeCase {
       this.sparkUntil = Math.max(this.sparkUntil, now + 260 + life);
       this.sparkDirty = true;
     }
-    if (Math.random() < want / 4) this.ember(s.x, s.z, T + 300 + Math.random() * 500);
+    for (let e = want / 2; e > 0; e--) if (Math.random() < e) this.ember(s.x, s.z, T + 300 + Math.random() * 500);
   }
 
-  /** An ember lifted off hot metal near (x, z), born at `T` on the case's clock: it rises
+  /** An ember lifted off hot metal near (x, y, z), born at `T` on the case's clock: it rises
    * slowly on the heat, wandering, and goes out. */
-  private ember(x: number, z: number, T: number) {
-    const o = this.sparkNext * 8, a = Math.random() * Math.PI * 2, sp = 0.05 + Math.random() * 0.2;
-    const life = 1600 + Math.random() * 2000;
-    this.sparks.set([x + (Math.random() - 0.5) * 0.8, 0.95, z + (Math.random() - 0.5) * 0.8, T,
-      Math.cos(a) * sp, 0.9 + Math.random() * 1.4, Math.sin(a) * sp, -life], o);
+  private ember(x: number, z: number, T: number, y = 0.95, spread = 0.8) {
+    const o = this.sparkNext * 8, a = Math.random() * Math.PI * 2, sp = 0.05 + Math.random() * 0.25;
+    const life = 2200 + Math.random() * 2400;
+    this.sparks.set([x + (Math.random() - 0.5) * spread, y, z + (Math.random() - 0.5) * spread, T,
+      Math.cos(a) * sp, 1.2 + Math.random() * 1.8, Math.sin(a) * sp, -life], o);
     this.sparkNext = (this.sparkNext + 1) % SPARKS;
     this.sparkUntil = Math.max(this.sparkUntil, this.t0 + T + life);
     this.sparkDirty = true;
@@ -943,7 +971,7 @@ export class TypeCase {
   /** The views. Along looks low across the rows from over the hanzi, top looks straight down
    * where the view is, square to the case, low stands among the type where the view is, and
    * whole shows the whole case; along, low and whole turn to BEARING. Cast follows the casting
-   * in the view chosen, and sort comes to a sort held up. While a sort is held a named view is
+   * in the view chosen, and sort looks down on a sort held up. While a sort is held a named view is
    * kept for when it is put back. */
   look(name: View | "cast" | "sort", at?: { x: number; z: number }, how: { now?: boolean; omega?: number } = {}) {
     const { x0, x1, z0, z1 } = this.layout.bounds;
@@ -951,13 +979,14 @@ export class TypeCase {
     const g = this.orbit.goal;
     const square = this.orbit.near(0), slant = this.orbit.near(BEARING);
     // how far the view aims right of a held sort, and toward the eye, in the view's own bearing
-    const side = tall ? 0 : 0.8, near = (tall ? 1.2 : 0) - PICKED / Math.tan(0.62);
-    // the casting seen the way the chosen view sees the case
+    const side = tall ? 0 : 0.8, near = (tall ? 1.2 : 0) - PICKED / Math.tan(HOLD_PITCH);
+    // the casting seen the way the chosen view sees the case, from high enough to read the glyphs
+    // as they are cast, unless the person chose to stand low
     const chase: Record<View, { pitch: number; dist: number }> = {
-      along: { pitch: 0.62, dist: tall ? 30 : 26 },
+      along: { pitch: 0.95, dist: tall ? 30 : 26 },
       top: { pitch: Math.PI / 2, dist: tall ? 44 : 34 },
       low: { pitch: 0.16, dist: tall ? 20 : 16 },
-      whole: { pitch: 0.62, dist: tall ? 30 : 26 },
+      whole: { pitch: 0.95, dist: tall ? 30 : 26 },
     };
     const poses: Record<typeof name, Pose> = {
       along: tall ? { x: x0 + 15, z: z1 - 14, yaw: slant, pitch: 0.42, dist: 26 } : { x: x0 + 17.6, z: z1 - 16, yaw: slant, pitch: 0.34, dist: 24 },
@@ -974,7 +1003,7 @@ export class TypeCase {
       cast: { x: at?.x ?? g.x, z: at?.z ?? g.z, yaw: g.yaw, ...chase[this.mode] },
       // the held sort's face sits clear of the proof: left of it on a wide screen, above it on a
       // tall one
-      sort: { x: (at?.x ?? 0) + Math.cos(g.yaw) * side + Math.sin(g.yaw) * near, z: (at?.z ?? 0) - Math.sin(g.yaw) * side + Math.cos(g.yaw) * near, yaw: g.yaw, pitch: 0.62, dist: tall ? 10 : 8 },
+      sort: { x: (at?.x ?? 0) + Math.cos(g.yaw) * side + Math.sin(g.yaw) * near, z: (at?.z ?? 0) - Math.sin(g.yaw) * side + Math.cos(g.yaw) * near, yaw: g.yaw, pitch: HOLD_PITCH, dist: tall ? 10.5 : 8.5 },
     };
     const omega = how.omega ?? { top: W_CHOSEN, along: W_BACK, low: W_CHOSEN, whole: W_WHOLE, cast: W_FOLLOW, sort: W_SORT }[name];
     if (name !== "sort" && this.picked >= 0) {
@@ -1059,7 +1088,8 @@ export class TypeCase {
     return i < 0 ? -1 : this.layout.sorts[i].slot;
   }
 
-  /** Lifts the sort holding `slot` out of the case and brings the view to it, or sets it back. */
+  /** Lifts the sort holding `slot` out of the case, where it burns as an ember, and brings the
+   * view over it to look down on its glyph; or sets it back. */
   hold(slot: number | null) {
     const i = slot === null ? -1 : (this.bySlot.get(slot) ?? -1);
     if (i === this.picked) return;
@@ -1233,6 +1263,17 @@ export class TypeCase {
     this.haze += ((t < this.until ? 1 : 0) - this.haze) * 0.04;
     if (this.haze > 0.01) busy = true;
     else this.haze = 0;
+    // a sort held up catches and burns as an ember, lifting embers of its own, and dies down
+    // when it is put back
+    const g = this.glowing, holding = this.picked >= 0 && !this.still;
+    if (holding) g.slot = this.layout.sorts[this.picked].slot;
+    g.pow += ((holding ? 1 : 0) - g.pow) * (holding ? 0.05 : 0.08);
+    if (g.pow > 0.005) busy = true;
+    else g.pow = 0;
+    if (holding && g.pow > 0.3) {
+      const s = this.layout.sorts[this.picked];
+      for (g.embers += dt * 9; g.embers >= 1; g.embers--) this.ember(s.x, s.z, t - this.t0, this.cur[this.picked] + 0.1, 0.7);
+    }
     if (this.follow && hp > 0) this.chase(t, dt);
     else this.aim.on = false;
     let moved = false;
@@ -1401,6 +1442,9 @@ export class TypeCase {
     gl.uniform1f(this.loc(b, "uTexel"), 1 / SHADOW);
     gl.uniform1f(this.loc(b, "uHeatPow"), this.heat.pow);
     gl.uniform3fv(this.loc(b, "uHeatPos"), [this.heat.x, 0.9, this.heat.z]);
+    const gi = this.bySlot.get(this.glowing.slot), gs = gi === undefined ? null : this.layout.sorts[gi];
+    gl.uniform4fv(this.loc(b, "uHold"), gs ? [gs.x, this.cur[gi!] + 0.2, gs.z, this.glowing.pow] : [0, 0, 0, 0]);
+    gl.uniform1f(this.loc(b, "uHoldSlot"), this.glowing.slot);
     gl.uniform3fv(this.loc(b, "uLight"), this.light);
     gl.uniform3fv(this.loc(b, "uEye"), eye);
     gl.uniform3fv(this.loc(b, "uLamp"), [1.0, 0.9, 0.78]);
