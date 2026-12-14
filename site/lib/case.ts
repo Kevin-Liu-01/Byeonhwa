@@ -38,8 +38,10 @@ const CAST_MS = 1700; // a cast's whole motion, from rising molten to its glyph'
 const FACE_AT = 140; // ms into a cast when its new face lands, the metal at its hottest
 const SPARKS = 1024; // sparks alive at once, at most
 // the springs of the page's own moves (orbit.ts): the opening tilt, the casting followed, the
-// whole case when a run ends, a sort held up and the way back from it
+// whole case when a run ends, a sort held up and the way back from it, and the turn to look
+// down under the about sheet
 const W_OPEN = 1.15;
+const W_PRESS = 3.2;
 const W_FOLLOW = 1.6;
 const LEAD = 2 / W_FOLLOW; // a spring this stiff trails a steady sweep by this many seconds of it
 const W_WHOLE = 1.4;
@@ -451,6 +453,8 @@ export class TypeCase {
   // where the view goes when a held sort is put back: a named view, framed for the screen as
   // it is then, or the pose it left
   private back: { name?: View; pose: Pose } | null = null;
+  // where the view was when the about sheet was laid on the case, while it lies there
+  private pressed: { pose: Pose; mode: View; kept: boolean; opening: boolean } | null = null;
   private focus = 0; // where the lens is focused, as a distance from the eye
   // where the casting is headed: its heat, and how fast that moves while it sweeps a tray
   private aim = { x: 0, z: 0, vx: 0, vz: 0, calm: 0, on: false };
@@ -898,9 +902,33 @@ export class TypeCase {
   /** The view when a run ends: the whole case, unless a person chose to look down or from low,
    * or has the view in hand. */
   finish() {
+    if (this.pressed) return;
     const free = this.orbit.touched > this.modeAt;
     if (free && performance.now() - this.orbit.touched < 3500) return;
     this.look(!free && (this.mode === "top" || this.mode === "low") ? this.mode : "whole");
+  }
+
+  /** Lays the about sheet on the case, or lifts it. The view turns to look straight down where
+   * it is and the casting is not followed. When the sheet lifts the view goes back where it
+   * was, and an opening cut short goes on to the slanted view it was headed for. */
+  press(on: boolean) {
+    if (on === (this.pressed !== null)) return;
+    if (on) {
+      this.pressed = { pose: { ...this.orbit.goal }, mode: this.mode, kept: this.kept, opening: this.opening };
+      this.opening = false;
+      this.look("top", undefined, { omega: W_PRESS });
+    } else {
+      const p = this.pressed!;
+      this.pressed = null;
+      if (p.opening) this.look("along", undefined, { omega: W_OPEN });
+      else if (p.kept) this.look(p.mode, undefined, { omega: W_BACK });
+      else {
+        this.orbit.to(p.pose, { omega: W_BACK, now: this.still });
+        this.mode = p.mode;
+        this.orbit.touched = performance.now();
+      }
+    }
+    this.wake();
   }
 
   /** Whether the view rests where the page last sent it, untouched since. */
@@ -1165,7 +1193,8 @@ export class TypeCase {
 
   /** Keeps the casting in view: the view aims ahead of the heat by as far as it trails a
    * steady sweep, and aims at the heat itself for a moment after the casting jumps to another
-   * tray, so it glides there once. The view rests while someone turns it or holds a sort. */
+   * tray, so it glides there once. The view rests while someone turns it or holds a sort, and
+   * while the about sheet lies on it. */
   private chase(t: number, dt: number) {
     const a = this.aim, hx = this.heat.x, hz = this.heat.z;
     if (!a.on) Object.assign(a, { x: hx, z: hz, vx: 0, vz: 0, calm: 0, on: true });
@@ -1180,7 +1209,7 @@ export class TypeCase {
       a.vx += (dx / dt - a.vx) * k;
       a.vz += (dz / dt - a.vz) * k;
     }
-    if (t - this.orbit.touched < 3500 || this.picked >= 0 || (this.kept && this.mode === "whole")) return;
+    if (t - this.orbit.touched < 3500 || this.picked >= 0 || this.pressed || (this.kept && this.mode === "whole")) return;
     let lx = a.vx * LEAD, lz = a.vz * LEAD;
     const m = Math.hypot(lx, lz);
     if (m > 12) {

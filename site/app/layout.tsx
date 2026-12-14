@@ -6,6 +6,7 @@ import { join } from "node:path";
 import data from "@/data/port.json";
 import { Logo } from "@/components/Logo";
 import { AUTHOR_URL } from "@/components/JsonLd";
+import { AboutLink } from "@/components/About";
 import "./site.css";
 
 export const viewport: Viewport = {
@@ -46,8 +47,8 @@ const faces = [
   `@font-face { font-family: "Byeonhwa Case"; src: url("${CASE}") format("woff2"); font-display: block; }`,
 ].join("\n");
 
-// the author, linked to his portfolio; the rest of the credit, the licence, is on the controls
-// sheet (components/Help.tsx)
+// the author, linked to his portfolio; the whole credit and the licence are on the about sheet
+// (components/About.tsx)
 const AUTHOR_NAME = "Kevin Liu";
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -68,6 +69,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <h1 className="lede">{data.description}</h1>
           </div>
           <nav className="slip links" aria-label="About">
+            <AboutLink />
             <a className="author" href={AUTHOR_URL} aria-label={`${data.name} is by ${AUTHOR_NAME}`}>
               {AUTHOR_NAME}
             </a>

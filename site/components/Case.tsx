@@ -4,14 +4,15 @@ import { useEffect, useRef } from "react";
 import { FOV, TypeCase } from "@/lib/case";
 import { trays } from "@/lib/trays";
 import { hands } from "@/lib/orbit";
-import { casting, glyphs, held, view, viewing } from "@/lib/cast";
+import { casting, glyphs, held, pressed, view, viewing } from "@/lib/cast";
 
 // The page: a type case holding one sort for every glyph of the font, in three trays. It opens
 // looking straight down on raw metal, and a warm ripple from the middle casts every face in
 // Byeonhwa's port of the first sample (scripts/case-font.ts) while the view tilts and turns to
 // look across the case. A run casts each sort anew the moment a worker draws its glyph, and the view
 // follows the casting. A sort pressed is held up out of the case, and a view chosen on the
-// slip at the left puts any held sort back first. Without WebGL2 the case stays dark and the
+// slip at the left puts any held sort back first, as does the about sheet, under which the case
+// looks straight down. Without WebGL2 the case stays dark and the
 // bench still works.
 
 /** Paints a character white and mirrored into a square of `size` pixels, centred on its ink,
@@ -129,6 +130,10 @@ export default function Case({ order }: { order: string[] }) {
       if (holding) held.send(null);
       tc.choose(v);
     });
+    const unPressed = pressed.on((on) => {
+      if (on && holding) held.send(null);
+      tc.press(on);
+    });
     return () => {
       gone = true;
       ro.disconnect();
@@ -137,6 +142,7 @@ export default function Case({ order }: { order: string[] }) {
       unCasting();
       unHeld();
       unView();
+      unPressed();
       tc.destroy();
     };
   }, [order]);

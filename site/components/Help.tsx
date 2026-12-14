@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import data from "@/data/port.json";
 
 // The controls of the case on a sheet beside the views: what a drag, a press and each key does,
 // with a phone's gestures in place of the mouse's on a touch screen. The button under the views
 // opens it, as do ⌘K (Ctrl K elsewhere) and ?. Escape or a press outside closes it, and a press
-// on the case then does nothing else. Its foot carries the test fonts' licence.
+// on the case then does nothing else.
 
 // how each is done, with the keys in brackets: "Click or [Esc]"
 const MOUSE: [string, string][][] = [
@@ -40,9 +39,6 @@ const TOUCH: [string, string][][] = [
     ["Put it back", "Tap it again"],
   ],
 ];
-
-// the licence: the credit without its first sentence, which names the author at the top
-const LICENCE = data.footer.slice(data.footer.indexOf(". ") + 2);
 
 // the keys whose signs most fonts set too small to read on a key, drawn instead
 const SIGNS: Record<string, string> = {
@@ -155,7 +151,6 @@ export default function Help() {
       <div id="help" className="help" popover="auto" ref={sheet} aria-label="Controls">
         <Rows groups={MOUSE} className="for-mouse" />
         <Rows groups={TOUCH} className="for-touch" />
-        <p className="help-foot">{LICENCE}</p>
       </div>
     </>
   );

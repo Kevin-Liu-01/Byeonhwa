@@ -1,7 +1,8 @@
 // The bench and the case speak through here. The bench sends each glyph a run draws and
 // whether a run is casting; the case casts the glyph's sort anew and follows the casting.
 // Either side may hold a glyph up, or put it back, and both follow. The views ask the case for
-// a view, and the case says which view it shows.
+// a view, and the case says which view it shows. The bench says which font the case is cast
+// in, and the about sheet says when it lies on the case.
 
 export type Cast = { key: string; contours: number[][][]; advance: number };
 /** The views of the case a person may choose. */
@@ -35,3 +36,10 @@ export const held = channel<string | null>(true);
 export const view = channel<View>();
 /** The view the case shows, or null while a person has turned it or holds a sort. */
 export const viewing = channel<View | null>(true);
+
+/** The font the case is cast in: its name, the Latin font it was drawn from as a URL or the
+ * file's bytes, and the font a run wrote, or null for the case's own font. */
+export type Face = { name: string; latin: string | ArrayBuffer; drawn: string | null };
+export const castIn = channel<Face>(true);
+/** Whether the about sheet lies on the case. */
+export const pressed = channel<boolean>(true);

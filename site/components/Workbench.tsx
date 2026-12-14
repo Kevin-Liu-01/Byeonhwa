@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Porter, type Measured, type Written } from "@/lib/porter";
 import type { Anatomy } from "@/lib/byeonhwa/anatomy";
 import BigCell from "./BigCell";
-import { casting, glyphs, held } from "@/lib/cast";
+import { casting, castIn, glyphs, held } from "@/lib/cast";
 
 // The bench under the case: pick a sample or drop a font anywhere, and Byeonhwa casts the case
 // again from it. Workers read the font's Latin letters and draw every glyph, and each glyph
@@ -49,8 +49,10 @@ export default function Workbench({ samples, order }: { samples: Sample[]; order
 
   useEffect(() => {
     porter.current = new Porter(Porter.size());
+    // the case opens cast in the first sample, in its own font
+    castIn.send({ name: samples[0].name, latin: `/samples/${samples[0].file}`, drawn: null });
     return () => porter.current?.dispose();
-  }, []);
+  }, [samples]);
 
   const fail = useCallback((message: string) => {
     setError(message);
@@ -74,6 +76,8 @@ export default function Workbench({ samples, order }: { samples: Sample[]; order
       const p = porter.current;
       if (!p) return;
       const mine = ++runId.current;
+      // the Latin font for the about sheet's specimen, kept before a worker takes the bytes
+      const latin = id === "file" ? bytes.slice(0) : `/samples/${fileName}`;
       setSource({ id, label });
       setError("");
       setMeasured(null);
@@ -122,6 +126,7 @@ export default function Workbench({ samples, order }: { samples: Sample[]; order
             const url = URL.createObjectURL(new Blob([w.bytes as BlobPart], { type: "font/ttf" }));
             setFont({ url, file: w.file });
             setPhase("done");
+            castIn.send({ name: label, latin, drawn: url });
             // the proof steps aside so the finished case shows whole
             proofKey.current = null;
             setProof(null);
