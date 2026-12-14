@@ -5,6 +5,7 @@ import samples from "@/data/samples.json";
 import Case from "@/components/Case";
 import Workbench from "@/components/Workbench";
 import Views from "@/components/Views";
+import Help from "@/components/Help";
 import JsonLd, { CONVERTER, WEBSITE } from "@/components/JsonLd";
 import { pageMeta } from "@/lib/meta";
 
@@ -26,7 +27,10 @@ export default function Page() {
       <JsonLd value={WEBSITE} />
       <JsonLd value={CONVERTER} />
       <Case order={order} />
-      <Views />
+      <div className="side">
+        <Views />
+        <Help />
+      </div>
       <Workbench samples={samples} order={order} />
     </main>
   );

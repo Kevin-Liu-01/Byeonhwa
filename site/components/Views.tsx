@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { held, view, viewing, type View } from "@/lib/cast";
 
-// The views of the case, on a slip at the left edge: across the rows at a slant, straight down, low
+// The views of the case, on a slip at the left edge above the controls (Help.tsx): across the rows at a slant, straight down, low
 // among the type, and the whole case. The view the case shows is pressed; once a person turns the
 // case none is, and one press brings it back. The keys 1 to 4 choose them, and Escape puts a
 // held sort back or else returns to the slanted view.
@@ -43,7 +43,7 @@ export default function Views() {
   }, []);
 
   return (
-    <nav className="views" aria-label="Views of the case">
+    <nav className="slip views" aria-label="Views of the case">
       {VIEWS.map((v, i) => (
         <button key={v.id} type="button" className="view" aria-pressed={shown === v.id} aria-keyshortcuts={String(i + 1)} aria-label={v.name} onClick={() => view.send(v.id)}>
           <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">

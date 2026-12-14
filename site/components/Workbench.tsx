@@ -225,6 +225,31 @@ export default function Workbench({ samples, order }: { samples: Sample[]; order
     return () => ro.disconnect();
   }, [phase, font]);
 
+  // a pick slides under the font the case is cast from, and the row scrolls it into view; it is
+  // placed still the first time, and slides after
+  const fonts = useRef<HTMLDivElement>(null);
+  const placed = useRef(false);
+  useLayoutEffect(() => {
+    const row = fonts.current;
+    if (!row) return;
+    const at = () => row.querySelector<HTMLElement>('.font[aria-pressed="true"]');
+    const place = () => {
+      const on = at();
+      if (on) {
+        row.style.setProperty("--pick-x", `${on.offsetLeft}px`);
+        row.style.setProperty("--pick-w", `${on.offsetWidth}px`);
+      }
+      row.dataset.pick = on ? "on" : "off";
+    };
+    place();
+    if (placed.current) at()?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    else requestAnimationFrame(() => (row.dataset.slide = ""));
+    placed.current = true;
+    const ro = new ResizeObserver(place);
+    ro.observe(row);
+    return () => ro.disconnect();
+  }, [source.id]);
+
   // the glyph as the case's own font sets it; a Japanese form sits at its private-use point
   const face = (key: string) => (key.startsWith("ja:") ? String.fromCharCode(0xe000 + order.filter((k) => k.startsWith("ja:")).indexOf(key)) : key);
   const shown = proof && (anatomy?.key === proof.key ? anatomy : null);
@@ -254,7 +279,8 @@ export default function Workbench({ samples, order }: { samples: Sample[]; order
       </aside>
 
       <div className="console" data-phase={phase}>
-        <div className="fonts" role="group" aria-label="Fonts to cast from">
+        <div className="fonts" ref={fonts} role="group" aria-label="Fonts to cast from">
+          <span className="pick" aria-hidden="true" />
           {samples.map((s) => (
             <button key={s.id} type="button" className="font" aria-pressed={source.id === s.id} aria-label={s.name} onClick={() => (busy && source.id === s.id) || runSample(s)}>
               <svg viewBox={s.box} style={{ width: `${(s.width / (60 - s.top)) * 1.15}em` }} aria-hidden="true" focusable="false">
