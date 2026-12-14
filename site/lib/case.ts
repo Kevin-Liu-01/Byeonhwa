@@ -1,13 +1,14 @@
 // A type case drawn with WebGL2: one sort of type metal for every glyph of the font, standing in
-// the trays of a wooden case on a bench, under one lamp. Each sort's glyph is cast mirrored on
-// its face, polished where it prints and inked in its counters. The lamp casts shadows, the
-// polished metal reflects the room, and the lens is focused where the view circles. A cast
-// sends a sort up out of the case molten, throwing sparks: the metal cools ahead of the glyph,
-// so the glyph shows written in fire before it sets, and the sort drops back under its own
-// weight while its heat lights the sorts around it. The view opens straight down on the case
-// and tilts and turns to look across it at a slant, and a person may choose a view: across the
-// rows, straight down, low among the type, or the whole case. The lens pulls focus to the sort
-// the pointer rests on. Nothing is drawn while nothing moves.
+// the trays of a wooden case on a bench, under one lamp. Each sort's glyph is cast mirrored on its
+// face, polished where it prints and inked in its counters. The lamp casts shadows, the polished
+// metal reflects the room, and the lens is focused where the view circles. A cast sends a sort up
+// out of the case molten, throwing sparks and embers: the metal churns, then a dark skin closes
+// over it and the last heat shows in its cracks, ahead of the glyph, so the glyph shows written in
+// fire before it sets. The sort drops back under its own weight while its heat flickers on the
+// sorts around it and the air above it shimmers. The view opens straight down on the case and tilts
+// and turns to look across it at a slant, and a person may choose a view: across the rows, straight
+// down, low among the type, or the whole case. The lens pulls focus to the sort the pointer rests
+// on. Nothing is drawn while nothing moves.
 
 import { Orbit, type Pose } from "./orbit";
 import type { View } from "./cast";
@@ -34,7 +35,7 @@ const K_HELD = 60;
 const C_HELD = 13;
 const LAMP_K = 0.08;
 export const FOV = 0.5;
-const CAST_MS = 1700; // a cast's whole motion, from rising molten to its glyph's last glow
+const CAST_MS = 2600; // a cast's whole motion, from rising molten to its glyph's last smoulder
 const FACE_AT = 140; // ms into a cast when its new face lands, the metal at its hottest
 const SPARKS = 1024; // sparks alive at once, at most
 // the springs of the page's own moves (orbit.ts): the opening tilt, the casting followed, the
@@ -56,6 +57,18 @@ const MIP_MS = 160; // the atlas's smaller levels catch up with new faces this o
 const POUR_MS = 4; // a frame starts casts for at most this long, after its first
 const PIXELS = 3.4e6; // the most pixels a frame is drawn at
 
+// a cast's heat over its age a in ms: white at once, held while the metal is poured, then
+// cooling; and what glows, the heat with a last smoulder that dies slowly after it
+const HEAT = `
+float heat(float a) {
+  if (a < 0.0) return 0.0;
+  return smoothstep(0.0, 90.0, a) * exp(-max(a - 220.0, 0.0) / 420.0);
+}
+float burn(float a) {
+  if (a < 0.0) return 0.0;
+  return heat(a) + 0.18 * smoothstep(220.0, 600.0, a) * exp(-max(a - 600.0, 0.0) / 1200.0);
+}`;
+
 const VS = `#version 300 es
 layout(location=0) in vec3 p;
 layout(location=1) in vec3 n;
@@ -64,7 +77,7 @@ layout(location=3) in vec4 meta;   // slot (-1 wood, -2 the bench), top, seed, c
 layout(location=4) in float power; // a cast's heat; below 0 the face is blank until it is cast
 uniform mat4 uVP, uLVP;
 uniform float uDepth, uT;
-out vec3 vN; out vec3 vW; out vec2 vUV; flat out vec4 vMeta; out float vTop; out float vHeat; out float vForm; out float vField; out float vGlyph; out vec4 vLS;
+out vec3 vN; out vec3 vW; out vec2 vUV; flat out vec4 vMeta; out float vTop; out float vAge; out float vPow; out float vForm; out vec4 vLS;
 // a cast: the sort rises out of the case, holds while its face sets, then drops under its own
 // weight and settles with a small rebound
 float rise(float a) {
@@ -74,31 +87,21 @@ float rise(float a) {
   float b = clamp((a - 900.0) / 480.0, 0.0, 1.0);
   return 0.9 * up * (1.0 - fall * fall) - 0.06 * sin(b * 6.28318) * (1.0 - b) * (1.0 - b);
 }
-// its heat: white at once, held while the metal is poured, then cooling
-float heat(float a) {
-  if (a < 0.0) return 0.0;
-  return smoothstep(0.0, 90.0, a) * exp(-max(a - 220.0, 0.0) / 420.0);
-}
+${HEAT}
 void main() {
   float a = uT - meta.w;
   float top = meta.y;
-  float h = 0.0, form = 1.0, field = 0.0, glyph = 0.0;
+  float pw = 0.0, form = 1.0;
   if (meta.x >= 0.0) {
-    float pw = abs(power);
-    float k = heat(a);
+    pw = abs(power);
     top += rise(a) * pw;
-    h = k * pw;
-    // once the new face is in, its field cools first and its glyph last, so the glyph shows
-    // written in fire before it sets; the old face is gone the moment the metal pours
-    bool landed = a >= ${FACE_AT}.0;
-    float kg = landed ? heat(a * 0.7) : k;
-    field = (landed ? heat(a * 2.2) : k) * pw;
-    glyph = kg * pw;
-    form = a < 0.0 ? step(0.0, power) : landed ? 1.0 - smoothstep(0.15, 0.55, kg) : 0.0;
+    // the new face takes its form as its glyph cools; the old face is gone the moment the
+    // metal pours
+    form = a < 0.0 ? step(0.0, power) : a >= ${FACE_AT}.0 ? 1.0 - smoothstep(0.15, 0.55, heat(a * 0.7)) : 0.0;
   }
   float bottom = meta.x < -1.5 ? top - 1.0 : -uDepth;
   vec3 w = vec3(inst.x + p.x * inst.z, mix(bottom, top, p.y), inst.y + p.z * inst.w);
-  vN = n; vW = w; vUV = p.xz + 0.5; vMeta = meta; vTop = top; vHeat = h; vForm = form; vField = field; vGlyph = glyph;
+  vN = n; vW = w; vUV = p.xz + 0.5; vMeta = meta; vTop = top; vAge = a; vPow = pw; vForm = form;
   vLS = uLVP * vec4(w, 1.0);
   gl_Position = uVP * vec4(w, 1.0);
 }`;
@@ -110,7 +113,7 @@ void main() {}`;
 const FS = `#version 300 es
 precision highp float;
 precision highp sampler2DShadow;
-in vec3 vN; in vec3 vW; in vec2 vUV; flat in vec4 vMeta; in float vTop; in float vHeat; in float vForm; in float vField; in float vGlyph; in vec4 vLS;
+in vec3 vN; in vec3 vW; in vec2 vUV; flat in vec4 vMeta; in float vTop; in float vAge; in float vPow; in float vForm; in vec4 vLS;
 uniform sampler2D uFaces;
 uniform sampler2DShadow uShadow;
 uniform float uCols, uCell, uFocus, uAperture, uFogNear, uFogFar, uHeatPow, uTexel, uT;
@@ -139,13 +142,28 @@ vec3 room(vec3 R, vec3 L) {
   float shade = smoothstep(0.88, 0.99, dot(R, normalize(L + vec3(0.0, 0.5, 0.0))));
   return c + uLamp * shade * 2.4;
 }
-// molten type metal by its heat: white, then yellow, orange and a last dull red
+// molten type metal by its heat: gold, then amber, orange, and a dull blood red that lingers
+// as it dies. Even at its hottest it stays gold, so the churn of the metal still shows.
 vec3 glow(float h) {
-  vec3 c = mix(vec3(0.3, 0.01, 0.0), vec3(1.0, 0.2, 0.02), smoothstep(0.0, 0.4, h));
-  c = mix(c, vec3(1.0, 0.42, 0.07), smoothstep(0.4, 0.8, h));
-  c = mix(c, vec3(1.0, 0.74, 0.4), smoothstep(0.9, 1.0, h));
-  return c * h * h * 2.6;
+  vec3 c = mix(vec3(0.22, 0.008, 0.004), vec3(0.85, 0.12, 0.02), smoothstep(0.0, 0.35, h));
+  c = mix(c, vec3(1.0, 0.34, 0.05), smoothstep(0.3, 0.65, h));
+  c = mix(c, vec3(1.0, 0.52, 0.14), smoothstep(0.6, 0.88, h));
+  c = mix(c, vec3(1.0, 0.58, 0.22), smoothstep(0.88, 1.1, h));
+  return c * h * (0.3 + 1.0 * h);
 }
+// how hot a point of metal burns at heat h, q its place in world units. Liquid metal churns;
+// as it cools a dark skin closes over it, as much as \`crust\` lets, so the last of its heat
+// shows in the skin's cracks. Each sort's fire flickers on its own.
+float lava(vec2 q, float h, float seed, float crust) {
+  if (h < 0.002) return 0.0;
+  vec2 w = q * 2.6 + vec2(noise(q * 1.3 + uT * 0.0005), noise(q * 1.3 - uT * 0.0004 + 7.3)) * 1.4;
+  float churn = noise(w) * 0.6 + noise(w * 2.1 + 3.1) * 0.4;
+  float crack = pow(1.0 - abs(2.0 * noise(w * 1.6 + 11.0) - 1.0), 5.0);
+  float skin = (1.0 - smoothstep(0.35, 0.95, h)) * crust;
+  float flick = 0.84 + 0.3 * noise(vec2(seed * 53.0, uT * 0.007));
+  return h * flick * mix(0.7 + 0.6 * churn, 0.12 + 1.25 * crack, skin);
+}
+${HEAT}
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 void main() {
   vec3 N = normalize(vN);
@@ -155,7 +173,11 @@ void main() {
   float grain = noise(vW.xz * 38.0 + seed * 17.0) * 0.55 + noise(vW.xz * 7.0 + seed * 3.0) * 0.45;
   vec3 albedo, F0;
   float shine, refl, ao = 1.0;
-  float ember = vHeat; // how hot this point burns: the face's glyph keeps its heat longest
+  vec3 fire = vec3(0.0); // the light of the metal's own heat
+  // the fire reaches each point of the metal a little before or after its sort's own time, so
+  // it creeps across the faces
+  bool hot = vPow > 0.0 && vAge > -500.0 && vAge < ${CAST_MS + 2000}.0;
+  float age = hot ? vAge + (noise(vW.xz * 0.9 + 4.0) - 0.5) * 320.0 + (noise(vW.xz * 3.1) - 0.5) * 140.0 : vAge;
   if (vMeta.x < -1.5) {
     // the bench: dark oiled wood, its grain running across
     float g = noise(vec2(vW.x * 0.22, vW.z * 5.0)) * 0.6 + noise(vec2(vW.x * 1.1, vW.z * 19.0)) * 0.4;
@@ -177,8 +199,14 @@ void main() {
     float f = vForm;
     float mask = faceAt(a, 0.0);
     float h = mask * f;
-    // the field cools before the glyph, so the glyph burns on alone
-    ember = mix(vField, vGlyph, smoothstep(0.3, 0.7, mask));
+    // once the new face is in, its field cools first and crusts over, and its glyph last, so
+    // the glyph burns on alone in fire, hottest down the middle of its strokes
+    if (hot) {
+      bool landed = vAge >= ${FACE_AT}.0;
+      float field = burn(landed ? age * 2.2 : age) * vPow;
+      float glyph = burn(landed ? age * 0.7 : age) * vPow * (0.8 + 0.45 * faceAt(a, 3.0));
+      fire = glow(mix(lava(vW.xz, field, seed, 1.0), lava(vW.xz, glyph, seed, 0.35), smoothstep(0.3, 0.7, mask)));
+    }
     float e = 1.0 / (uCell * uCols);
     float hx = (faceAt(a + vec2(e, 0.0), 0.6) - faceAt(a - vec2(e, 0.0), 0.6)) * f;
     float hz = (faceAt(a + vec2(0.0, e), 0.6) - faceAt(a - vec2(0.0, e), 0.6)) * f;
@@ -210,6 +238,8 @@ void main() {
     vec3 metal = vec3(0.4, 0.39, 0.37) * (0.84 + 0.3 * seed) * (0.8 + 0.4 * grain);
     albedo = metal * 0.45 * (1.0 - nick * 0.7);
     F0 = metal * 0.6; shine = 30.0; refl = 0.35 * (1.0 - nick);
+    // the sides run cooler than the face, so each sort keeps its form
+    if (hot) fire = glow(lava(vec2(vW.x + vW.z, vW.y * 1.5), burn(age) * vPow, seed, 1.0)) * 0.32 * mix(0.4, 1.0, smoothstep(vTop - 1.0, vTop, vW.y));
   }
   float sh = shadowAt(N, L);
   float diff = max(dot(N, L), 0.0) * sh;
@@ -224,13 +254,12 @@ void main() {
   // a faint cool fill from where the person stands, so no face is wholly black
   float fill = max(dot(N, normalize(vec3(V.x, 0.7, V.z))), 0.0);
   vec3 col = albedo * (amb * ao + fill * vec3(0.05, 0.056, 0.066) * ao + diff * uLamp * 2.4 * pool) + spec * uLamp * 2.0 * pool + room(reflect(-V, N), L) * Fv * refl * mix(ao, 1.0, sh * 0.3) * pool;
-  // the sorts being cast light the case around them
+  // the sorts being cast light the case around them, flickering as a fire does
   vec3 dh = uHeatPos - vW;
   float dd = dot(dh, dh);
-  col += (albedo + F0 * 0.6) * vec3(1.0, 0.34, 0.07) * uHeatPow * max(dot(N, dh * inversesqrt(dd)), 0.0) / (1.0 + dd * 0.3) * ao;
-  // the molten face shimmers, and the sides run cooler than the face, so each sort keeps its form
-  float melt = 0.82 + 0.36 * noise(vW.xz * 9.0 + vec2(uT * 0.003, -uT * 0.002));
-  col += N.y > 0.5 ? glow(ember) * melt : glow(vHeat) * 0.32 * mix(0.4, 1.0, smoothstep(vTop - 1.0, vTop, vW.y));
+  float flame = 0.78 + 0.34 * noise(vec2(uT * 0.008, 3.7)) + 0.12 * noise(vec2(uT * 0.031, 9.1));
+  col += (albedo + F0 * 0.6) * vec3(1.0, 0.34, 0.07) * uHeatPow * flame * max(dot(N, dh * inversesqrt(dd)), 0.0) / (1.0 + dd * 0.3) * ao;
+  col += fire;
   float dist = length(uEye - vW);
   col = mix(col, uBack, smoothstep(uFogNear, uFogFar, dist));
   col = pow(aces(col * 1.25), vec3(1.0 / 2.2));
@@ -239,31 +268,47 @@ void main() {
 }`;
 
 // sparks thrown from a cast: each flies from where it was born under the workshop's gravity,
-// white to orange to a last red as it falls and dims
+// white to orange to a last red as it falls and dims. An ember, its life given as negative,
+// rises slowly on the heat instead, wandering and flickering until it goes out.
 const SPARK_VS = `#version 300 es
 layout(location=0) in vec4 a; // x, y, z, the time it is born (ms)
-layout(location=1) in vec4 b; // its velocity, and how long it lives (ms)
+layout(location=1) in vec4 b; // its velocity, and how long it lives (ms), negative for an ember
 uniform mat4 uVP;
 uniform float uT, uH, uTan;
-out float vAge;
+out float vAge; out float vEmber; out float vSeed;
 void main() {
-  float t = (uT - a.w) / 1000.0, life = b.w / 1000.0;
+  float t = (uT - a.w) / 1000.0, life = abs(b.w) / 1000.0;
   vAge = t / max(life, 1e-3);
+  vEmber = step(b.w, 0.0);
+  vSeed = fract(sin(dot(a.xz, vec2(12.9898, 78.233))) * 43758.5453);
   if (t < 0.0 || t > life) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
-  // the air slows it, and it falls
-  float s = (1.0 - exp(-1.6 * t)) / 1.6;
-  vec3 q = a.xyz + b.xyz * s + vec3(0.0, -7.5, 0.0) * t * t * 0.5;
+  vec3 q;
+  if (b.w < 0.0) {
+    float up = (1.0 - exp(-0.7 * t)) / 0.7;
+    q = a.xyz + b.xyz * up + vec3(sin(t * (1.1 + vSeed) + vSeed * 6.28), 0.0, cos(t * (0.9 + vSeed) + vSeed * 9.0)) * 0.3 * t;
+  } else {
+    // the air slows it, and it falls
+    float s = (1.0 - exp(-1.6 * t)) / 1.6;
+    q = a.xyz + b.xyz * s + vec3(0.0, -7.5, 0.0) * t * t * 0.5;
+  }
   vec4 c = uVP * vec4(q, 1.0);
   gl_Position = c;
-  gl_PointSize = clamp(uH * 0.034 / (uTan * c.w) * (1.0 - vAge * 0.5), 1.5, uH * 0.009);
+  gl_PointSize = b.w < 0.0 ? clamp(uH * 0.02 / (uTan * c.w), 1.2, uH * 0.005) : clamp(uH * 0.034 / (uTan * c.w) * (1.0 - vAge * 0.5), 1.5, uH * 0.009);
 }`;
 
 const SPARK_FS = `#version 300 es
 precision highp float;
-in float vAge;
+in float vAge; in float vEmber; in float vSeed;
 out vec4 o;
 void main() {
   vec2 d = gl_PointCoord - 0.5;
+  if (vEmber > 0.5) {
+    float k = exp(-dot(d, d) * 10.0) * smoothstep(0.0, 0.08, vAge) * (1.0 - smoothstep(0.45, 1.0, vAge));
+    float fl = 0.55 + 0.45 * sin(vAge * 47.0 + vSeed * 31.0) * sin(vAge * 23.0 + vSeed * 17.0);
+    vec3 c = mix(vec3(1.0, 0.58, 0.18), vec3(0.75, 0.1, 0.02), smoothstep(0.1, 0.9, vAge));
+    o = vec4(c * k * fl * 1.8, 0.0);
+    return;
+  }
   float k = exp(-dot(d, d) * 14.0) * (1.0 - smoothstep(0.45, 1.0, vAge));
   vec3 c = mix(vec3(1.0, 0.86, 0.6), vec3(1.0, 0.38, 0.06), smoothstep(0.0, 0.45, vAge));
   c = mix(c, vec3(0.55, 0.07, 0.01), smoothstep(0.45, 1.0, vAge));
@@ -332,17 +377,30 @@ void main() {
   o = vec4(acc / ws, c0.a);
 }`;
 
-// the last pass: the glow added, a vignette and a still grain, as a photograph of the case has
+// the last pass: the air over hot metal shimmers, then the glow added, a vignette and a still
+// grain, as a photograph of the case has
 const FINISH_FS = `#version 300 es
 precision highp float;
 in vec2 vUV;
 uniform sampler2D uSrc, uBloom;
 uniform vec2 uRes;
-uniform float uBloomK;
+uniform float uBloomK, uT, uHaze;
 out vec4 o;
 float hash(vec2 q) { return fract(sin(dot(q, vec2(12.9898, 78.233))) * 43758.5453); }
+float noise(vec2 q) {
+  vec2 i = floor(q), f = fract(q); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
 void main() {
-  vec3 c = textureLod(uSrc, vUV, 0.0).rgb;
+  vec2 uv = vUV;
+  if (uHaze > 0.001) {
+    // the heat rises, so the air shimmers most just above what glows
+    vec3 hb = texture(uBloom, vUV - vec2(0.0, 0.025)).rgb;
+    float hot = min(1.0, dot(hb, vec3(0.5, 0.35, 0.15)) * 2.0) * uHaze;
+    vec2 p = vUV * vec2(uRes.x / uRes.y, 1.0) * 26.0 + vec2(0.0, -uT * 0.0016);
+    uv += (vec2(noise(p), noise(p + 17.3)) - 0.5) * hot * 0.007;
+  }
+  vec3 c = textureLod(uSrc, uv, 0.0).rgb;
   vec3 b = texture(uBloom, vUV).rgb;
   c = 1.0 - (1.0 - c) * (1.0 - b * uBloomK);
   vec2 q = (vUV - 0.5) * vec2(1.0, 1.15);
@@ -387,6 +445,20 @@ function camera(eye: V3, at: V3, yaw: number, fov: number, aspect: number, near:
   const { V, x, y } = view(eye, z, [Math.cos(yaw), 0, -Math.sin(yaw)]);
   const P = [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0];
   return { vp: mul(P, V), x, y, z, t: Math.tan(fov / 2), aspect };
+}
+
+/** Smooth value noise in 0 to 1 over the plane, on a lattice of 1. */
+function noise2(x: number, z: number) {
+  const h = (i: number, j: number) => {
+    const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  const i = Math.floor(x), j = Math.floor(z);
+  let fx = x - i, fz = z - j;
+  fx = fx * fx * (3 - 2 * fx);
+  fz = fz * fz * (3 - 2 * fz);
+  const a = h(i, j) + (h(i + 1, j) - h(i, j)) * fx, b = h(i, j + 1) + (h(i + 1, j + 1) - h(i, j + 1)) * fx;
+  return a + (b - a) * fz;
 }
 
 type Target = { fb: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number };
@@ -436,6 +508,7 @@ export class TypeCase {
   private until = 0; // casts keep frames coming until this time
   private casts: { i: number; at: number }[] = []; // recent casts, for the heat they give off
   private heat = { x: 0, z: 0, pow: 0 };
+  private haze = 0; // how much the air shimmers, while anything is cast
   private pour: { slot: number; paint: Paint }[] = []; // glyphs waiting to be cast, a few a frame
   private credit = 0; // casts the pour may start, carried between frames so the stream stays even
   private pen: CanvasRenderingContext2D; // where a face is painted on its way into the atlas
@@ -708,9 +781,10 @@ export class TypeCase {
     this.wake();
   }
 
-  /** Casts every sort in a ripple from the middle of the case, a little warm: each face shows
-   * as its sort cools. As the ripple nears the edges the view tilts from straight down and
-   * turns to look across the case. A sort a run has already cast keeps its face. */
+  /** Casts every sort in a fire that spreads from the middle of the case along a ragged front,
+   * lifting embers: each face shows as its sort cools. As the fire nears the edges the view
+   * tilts from straight down and turns to look across the case. A sort a run has already cast
+   * keeps its face. */
   intro(ms = 2400) {
     const sorts = this.layout.sorts;
     if (this.still) {
@@ -725,15 +799,19 @@ export class TypeCase {
     const { x0, x1, z0, z1 } = this.layout.bounds;
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, r = Math.hypot((x1 - x0) / 2, (z1 - z0) / 2);
     const t = performance.now() - this.t0 + 120;
+    const embers = Math.min(SPARKS * 0.6, sorts.length / 8) / sorts.length;
     sorts.forEach((s, i) => {
       if (s.quad || this.meta[i * 4 + 3] < 1e11) return;
       const d = Math.hypot(s.x - cx, s.z - cz) / r;
-      this.meta[i * 4 + 3] = t + Math.pow(d, 0.8) * ms + s.seed * 140;
-      this.power[i] = -0.6;
+      const ragged = noise2(s.x * 0.08, s.z * 0.08) * 0.65 + noise2(s.x * 0.25 + 5, s.z * 0.25) * 0.35 - 0.5;
+      const at = t + Math.pow(d, 0.8) * ms + ragged * 900 * Math.min(1, d * 3) + s.seed * 40;
+      this.meta[i * 4 + 3] = at;
+      this.power[i] = -0.65;
+      if (Math.random() < embers) this.ember(s.x, s.z, at + 120 + Math.random() * 400);
     });
     this.push();
     this.until = performance.now() + ms + 280 + CAST_MS;
-    // the tilt begins while the ripple is still crossing the view, unless someone has the view
+    // the tilt begins while the fire is still crossing the view, unless someone has the view
     this.plan(1300, () => {
       if (this.opening && this.orbit.touched < this.arrived) this.look("along", undefined, { omega: W_OPEN });
       this.opening = false;
@@ -800,7 +878,8 @@ export class TypeCase {
   }
 
   /** Sparks from sort `i` as it rises: a handful from a lone cast, and fewer each when many
-   * pour at once, so a run throws about the same sparks every second. */
+   * pour at once, so a run throws about the same sparks every second. Now and then an ember
+   * lifts off it too. */
   private throwSparks(i: number, now: number) {
     const s = this.layout.sorts[i];
     const want = Math.min(6, 220 / Math.max(1, this.casts.length / 0.9));
@@ -815,6 +894,19 @@ export class TypeCase {
       this.sparkUntil = Math.max(this.sparkUntil, now + 260 + life);
       this.sparkDirty = true;
     }
+    if (Math.random() < want / 4) this.ember(s.x, s.z, T + 300 + Math.random() * 500);
+  }
+
+  /** An ember lifted off hot metal near (x, z), born at `T` on the case's clock: it rises
+   * slowly on the heat, wandering, and goes out. */
+  private ember(x: number, z: number, T: number) {
+    const o = this.sparkNext * 8, a = Math.random() * Math.PI * 2, sp = 0.05 + Math.random() * 0.2;
+    const life = 1600 + Math.random() * 2000;
+    this.sparks.set([x + (Math.random() - 0.5) * 0.8, 0.95, z + (Math.random() - 0.5) * 0.8, T,
+      Math.cos(a) * sp, 0.9 + Math.random() * 1.4, Math.sin(a) * sp, -life], o);
+    this.sparkNext = (this.sparkNext + 1) % SPARKS;
+    this.sparkUntil = Math.max(this.sparkUntil, this.t0 + T + life);
+    this.sparkDirty = true;
   }
 
   /** The faces whose heat has peaked, into the atlas. */
@@ -1138,6 +1230,9 @@ export class TypeCase {
     }
     this.heat.pow += (Math.min(1.6, hp * 0.12) - this.heat.pow) * 0.15;
     if (this.heat.pow > 0.005) busy = true;
+    this.haze += ((t < this.until ? 1 : 0) - this.haze) * 0.04;
+    if (this.haze > 0.01) busy = true;
+    else this.haze = 0;
     if (this.follow && hp > 0) this.chase(t, dt);
     else this.aim.on = false;
     let moved = false;
@@ -1369,6 +1464,9 @@ export class TypeCase {
     pass(this.post.bright, scene.tex, bloomA, (p) => gl.uniform2fv(this.loc(p, "uTexel"), [1 / this.w, 1 / this.h]));
     pass(this.post.blur, bloomA.tex, bloomB, (p) => gl.uniform2fv(this.loc(p, "uDir"), [1.6 / bloomA.w, 0]));
     pass(this.post.blur, bloomB.tex, bloomA, (p) => gl.uniform2fv(this.loc(p, "uDir"), [0, 1.6 / bloomA.h]));
+    // and again wider, so the fire's light hangs in the air around it
+    pass(this.post.blur, bloomA.tex, bloomB, (p) => gl.uniform2fv(this.loc(p, "uDir"), [4 / bloomA.w, 0]));
+    pass(this.post.blur, bloomB.tex, bloomA, (p) => gl.uniform2fv(this.loc(p, "uDir"), [0, 4 / bloomA.h]));
     // the depth of field, its reach in pixels set by the screen's size
     const reach = Math.min(this.w, this.h) * 0.016;
     pass(this.post.dof, scene.tex, dof, (p) => {
@@ -1386,6 +1484,8 @@ export class TypeCase {
       gl.uniform1i(this.loc(p, "uBloom"), 1);
       gl.uniform2fv(this.loc(p, "uRes"), [this.w, this.h]);
       gl.uniform1f(this.loc(p, "uBloomK"), 0.9);
+      gl.uniform1f(this.loc(p, "uT"), T);
+      gl.uniform1f(this.loc(p, "uHaze"), this.haze);
     });
     if (!this.shown) {
       this.shown = true;

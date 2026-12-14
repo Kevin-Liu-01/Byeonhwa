@@ -7,7 +7,7 @@ import { hands } from "@/lib/orbit";
 import { casting, glyphs, held, pressed, view, viewing } from "@/lib/cast";
 
 // The page: a type case holding one sort for every glyph of the font, in three trays. It opens
-// looking straight down on raw metal, and a warm ripple from the middle casts every face in
+// looking straight down on raw metal, and a fire spreading from the middle casts every face in
 // Byeonhwa's port of the first sample (scripts/case-font.ts) while the view tilts and turns to
 // look across the case. A run casts each sort anew the moment a worker draws its glyph, and the view
 // follows the casting. A sort pressed is held up out of the case, and a view chosen on the
