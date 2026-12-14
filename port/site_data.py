@@ -3,7 +3,7 @@
     python port/site_data.py      # site/data/port.json, site/public/fonts/ui-*.woff2, the Katagami cuts
 
 port.json holds the site's name, address and copy, and the texts the engine's tests set. The
-interface's faces are Katagami Sans and Mono, cut to the characters the page sets. Katagami
+interface's faces are IBM Plex Sans and Mono, cut to the characters the page sets. Katagami
 Sans, one of the converter's samples, and Katagami Serif, which the mark is drawn from, are
 cut to Basic Latin. borrowed() names the Latin letters each stroke of 永 borrows from, for the
 README's pictures (port/readme_images.py).
@@ -11,9 +11,12 @@ README's pictures (port/readme_images.py).
 
 from __future__ import annotations
 
+import io
 import json
 import math
+import os
 import sys
+from pathlib import Path
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])  # -I drops the script folder; it holds only our code
 
@@ -42,6 +45,22 @@ NAMES = {"KSans": ("ksans", "Katagami Sans"), "KSerif": ("kserif", "Katagami Ser
 COPY = {
     "description": f"{NAME} reads a Latin typeface and draws Chinese, Japanese and Korean characters "
                    "with its stems, serifs, terminals and curves.",
+    # the about sheet (site/components/About.tsx)
+    "why": [
+        "Most typefaces are drawn for the Latin alphabet alone. Chinese, Japanese and Korean each need "
+        "thousands of characters, and drawing them takes a team of designers years. Few Latin families ever "
+        "get a companion in those scripts.",
+        "When a product is translated into those languages, its Latin typeface stays and the browser draws "
+        "every missing character from a system font such as PingFang, Hiragino Sans or Malgun Gothic. Those "
+        "fonts follow their own design, so a line that mixes scripts changes its weight, its stroke endings "
+        "and its proportions partway through.",
+        f"{NAME} carries the Latin design into the other scripts. It measures the stems, serifs, terminals "
+        "and curves of letters such as l, E, o and i, and redraws every stroke of Noto Sans CJK with them. A "
+        "vertical stroke ends in the l's serif, a horizontal one in the E's beak, and a dot takes the shape "
+        "of the i's dot.",
+        "Each run writes a test font of about 4,000 glyphs in the browser, licensed under the SIL Open Font "
+        "License 1.1. It shows how a mixed line reads in one design before anyone draws the real thing.",
+    ],
     "stages": [
         "Noto Sans CJK draws most strokes of a character as their own overlapping outline.",
         "Each outline is thinned to a line, and each end is marked free or joined to another stroke.",
@@ -54,6 +73,12 @@ COPY = {
     "footer": f"{NAME} is by Kevin Liu. The test fonts are licensed under the SIL Open Font License 1.1, "
               "and their strokes come from Noto Sans CJK.",
 }
+# the copy the site sets; the stages and the fonts are for llms.txt (port/llms.py)
+SITE_COPY = ("description", "why", "footer")
+
+# IBM Plex, the interface's faces: Sans at its regular width with its weight axis, and Mono
+PLEX_SANS = Path(os.environ.get("PLEX_SANS", Path.home() / "repos/Katagami/build/ref/plex/IBMPlexSans[wdth,wght].ttf"))
+PLEX_MONO = Path(os.environ.get("PLEX_MONO", Path.home() / "repos/Turboslide/packages/fonts/assets/ibm-plex-mono/ibm-plex-mono-400.woff2"))
 
 
 FONT_LICENSES = """# Fonts
@@ -63,7 +88,7 @@ Every font here is licensed under the SIL Open Font License 1.1.
 | Files | Source | License |
 | --- | --- | --- |
 | `case.woff2` | the type case's font, drawn by `site/scripts/case-font.ts` from Noto Sans CJK's strokes | `OFL-Noto-Sans-CJK.txt` (Reserved Font Name "Source") |
-| `ui-sans.woff2`, `ui-mono.woff2` | Katagami Sans and Mono, cut to the characters the page sets | `OFL-Katagami.txt` |
+| `ui-sans.woff2`, `ui-mono.woff2` | IBM Plex Sans at width 100 and IBM Plex Mono Regular, cut to the characters the page sets and named Byeonhwa UI Sans and Mono, since a cut of Plex may not carry its Reserved Font Name | `OFL-IBM-Plex.txt` (Reserved Font Name "Plex") |
 """
 
 
@@ -147,10 +172,26 @@ def borrowed(parts, s) -> list[tuple[np.ndarray, list[str], list[tuple[np.ndarra
 UI_FEATURES = ["kern", "liga", "calt", "tnum", "case"]
 
 
-def cut_font(src_path, out, text: str, wght=None, features="*"):
+def renamed(font: TTFont, family: str) -> None:
+    """Names a cut font `family`, for a source whose Reserved Font Name a modified font may not
+    carry (OFL 1.1, condition 3). Its copyright and license records stay."""
+    was, was_ps = font["name"].getDebugName(1), font["name"].getDebugName(6).split("-")[0]
+    for r in font["name"].names:
+        if r.nameID in (1, 16, 21):
+            r.string = family
+        elif r.nameID in (3, 4, 6, 17, 18, 22, 25) or r.nameID > 255:
+            r.string = r.toUnicode().replace(was, family).replace(was_ps, family.replace(" ", ""))
+
+
+def cut_font(src_path, out, text: str, wght=None, features="*", axes=None, family=None):
     font = TTFont(str(src_path), recalcTimestamp=False)  # the same font cuts to the same bytes
     if wght is not None and "fvar" in font:
         font = instancer.instantiateVariableFont(font, {"wght": wght})
+    if axes and "fvar" in font:
+        # Plex's tables subset cleanly only once the instance is written out and read again
+        buf = io.BytesIO()
+        instancer.instantiateVariableFont(font, axes).save(buf)
+        font = TTFont(io.BytesIO(buf.getvalue()), recalcTimestamp=False)
     opts = subset.Options()
     opts.flavor = "woff2"
     opts.layout_features = [features] if features == "*" else features
@@ -159,6 +200,8 @@ def cut_font(src_path, out, text: str, wght=None, features="*"):
     sub = subset.Subsetter(opts)
     sub.populate(text=text)
     sub.subset(font)
+    if family:
+        renamed(font, family)
     font.flavor = "woff2"
     font.save(str(out))
     return out.stat().st_size
@@ -171,8 +214,9 @@ def main():
     sizes = {}
     # the interface's faces keep their weight axis and cover Latin-1 and the page's marks
     ui = basic + "°×·’“”…" + "".join(chr(c) for c in range(0xA0, 0x100)) + "‘’“”…·×←↑→↓−•"
-    for name, member in (("ui-sans", "sans/KatagamiSans"), ("ui-mono", "mono/KatagamiMono")):
-        sizes[name] = cut_font(KATAGAMI / f"{member}[wght].ttf", fonts / f"{name}.woff2", ui, features=UI_FEATURES)
+    sizes["ui-sans"] = cut_font(PLEX_SANS, fonts / "ui-sans.woff2", ui, features=UI_FEATURES, axes={"wdth": 100},
+                                family="Byeonhwa UI Sans")
+    sizes["ui-mono"] = cut_font(PLEX_MONO, fonts / "ui-mono.woff2", ui, features=UI_FEATURES, family="Byeonhwa UI Mono")
     # Katagami Sans, a sample, and Katagami Serif, the mark's source (scripts/identity.ts), keep their
     # weight axis and kerning, with the l the inputs read
     for member, folder in (("sans/KatagamiSans", "public/samples"), ("serif/KatagamiSerif", "data")):
@@ -181,10 +225,10 @@ def main():
                                features=["kern"])
     # every font the page serves is OFL; its license goes beside it
     for src, name in ((ROOT / "vendor/noto-cjk-sc-vf/LICENSE", "OFL-Noto-Sans-CJK.txt"),
-                      (KATAGAMI.parent / "OFL.txt", "OFL-Katagami.txt")):
+                      (PLEX_SANS.parent / "OFL.txt", "OFL-IBM-Plex.txt")):
         (fonts / name).write_bytes(src.read_bytes())
     (fonts / "README.md").write_text(FONT_LICENSES)
-    data = {"name": NAME, "repo": REPO, "url": URL, "aliases": ALIASES, **COPY,
+    data = {"name": NAME, "repo": REPO, "url": URL, "aliases": ALIASES, **{k: COPY[k] for k in SITE_COPY},
             "texts": {"latin": LATIN, "zh": TEXTS["zh"], "ja": TEXTS["ja"], "ko": TEXTS["ko"]}}
     (SITE / "data").mkdir(exist_ok=True)
     (SITE / "data/port.json").write_text(json.dumps(data, ensure_ascii=False, indent=1))

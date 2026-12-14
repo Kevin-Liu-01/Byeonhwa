@@ -50,6 +50,7 @@ const W_BACK = 2.2;
 const W_CHOSEN = 2.0; // a view a person chose
 const BEARING = -0.6; // the views looking across the case turn this far, so its rows run off at a slant
 const FOCUS_K = 5; // how quickly the lens pulls focus, per second
+const LENS_LEVELS = 4; // the smaller copies of the picture the lens blurs from
 const SHADOW = 2048;
 const MIP_MS = 160; // the atlas's smaller levels catch up with new faces this often
 const POUR_MS = 4; // a frame starts casts for at most this long, after its first
@@ -233,7 +234,8 @@ void main() {
   float dist = length(uEye - vW);
   col = mix(col, uBack, smoothstep(uFogNear, uFogFar, dist));
   col = pow(aces(col * 1.25), vec3(1.0 / 2.2));
-  o = vec4(col, clamp(uAperture * abs(1.0 - uFocus / dist), 0.0, 1.0));
+  // the blur a point takes, nothing within the lens's depth of field
+  o = vec4(col, clamp(uAperture * abs(1.0 - uFocus / dist) - 0.025, 0.0, 1.0));
 }`;
 
 // sparks thrown from a cast: each flies from where it was born under the workshop's gravity,
@@ -305,7 +307,9 @@ void main() {
 }`;
 
 // the depth of field, one axis a pass: each pixel spreads by its own blur, and a sharp
-// neighbour lends little to a blurred one, so what is in focus does not bleed
+// neighbour lends little to a blurred one, so what is in focus does not bleed. Each tap reads
+// the level of the picture already smoothed over the gap between taps, so a wide blur is a
+// smooth wash with no copies of the type in it.
 const DOF_FS = `#version 300 es
 precision highp float;
 in vec2 vUV;
@@ -314,13 +318,14 @@ uniform vec2 uDir;
 uniform float uMax;
 out vec4 o;
 void main() {
-  vec4 c0 = texture(uSrc, vUV);
+  vec4 c0 = textureLod(uSrc, vUV, 0.0);
   float r = c0.a * uMax;
-  vec3 acc = c0.rgb; float ws = 1.0;
+  float lod = log2(max(r / 6.0, 1.0));
+  vec3 acc = textureLod(uSrc, vUV, lod).rgb; float ws = 1.0;
   for (int i = -6; i <= 6; i++) {
     if (i == 0) continue;
     float t = float(i) / 6.0;
-    vec4 s = texture(uSrc, vUV + uDir * t * r);
+    vec4 s = textureLod(uSrc, vUV + uDir * t * r, lod);
     float w = exp(-t * t * 2.0) * clamp(s.a * 2.0 + 0.1, 0.0, 1.0);
     acc += s.rgb * w; ws += w;
   }
@@ -337,7 +342,7 @@ uniform float uBloomK;
 out vec4 o;
 float hash(vec2 q) { return fract(sin(dot(q, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
-  vec3 c = texture(uSrc, vUV).rgb;
+  vec3 c = textureLod(uSrc, vUV, 0.0).rgb;
   vec3 b = texture(uBloom, vUV).rgb;
   c = 1.0 - (1.0 - c) * (1.0 - b * uBloomK);
   vec2 q = (vUV - 0.5) * vec2(1.0, 1.15);
@@ -612,12 +617,13 @@ export class TypeCase {
     return { fb, tex };
   }
 
-  private target(w: number, h: number): Target {
+  /** A picture to draw into; `levels` above 1 keeps smaller copies of it for the lens. */
+  private target(w: number, h: number, levels = 1): Target {
     const gl = this.gl;
     const tex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, levels > 1 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -1079,7 +1085,8 @@ export class TypeCase {
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
     this.msaa = { fb, color, depth };
     const qw = Math.max(1, Math.round(this.w / 4)), qh = Math.max(1, Math.round(this.h / 4));
-    this.targets = { scene: this.target(this.w, this.h), dof: this.target(this.w, this.h), bloomA: this.target(qw, qh), bloomB: this.target(qw, qh) };
+    // the lens reads blurs of up to 28 pixels from levels at most a sixth of that across
+    this.targets = { scene: this.target(this.w, this.h, LENS_LEVELS), dof: this.target(this.w, this.h, LENS_LEVELS), bloomA: this.target(qw, qh), bloomB: this.target(qw, qh) };
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.orbit.limits.dist = [4, this.fit(0.95, BEARING) * 1.5];
     if (this.kept && this.picked < 0) this.look(this.mode, undefined, { omega: 4 });
@@ -1290,9 +1297,10 @@ export class TypeCase {
     gl.uniform1f(this.loc(b, "uCols"), COLS);
     gl.uniform1f(this.loc(b, "uCell"), this.cell);
     gl.uniform1f(this.loc(b, "uFocus"), this.focus || dist);
-    // the lens stops down as the view comes low, so the rows near the eye stay legible
+    // the lens stops down as the view comes low, so the rows near the eye stay legible, and
+    // across the rows a band of them several sorts deep stays sharp
     const p = this.orbit.now.pitch;
-    gl.uniform1f(this.loc(b, "uAperture"), 0.75 + 0.85 * Math.min(1, Math.max(0, (p - 0.12) / 0.3)));
+    gl.uniform1f(this.loc(b, "uAperture"), 0.55 + 0.6 * Math.min(1, Math.max(0, (p - 0.12) / 0.3)));
     gl.uniform1f(this.loc(b, "uFogNear"), dist * 1.2 + 10);
     gl.uniform1f(this.loc(b, "uFogFar"), dist * 2.6 + 40);
     gl.uniform1f(this.loc(b, "uTexel"), 1 / SHADOW);
@@ -1340,6 +1348,11 @@ export class TypeCase {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.msaa.fb);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, scene.fb);
     gl.blitFramebuffer(0, 0, this.w, this.h, 0, 0, this.w, this.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    const smaller = (t: Target) => {
+      gl.bindTexture(gl.TEXTURE_2D, t.tex);
+      gl.generateMipmap(gl.TEXTURE_2D);
+    };
+    smaller(scene);
 
     gl.bindVertexArray(this.quad);
     const pass = (p: WebGLProgram, src: WebGLTexture, dst: Target | null, set: (p: WebGLProgram) => void) => {
@@ -1362,6 +1375,7 @@ export class TypeCase {
       gl.uniform2fv(this.loc(p, "uDir"), [1 / this.w, 0]);
       gl.uniform1f(this.loc(p, "uMax"), reach);
     });
+    smaller(dof);
     pass(this.post.dof, dof.tex, scene, (p) => {
       gl.uniform2fv(this.loc(p, "uDir"), [0, 1 / this.h]);
       gl.uniform1f(this.loc(p, "uMax"), reach);

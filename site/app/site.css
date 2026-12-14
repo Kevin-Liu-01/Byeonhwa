@@ -1,8 +1,9 @@
 /* Byeonhwa is a type case: one sort of type metal for every glyph of the font, filling the
    screen in a dark workshop under one lamp (components/Case.tsx). The bench's controls float
    over it on slips of paper: the fonts to cast from, the count of a run, and the proof of a
-   sort held up. Vermilion is the proofreader's colour, the 朱 of corrections written on a
-   proof: it marks what Byeonhwa is doing now. The page's type is Katagami: Sans for the
+   sort held up. What is chosen or cast is type metal, like the sorts: the mark, the font and
+   view chosen, and the font a run casts. The accent is the colour of the metal as it is
+   cast, so it marks what Byeonhwa is doing now. The page's type is IBM Plex: Sans for the
    interface and Mono for numbers. */
 :root {
   --paper: #f2eee5;
@@ -10,8 +11,14 @@
   --ink: #1a1816;
   --ink-2: #625d56;
   --rule: #cfc6b6;
-  --vermilion: #b8381f;
-  --on-vermilion: #f2eee5;
+  --accent: #c8580f;
+  --on-accent: #f2eee5;
+  /* type metal: a dark alloy with a fine cast grain, lit from above so its top edge catches
+     the lamp, and its face polished bright where it prints */
+  --metal: linear-gradient(180deg, #5b5751, #3b3834 46%, #2a2825);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.3' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='128' height='128' filter='url(%23g)'/%3E%3C/svg%3E");
+  --bevel: inset 0 1px 0 rgb(255 248 236 / 0.3), inset 0 -1px 0 rgb(0 0 0 / 0.55), inset 1px 0 0 rgb(255 248 236 / 0.07), inset -1px 0 0 rgb(0 0 0 / 0.3), 0 1px 1px rgb(0 0 0 / 0.45), 0 3px 8px rgb(0 0 0 / 0.22);
+  --polish: #f4efe4;
   /* the workshop, and type set straight on it */
   --dark: #0b0a09;
   --lit: #efe9dd;
@@ -50,14 +57,14 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --paper: #161513; --wash: #22201d; --ink: #ece6da; --ink-2: #a39d92; --rule: #3b3732;
-    --vermilion: #e8704b; --on-vermilion: #131211; color-scheme: dark;
+    --accent: #ff9a3c; --on-accent: #1a0d02; color-scheme: dark;
     --slip: color-mix(in oklab, #1a1917 84%, transparent);
     --hair: color-mix(in oklab, white 9%, transparent);
   }
 }
 :root[data-theme="dark"] {
   --paper: #161513; --wash: #22201d; --ink: #ece6da; --ink-2: #a39d92; --rule: #3b3732;
-  --vermilion: #e8704b; --on-vermilion: #131211; color-scheme: dark;
+  --accent: #ff9a3c; --on-accent: #1a0d02; color-scheme: dark;
   --slip: color-mix(in oklab, #1a1917 84%, transparent);
   --hair: color-mix(in oklab, white 9%, transparent);
 }
@@ -70,7 +77,7 @@ body {
   font-size: var(--step-0); line-height: 1.5; -webkit-font-smoothing: antialiased;
 }
 a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
-:focus-visible { outline: 2px solid var(--vermilion); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 p { margin: 0; }
 button { font: inherit; color: inherit; cursor: pointer; }
 
@@ -105,12 +112,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .links { display: flex; align-items: center; gap: 2px; padding: 4px; margin-top: -7px; }
 .links a { display: inline-flex; align-items: center; justify-content: center; height: 32px; border-radius: var(--r-2); color: var(--ink-2); text-decoration: none; }
 .links :is(.author, .about-link) { padding: 0 10px; font-size: 14px; font-weight: 450; }
-.links .about-link[aria-current="page"] { background: var(--chip); color: var(--ink); }
+
 .links .repo { width: 32px; }
 .links .repo svg { width: 17px; height: 17px; fill: currentColor; }
 @media (hover: hover) { .links a:hover { background: var(--hover); color: var(--ink); } }
-.logo { display: block; height: 1.45em; width: auto; fill: currentColor; overflow: visible; }
-.logo-cell { fill: none; stroke: currentColor; stroke-opacity: 0.4; stroke-width: 56; }
+.logo { display: block; height: 1.5em; width: auto; overflow: visible; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.5)) drop-shadow(0 3px 6px rgb(0 0 0 / 0.25)); }
 
 /* anything pressed gives under the finger, quickly, and comes back more slowly */
 @media (prefers-reduced-motion: no-preference) {
@@ -149,25 +155,29 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .font svg { display: block; height: 1.15em; fill: currentColor; overflow: visible; }
 @media (hover: hover) { .font:hover { color: var(--ink); } }
-.font[aria-pressed="true"] { color: var(--ink); }
+/* what is chosen is cast in type metal, its name polished on its face */
+:is(.pick, .fonts:not([data-pick]) .font[aria-pressed="true"], .font.own[data-on="true"], .view:is([aria-pressed="true"], [aria-expanded="true"]), .links .about-link[aria-current="page"], .cta) {
+  background: var(--grain) 0 0 / 128px, var(--metal); background-blend-mode: soft-light, normal; box-shadow: var(--bevel); color: var(--polish);
+}
+.font[aria-pressed="true"], .font.own[data-on="true"] { color: var(--polish); }
+.font[aria-pressed="true"] svg, .font.own[data-on="true"] > *, .view[aria-pressed="true"] svg { filter: drop-shadow(0 1px 0 rgb(0 0 0 / 0.55)); }
 /* the pick under the chosen font slides from font to font; before the script places it, the
    chosen font is filled itself */
 .pick {
   position: absolute; left: 0; top: 0; width: var(--pick-w, 0px); height: 100%; translate: var(--pick-x, 0px) 0;
-  border-radius: var(--r-2); background: var(--chip); opacity: 0; pointer-events: none;
+  border-radius: var(--r-2); opacity: 0; pointer-events: none;
 }
 .fonts[data-pick="on"] .pick { opacity: 1; }
-.fonts:not([data-pick]) .font[aria-pressed="true"], .font.own[data-on="true"] { background: var(--chip); }
 @media (prefers-reduced-motion: no-preference) {
   .fonts[data-slide] .pick { transition: translate 380ms var(--out), width 380ms var(--out), opacity var(--t-2) var(--out); }
 }
 .font.own { font-size: 14px; font-weight: 500; color: var(--ink); cursor: pointer; padding: 0 14px 0 12px; background: color-mix(in oklab, var(--ink) 6%, transparent); }
 @media (hover: hover) { .font.own:hover { background: var(--chip); } }
 .font.own input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; border-radius: inherit; }
-.font.own:has(input:focus-visible) { outline: 2px solid var(--vermilion); outline-offset: 2px; }
+.font.own:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .own-icon { width: 14px !important; height: 14px !important; fill: none !important; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .own-name { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bench.dropping .font.own { background: var(--vermilion); color: var(--on-vermilion); box-shadow: none; }
+.bench.dropping .font.own { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 
 .tail { flex: none; width: var(--tail-w, 0px); max-width: 46vw; overflow: hidden; }
 .tail-body { display: flex; align-items: center; gap: 10px; width: max-content; padding-left: 10px; }
@@ -176,7 +186,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .tail-of { color: var(--ink-2); }
 .tail-line.error { font-family: var(--sans); white-space: normal; width: 34ch; max-width: 40vw; padding-block: 4px; font-size: 14px; line-height: 1.35; font-weight: 350; }
 .bar {
-  position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--vermilion);
+  position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+  background: linear-gradient(90deg, color-mix(in oklab, var(--accent), #2a0800 55%), var(--accent) 80%, #ffe6b0); box-shadow: 0 0 8px color-mix(in oklab, var(--accent) 60%, transparent);
   transform-origin: 0 50%; scale: var(--done, 0) 1; opacity: 0; transition: scale 400ms linear, opacity var(--t-in) var(--fluid);
 }
 .console:is([data-phase="measuring"], [data-phase="drawing"], [data-phase="writing"]) .bar { opacity: 1; }
@@ -184,15 +195,24 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .tail { transition: width var(--t-in) var(--fluid); }
   .tail-body > * { animation: settle var(--t-in) var(--fluid) 60ms both; }
 }
-.spin { width: 16px; height: 16px; flex: none; border: 2px solid color-mix(in oklab, var(--vermilion) 25%, transparent); border-top-color: var(--vermilion); border-radius: 50%; animation: spin 750ms linear infinite; }
+.spin { width: 16px; height: 16px; flex: none; border: 2px solid color-mix(in oklab, var(--accent) 25%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: spin 750ms linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* the font a run casts, on a sort of its own: it comes out of the mould hot and cools to metal
+   as the sorts in the case do */
 .cta {
-  display: inline-grid; place-items: center; height: 44px; border: 0; border-radius: var(--r-2); padding: 0 18px;
-  background: var(--vermilion); color: var(--on-vermilion); font-size: 15px; font-weight: 500; text-decoration: none; white-space: nowrap;
-  box-shadow: inset 0 1px 0 color-mix(in oklab, white 22%, transparent);
+  position: relative; isolation: isolate; display: inline-grid; place-items: center; height: 40px; border: 0; border-radius: var(--r-1); padding: 0 16px;
+  font-size: 15px; font-weight: 600; text-decoration: none; white-space: nowrap; text-shadow: 0 1px 0 rgb(0 0 0 / 0.6);
 }
-.cta:hover { background: color-mix(in oklab, var(--vermilion), var(--ink) 18%); }
+.cta::before, .cta::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; }
+.cta::before { z-index: -1; background: radial-gradient(130% 170% at 50% 115%, #fff3cc, var(--accent) 40%, color-mix(in oklab, var(--accent), #3b0c00 60%) 80%); }
+.cta::after { box-shadow: 0 0 20px 1px color-mix(in oklab, var(--accent) 65%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .cta::before, .cta::after { animation: cool 2400ms cubic-bezier(0.4, 0, 0.2, 1) 120ms both; }
+  .cta { transition: filter var(--t-2) ease, scale 300ms var(--out); }
+}
+@keyframes cool { from, 20% { opacity: 1; } to { opacity: 0; } }
+@media (hover: hover) { .cta:hover { filter: brightness(1.12); } }
 
 /* a slip over the case: the views, the controls, the links and the fonts all float on one */
 .slip {
@@ -211,8 +231,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .view svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 @media (hover: hover) { .view:hover { background: var(--hover); color: var(--ink); } }
-.view:is([aria-pressed="true"], [aria-expanded="true"]) { background: var(--ink); color: var(--paper); }
-.view:focus-visible { outline: 2px solid var(--vermilion); outline-offset: 2px; }
+.view:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .view-name {
   position: absolute; left: calc(100% + 12px); top: 50%; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px 0 10px;
   border-radius: var(--r-1); background: var(--slip); box-shadow: var(--lift); color: var(--ink); font-size: 13px; font-weight: 400; white-space: nowrap;
@@ -291,9 +310,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .cell-edge { fill: var(--wash); }
 .guide line { stroke: var(--rule); stroke-width: 4; stroke-dasharray: 18 16; }
 .cell-big .stroke { fill: var(--ink); }
-.cell-big .median { fill: none; stroke: var(--vermilion); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
-.tag circle { fill: var(--paper); stroke: var(--vermilion); stroke-width: 6; }
-.tag path, .tag text { fill: var(--vermilion); }
+.cell-big .median { fill: none; stroke: var(--accent); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+.tag circle { fill: var(--paper); stroke: var(--accent); stroke-width: 6; }
+.tag path, .tag text { fill: var(--accent); }
 .tag text { font: 500 64px var(--sans); text-anchor: middle; }
 
 /* a run plays 永: its medians draw, the Latin letters they borrow from pop into their rings,
@@ -327,32 +346,52 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .about[data-state="off"] { display: none; }
 .about::before {
-  content: ""; position: absolute; inset: 0; background: radial-gradient(closest-side, rgb(11 10 9 / 0.62), rgb(11 10 9 / 0.38));
-  animation: scrim var(--t-in) var(--fluid) both;
+  content: ""; position: absolute; inset: 0; background: radial-gradient(closest-side, rgb(11 10 9 / 0.66), rgb(11 10 9 / 0.4));
 }
-.about[data-state="out"]::before { animation: scrim-off 380ms ease-in both; }
-@keyframes scrim { from { opacity: 0; } }
+.about[data-state="out"]::before { animation: scrim-off 520ms ease-in both; }
 @keyframes scrim-off { to { opacity: 0; } }
+.about-sheet { position: relative; display: flex; flex-direction: column; width: min(720px, 100%); max-height: 100%; min-height: 0; }
+/* the sheet's shadow on the case: wide and faint while it is high above the type, gathered
+   under it and dark where it lies */
+.about-shadow { position: absolute; inset: 0; border-radius: var(--r-3); box-shadow: 0 34px 90px rgb(0 0 0 / 0.6), 0 10px 24px rgb(0 0 0 / 0.4); pointer-events: none; }
 .about-paper {
-  position: relative; width: min(720px, 100%); max-height: 100%; overflow: auto; scrollbar-width: none; overscroll-behavior: contain;
+  position: relative; min-height: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain;
   padding: clamp(28px, 5vw, 52px) clamp(22px, 5vw, 56px) clamp(26px, 4vw, 40px); border-radius: var(--r-3);
   background: var(--paper); color: var(--ink); box-shadow: var(--lift); outline: none;
 }
 .about-paper::-webkit-scrollbar { display: none; }
-/* down onto the type: it comes in from nearer the eye, touches at 470ms, gives under the
-   press and settles; it lifts off toward the eye */
-.about[data-state="in"] .about-paper { animation: press 900ms both; }
-.about[data-state="out"] .about-paper { animation: lift 380ms cubic-bezier(0.4, 0, 1, 1) both; }
+/* down onto the type under its own weight: it falls from nearer the eye, gathering speed,
+   lands at 640ms, gives under the press and comes back once. Lifting, it holds to the type
+   for a moment before it comes away. */
+.about[data-state="in"] .about-sheet { animation: press 1150ms both; }
+.about[data-state="in"] .about-shadow { animation: fall 1150ms both; }
+.about[data-state="out"] .about-sheet { animation: lift 520ms both; }
+.about[data-state="out"] .about-shadow { animation: rise 520ms both; }
 @keyframes press {
-  0% { opacity: 0; scale: 1.06; animation-timing-function: cubic-bezier(0.4, 0, 0.9, 0.6); }
-  20% { opacity: 1; }
-  52% { scale: 1; animation-timing-function: cubic-bezier(0.3, 0, 0.6, 1); }
-  62% { scale: 0.994; animation-timing-function: var(--out); }
+  0% { opacity: 0; scale: 1.1; animation-timing-function: cubic-bezier(0.5, 0, 0.92, 0.5); }
+  14% { opacity: 1; }
+  56% { scale: 1; animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1); }
+  63% { scale: 0.978; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  76% { scale: 1.004; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  88% { scale: 0.999; }
   100% { opacity: 1; scale: 1; }
 }
-@keyframes lift { to { opacity: 0; scale: 1.04; } }
-/* the ink comes up where the sheet touched the type, and again when a new cast prints it */
-.about[data-state="in"] .inked { animation: ink 420ms var(--out) 470ms both; }
+@keyframes fall {
+  0% { opacity: 0.15; scale: 1.16; translate: 0 34px; animation-timing-function: cubic-bezier(0.5, 0, 0.92, 0.5); }
+  56% { opacity: 1; scale: 1; translate: 0 0; }
+  100% { opacity: 1; scale: 1; translate: 0 0; }
+}
+@keyframes lift {
+  0% { scale: 1; animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  18% { scale: 0.992; animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.4); }
+  100% { opacity: 0; scale: 1.08; }
+}
+@keyframes rise { to { opacity: 0; scale: 1.16; translate: 0 34px; } }
+/* the case darkens under the sheet as it lands, and the ink comes up where it touched the
+   type, and again when a new cast prints it */
+.about[data-state="in"]::before { animation: scrim 1150ms both; }
+@keyframes scrim { from { opacity: 0; } 56% { opacity: 1; } }
+.about[data-state="in"] .inked { animation: ink 480ms var(--out) 640ms both; }
 .about[data-state="on"] .specimen { animation: ink 420ms var(--out) both; }
 @keyframes ink { from { opacity: 0; filter: blur(3px); } }
 .specimen-wait { min-height: 360px; }
@@ -366,7 +405,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* the specimen: the font's name and the Latin line in the font it was drawn from, then the
    same paragraph in Chinese, Japanese and Korean in what Byeonhwa drew */
-.spec-name { padding-right: 40px; font-size: clamp(40px, 7vw, 68px); line-height: 1.05; overflow-wrap: anywhere; }
+.spec-name { font-size: clamp(36px, 6vw, 56px); line-height: 1.05; overflow-wrap: anywhere; }
 .spec-latin { margin-top: 16px; max-width: 34ch; font-size: clamp(20px, 2.6vw, 25px); line-height: 1.35; text-wrap: balance; }
 .spec-cjk { display: grid; gap: 16px; margin-top: 32px; }
 .spec-cjk p { position: relative; padding-left: 36px; font-size: clamp(17px, 2.1vw, 21px); line-height: 1.8; }
@@ -374,13 +413,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .spec-tag { position: absolute; left: 0; top: 0.5em; font-family: var(--mono); font-size: 12px; line-height: 1.5; color: var(--ink-2); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.about-text { margin-top: 40px; max-width: 60ch; font-size: 15px; line-height: 1.6; font-weight: 380; text-wrap: pretty; }
-.about-text h2 { margin: 28px 0 8px; font-size: 15px; line-height: 1.4; font-weight: 550; }
-.about-text h2:first-child { margin-top: 0; }
-.about-steps { display: grid; gap: 6px; margin: 0; padding-left: 22px; }
-.about-steps li { padding-left: 6px; }
-.about-steps li::marker { font-family: var(--mono); font-size: 13px; color: var(--ink-2); }
-.about-foot { margin-top: 28px; font-size: 13px; color: var(--ink-2); }
+.about-text { display: grid; gap: 14px; max-width: 60ch; font-size: 16px; line-height: 1.62; font-weight: 400; text-wrap: pretty; }
+.about-text h2 { margin: 0 0 6px; padding-right: 40px; font-size: clamp(26px, 3.4vw, 34px); line-height: 1.15; font-weight: 500; text-wrap: balance; }
+.specimen, .specimen-wait { margin-block: 44px; }
+.about-foot { margin-top: 18px; font-size: 13px; color: var(--ink-2); }
 
 :root[data-about] :is(.side > .slip, .lede, .proof) { visibility: hidden; }
 :root[data-about] :is(.top, .console) { z-index: 6; }
@@ -389,8 +425,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   @keyframes press { from { opacity: 0; } }
   @keyframes lift { to { opacity: 0; } }
-  .about[data-state="in"] .about-paper { animation-duration: var(--t-3); }
-  .about[data-state="out"] .about-paper { animation-duration: var(--t-2); }
+  @keyframes fall { from { opacity: 0; } }
+  @keyframes rise { to { opacity: 0; } }
+  .about[data-state="in"] :is(.about-sheet, .about-shadow) { animation-duration: var(--t-3); }
+  .about[data-state="out"] :is(.about-sheet, .about-shadow) { animation-duration: var(--t-2); }
+  .about[data-state="in"]::before { animation-duration: var(--t-3); }
   .about .inked { animation: none !important; }
 }
 

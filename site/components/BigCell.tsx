@@ -1,7 +1,7 @@
 import type { Anatomy } from "@/lib/byeonhwa/anatomy";
 import type { SpecimenLetter } from "@/lib/byeonhwa/probes";
 
-// One glyph large in its square with its 米字 guide: each stroke's median in vermilion,
+// One glyph large in its square with its 米字 guide: each stroke's median in the accent,
 // the Latin letter each end borrows in a ring beyond it, and the drawn strokes over them.
 // A run plays it in that order; a glyph picked from the sheet shows at once.
 

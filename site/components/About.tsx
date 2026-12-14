@@ -9,9 +9,10 @@ import { castIn, pressed, type Face } from "@/lib/cast";
 
 // The about sheet, printed from the case. At /about the case turns to look straight down, a
 // sheet of paper comes down onto the type, and it lifts with the page printed on it. Leaving
-// lifts it off again and the case turns back. The sheet sets the sample texts in the font the
-// case is cast in, its Latin line in the font it was drawn from, and prints them again when a
-// run casts a new one. The case stays cast underneath (app/(case)/layout.tsx).
+// lifts it off again and the case turns back. The sheet says why Byeonhwa exists, around the
+// sample texts set in the font the case is cast in and its Latin line in the font it was drawn
+// from, and prints them again when a run casts a new one. The case stays cast underneath
+// (app/(case)/layout.tsx).
 
 type State = "off" | "in" | "on" | "out";
 
@@ -99,6 +100,7 @@ export default function About({ jaCase }: { jaCase: string }) {
   const [state, setState] = useState<State>(open ? "in" : "off");
   const [want, setWant] = useState<Face | null>(null);
   const [faces, setFaces] = useState<Faces | null>(null);
+  const sheet = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLElement>(null);
   const seq = useRef(0);
   const added = useRef<FontFace[]>([]);
@@ -168,7 +170,7 @@ export default function About({ jaCase }: { jaCase: string }) {
   }, [faces]);
 
   const ended = (e: AnimationEvent) => {
-    if (e.target !== paper.current) return;
+    if (e.target !== sheet.current) return;
     if (e.animationName === "press") setState("on");
     else if (e.animationName === "lift") setState("off");
   };
@@ -176,22 +178,25 @@ export default function About({ jaCase }: { jaCase: string }) {
   return (
     <div className="about" data-state={state} onAnimationEnd={ended}>
       {state === "off" ? null : (
-        <article className="about-paper" ref={paper} tabIndex={-1} aria-labelledby="about-title">
+        <div className="about-sheet" ref={sheet}>
+          <span className="about-shadow" aria-hidden="true" />
+          <article className="about-paper" ref={paper} tabIndex={-1} aria-labelledby="about-title">
           <button type="button" className="about-close" aria-label="Back to the case" onClick={() => leave(router)}>
             <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
               <path d="M4 4l8 8M12 4l-8 8" />
             </svg>
           </button>
+          <div className="about-text inked">
+            <h2 id="about-title">Why {data.name} exists</h2>
+            {data.why.slice(0, 2).map((p) => (
+              <p key={p}>{p}</p>
+            ))}
+          </div>
           {faces ? <Specimen key={faces.n} set={faces} jaCase={jaCase} /> : <div className="specimen-wait" />}
           <div className="about-text inked">
-            <h2 id="about-title">How it works</h2>
-            <ol className="about-steps">
-              {data.stages.map((s) => (
-                <li key={s}>{s}</li>
-              ))}
-            </ol>
-            <h2>The fonts</h2>
-            <p>{data.fonts}</p>
+            {data.why.slice(2).map((p) => (
+              <p key={p}>{p}</p>
+            ))}
             <p className="about-foot">
               {by < 0 ? data.footer : <>{data.footer.slice(0, by)}<a href={AUTHOR_URL}>{AUTHOR}</a>{data.footer.slice(by + AUTHOR.length)}</>} The code is on{" "}
               <a href={data.repo} target="_blank" rel="noopener noreferrer">
@@ -201,6 +206,7 @@ export default function About({ jaCase }: { jaCase: string }) {
             </p>
           </div>
         </article>
+        </div>
       )}
     </div>
   );

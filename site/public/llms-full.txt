@@ -5,6 +5,16 @@
 Site: https://byeonhwa.kevinliu.studio
 Source and README: https://github.com/Kevin-Liu-01/Byeonhwa
 
+## Why Byeonhwa exists
+
+Most typefaces are drawn for the Latin alphabet alone. Chinese, Japanese and Korean each need thousands of characters, and drawing them takes a team of designers years. Few Latin families ever get a companion in those scripts.
+
+When a product is translated into those languages, its Latin typeface stays and the browser draws every missing character from a system font such as PingFang, Hiragino Sans or Malgun Gothic. Those fonts follow their own design, so a line that mixes scripts changes its weight, its stroke endings and its proportions partway through.
+
+Byeonhwa carries the Latin design into the other scripts. It measures the stems, serifs, terminals and curves of letters such as l, E, o and i, and redraws every stroke of Noto Sans CJK with them. A vertical stroke ends in the l's serif, a horizontal one in the E's beak, and a dot takes the shape of the i's dot.
+
+Each run writes a test font of about 4,000 glyphs in the browser, licensed under the SIL Open Font License 1.1. It shows how a mixed line reads in one design before anyone draws the real thing.
+
 ## How Byeonhwa draws
 
 - Noto Sans CJK draws most strokes of a character as their own overlapping outline.

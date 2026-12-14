@@ -40,10 +40,11 @@ const EARLY =
 // from another sample reaches every visitor at once.
 const CASE = `/fonts/case.woff2?v=${createHash("sha256").update(readFileSync(join(process.cwd(), "public/fonts/case.woff2"))).digest("hex").slice(0, 10)}`;
 
-// The page's own faces, Katagami Sans and Mono, and the font the case opens cast in.
+// The page's own faces, cut from IBM Plex Sans and Mono (public/fonts/README.md), and the font the
+// case opens cast in.
 const faces = [
-  `@font-face { font-family: "UI Sans"; src: url("/fonts/ui-sans.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }`,
-  `@font-face { font-family: "UI Mono"; src: url("/fonts/ui-mono.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }`,
+  `@font-face { font-family: "UI Sans"; src: url("/fonts/ui-sans.woff2") format("woff2"); font-weight: 100 700; font-display: swap; }`,
+  `@font-face { font-family: "UI Mono"; src: url("/fonts/ui-mono.woff2") format("woff2"); font-weight: 400; font-display: swap; }`,
   `@font-face { font-family: "Byeonhwa Case"; src: url("${CASE}") format("woff2"); font-display: block; }`,
 ].join("\n");
 
