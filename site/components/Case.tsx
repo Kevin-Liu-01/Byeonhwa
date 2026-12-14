@@ -98,9 +98,11 @@ export default function Case({ order }: { order: string[] }) {
     const ro = new ResizeObserver(fit);
     ro.observe(box);
     const unHands = hands(cv, tc.orbit, () => FOV, {
+      // a press on the held sort, or off the type, puts it back
       tap(nx, ny) {
         const s = tc.slotAt(nx, ny);
-        held.send(s < 0 ? null : order[s]);
+        const key = s < 0 ? null : order[s];
+        held.send(key === holding ? null : key);
       },
       hover: (nx, ny) => tc.point(nx, ny),
       moved: () => tc.wake(),

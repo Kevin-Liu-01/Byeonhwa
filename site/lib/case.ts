@@ -976,11 +976,13 @@ export class TypeCase {
     } else this.moving.add(j);
   }
 
-  /** The sort whose face is under a point of the canvas, found on the plane of the case's top. */
+  /** The sort under a point of the canvas: the held sort where any of it stands out of the
+   * case there, else the sort whose face meets the plane of the case's top. */
   private pick(nx: number, ny: number) {
     const { x, y, z, t, aspect } = this.cam;
     const sx = (nx * 2 - 1) * t * aspect, sy = (1 - ny * 2) * t;
     const d: V3 = [x[0] * sx + y[0] * sy - z[0], x[1] * sx + y[1] * sy - z[1], x[2] * sx + y[2] * sy - z[2]];
+    if (this.picked >= 0 && this.standsAt(this.picked, d)) return this.picked;
     if (d[1] >= 0) return -1;
     const k = -this.eye[1] / d[1];
     const px = this.eye[0] + d[0] * k, pz = this.eye[2] + d[2] * k;
@@ -990,6 +992,24 @@ export class TypeCase {
       if (!s.quad && Math.abs(s.x - px) <= 0.5 && Math.abs(s.z - pz) <= 0.5) return i;
     }
     return -1;
+  }
+
+  /** Whether a ray from the eye along `d` meets the part of sort `i` above the case's top. */
+  private standsAt(i: number, d: V3) {
+    const s = this.layout.sorts[i], e = this.eye;
+    const lo = [s.x - 0.5, 0, s.z - 0.5], hi = [s.x + 0.5, this.cur[i], s.z + 0.5];
+    let near = 0, far = Infinity;
+    for (let a = 0; a < 3; a++) {
+      if (Math.abs(d[a]) < 1e-9) {
+        if (e[a] < lo[a] || e[a] > hi[a]) return false;
+        continue;
+      }
+      const ta = (lo[a] - e[a]) / d[a], tb = (hi[a] - e[a]) / d[a];
+      near = Math.max(near, Math.min(ta, tb));
+      far = Math.min(far, Math.max(ta, tb));
+      if (near > far) return false;
+    }
+    return true;
   }
 
   private push() {
