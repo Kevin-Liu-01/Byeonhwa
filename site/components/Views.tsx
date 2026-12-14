@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { held, view, viewing, type View } from "@/lib/cast";
 
-// The views of the case, on a slip at the left edge: along the rows, straight down, low among
-// the type, and the whole case. The view the case shows is pressed; once a person turns the
+// The views of the case, on a slip at the left edge: across the rows at a slant, straight down, low
+// among the type, and the whole case. The view the case shows is pressed; once a person turns the
 // case none is, and one press brings it back. The keys 1 to 4 choose them, and Escape puts a
-// held sort back or else returns to the view along the rows.
+// held sort back or else returns to the slanted view.
 
 const VIEWS: { id: View; name: string; d: string }[] = [
   { id: "along", name: "Along", d: "M5.5 3.5h5l3 9h-11z M8 3.5v9 M3.8 8h8.4" },

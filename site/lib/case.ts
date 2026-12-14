@@ -5,9 +5,9 @@
 // sends a sort up out of the case molten, throwing sparks: the metal cools ahead of the glyph,
 // so the glyph shows written in fire before it sets, and the sort drops back under its own
 // weight while its heat lights the sorts around it. The view opens straight down on the case
-// and tilts to look along it, and a person may choose a view: along the rows, straight down,
-// low among the type, or the whole case. The lens pulls focus to the sort the pointer rests
-// on. Nothing is drawn while nothing moves.
+// and tilts and turns to look across it at a slant, and a person may choose a view: across the
+// rows, straight down, low among the type, or the whole case. The lens pulls focus to the sort
+// the pointer rests on. Nothing is drawn while nothing moves.
 
 import { Orbit, type Pose } from "./orbit";
 import type { View } from "./cast";
@@ -46,6 +46,7 @@ const W_WHOLE = 1.4;
 const W_SORT = 2.6;
 const W_BACK = 2.2;
 const W_CHOSEN = 2.0; // a view a person chose
+const BEARING = -0.6; // the views looking across the case turn this far, so its rows run off at a slant
 const FOCUS_K = 5; // how quickly the lens pulls focus, per second
 const SHADOW = 2048;
 const MIP_MS = 160; // the atlas's smaller levels catch up with new faces this often
@@ -664,7 +665,7 @@ export class TypeCase {
     const pad = 2;
     this.orbit.limits.x = [bounds.x0 - pad, bounds.x1 + pad];
     this.orbit.limits.z = [bounds.z0 - pad, bounds.z1 + pad];
-    this.orbit.limits.dist = [4, this.fit(0.95) * 1.5];
+    this.orbit.limits.dist = [4, this.fit(0.95, BEARING) * 1.5];
     this.wake();
   }
 
@@ -698,8 +699,8 @@ export class TypeCase {
   }
 
   /** Casts every sort in a ripple from the middle of the case, a little warm: each face shows
-   * as its sort cools. As the ripple nears the edges the view tilts from straight down to look
-   * along the case. A sort a run has already cast keeps its face. */
+   * as its sort cools. As the ripple nears the edges the view tilts from straight down and
+   * turns to look across the case. A sort a run has already cast keeps its face. */
   intro(ms = 2400) {
     const sorts = this.layout.sorts;
     if (this.still) {
@@ -826,24 +827,27 @@ export class TypeCase {
     return this.due.length > 0 || this.mipDirty;
   }
 
-  /** The distance at which the whole case fits the view at `pitch`. */
-  private fit(pitch: number) {
+  /** The distance at which the whole case fits the view at `pitch`, seen from a bearing of `yaw`. */
+  private fit(pitch: number, yaw = 0) {
     const { x0, x1, z0, z1 } = this.layout.bounds;
     const t = Math.tan(FOV / 2), aspect = this.cssW / this.cssH;
-    const halfW = (x1 - x0) / 2 + 1.5;
-    const halfD = ((z1 - z0) / 2 + 1.5) * Math.sin(pitch) + 1.5 * Math.cos(pitch);
+    const w = (x1 - x0) / 2 + 1.5, d = (z1 - z0) / 2 + 1.5;
+    const c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw));
+    const halfW = w * c + d * s;
+    const halfD = (w * s + d * c) * Math.sin(pitch) + 1.5 * Math.cos(pitch);
     return Math.max(halfW / (t * aspect), halfD / t) * 1.04;
   }
 
-  /** The views, square to the case. Along looks low along the rows over the hanzi, top looks
-   * straight down where the view is, low stands among the type where the view is, and whole
-   * shows the whole case. Cast follows the casting in the view chosen, and sort comes to a sort
-   * held up. While a sort is held a named view is kept for when it is put back. */
+  /** The views. Along looks low across the rows from over the hanzi, top looks straight down
+   * where the view is, square to the case, low stands among the type where the view is, and
+   * whole shows the whole case; along, low and whole turn to BEARING. Cast follows the casting
+   * in the view chosen, and sort comes to a sort held up. While a sort is held a named view is
+   * kept for when it is put back. */
   look(name: View | "cast" | "sort", at?: { x: number; z: number }, how: { now?: boolean; omega?: number } = {}) {
     const { x0, x1, z0, z1 } = this.layout.bounds;
     const tall = this.cssW < this.cssH;
     const g = this.orbit.goal;
-    const yaw = this.orbit.near(0);
+    const square = this.orbit.near(0), slant = this.orbit.near(BEARING);
     // how far the view aims right of a held sort, and toward the eye, in the view's own bearing
     const side = tall ? 0 : 0.8, near = (tall ? 1.2 : 0) - PICKED / Math.tan(0.62);
     // the casting seen the way the chosen view sees the case
@@ -854,17 +858,17 @@ export class TypeCase {
       whole: { pitch: 0.62, dist: tall ? 30 : 26 },
     };
     const poses: Record<typeof name, Pose> = {
-      along: tall ? { x: x0 + 13, z: z1 - 12, yaw, pitch: 0.42, dist: 26 } : { x: x0 + 15, z: z1 - 14, yaw, pitch: 0.34, dist: 24 },
+      along: tall ? { x: x0 + 15, z: z1 - 14, yaw: slant, pitch: 0.42, dist: 26 } : { x: x0 + 17.6, z: z1 - 16, yaw: slant, pitch: 0.34, dist: 24 },
       // the opening fills the view past the case's edges, so it reads as a sheet of type with
       // no end; a person's top looks straight down where the view already is
       top: this.opening
         ? { x: (x0 + x1) / 2, z: (z0 + z1) / 2, yaw: 0, pitch: Math.PI / 2, dist: this.fit(Math.PI / 2) * (tall ? 0.5 : 0.74) }
-        : { x: g.x, z: g.z, yaw, pitch: Math.PI / 2, dist: Math.min(this.fit(Math.PI / 2) * 0.6, tall ? 40 : 70) },
+        : { x: g.x, z: g.z, yaw: square, pitch: Math.PI / 2, dist: Math.min(this.fit(Math.PI / 2) * 0.6, tall ? 40 : 70) },
       // the eye at the height of a few sorts, the rows running off into the dark
-      low: { x: g.x, z: g.z, yaw, pitch: tall ? 0.2 : 0.17, dist: tall ? 18 : 16 },
+      low: { x: g.x, z: g.z, yaw: slant, pitch: tall ? 0.2 : 0.17, dist: tall ? 18 : 16 },
       // the header and the console take the top and the foot of the screen, so the case sits a
       // little farther off and a little higher
-      whole: { x: (x0 + x1) / 2, z: (z0 + z1) / 2 + 2, yaw, pitch: 0.95, dist: this.fit(0.95) * 1.14 },
+      whole: { x: (x0 + x1) / 2 + Math.sin(BEARING) * 4, z: (z0 + z1) / 2 + Math.cos(BEARING) * 4, yaw: slant, pitch: 0.95, dist: this.fit(0.95, BEARING) * 1.02 },
       cast: { x: at?.x ?? g.x, z: at?.z ?? g.z, yaw: g.yaw, ...chase[this.mode] },
       // the held sort's face sits clear of the proof: left of it on a wide screen, above it on a
       // tall one
@@ -904,7 +908,7 @@ export class TypeCase {
     return this.orbit.touched <= this.modeAt;
   }
 
-  /** Opens straight down on the case; intro() tilts it to look along the case. */
+  /** Opens straight down on the case; intro() tilts and turns it to look across the case. */
   arrive() {
     this.arrived = performance.now();
     this.opening = !this.still;
@@ -1029,7 +1033,7 @@ export class TypeCase {
     const qw = Math.max(1, Math.round(this.w / 4)), qh = Math.max(1, Math.round(this.h / 4));
     this.targets = { scene: this.target(this.w, this.h), dof: this.target(this.w, this.h), bloomA: this.target(qw, qh), bloomB: this.target(qw, qh) };
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.orbit.limits.dist = [4, this.fit(0.95) * 1.5];
+    this.orbit.limits.dist = [4, this.fit(0.95, BEARING) * 1.5];
     if (this.kept && this.picked < 0) this.look(this.mode, undefined, { omega: 4 });
     this.wake();
   }
