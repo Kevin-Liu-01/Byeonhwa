@@ -1,9 +1,9 @@
 // A type case drawn with WebGL2: one sort of type metal for every glyph of the font, standing in
 // the trays of a wooden case on a bench, under one lamp. Each sort's glyph is cast on its face,
-// reading the right way round, polished where it prints and inked in its counters. The lamp
-// casts shadows, the polished metal reflects the room, and the lens is focused where the view
-// circles. A cast sends a sort up
-// out of the case molten, throwing sparks and embers: the metal churns, then a dark skin closes
+// reading the right way round or turned over to read mirrored as real type does, polished where
+// it prints and inked in its counters. The lamp casts shadows, the polished metal reflects the
+// room, and the lens is focused where the view circles. A cast sends a sort up out of the case
+// molten, throwing sparks and embers: the metal churns, then a dark skin closes
 // over it and the last heat shows in its cracks, ahead of the glyph, so the glyph shows written in
 // fire before it sets. The sort drops back under its own weight while its heat flickers on the
 // sorts around it and the air above it shimmers. The view opens straight down on the case and comes
@@ -58,6 +58,8 @@ const SHADOW = 2048;
 const MIP_MS = 160; // the atlas's smaller levels catch up with new faces this often
 const POUR_MS = 4; // a frame starts casts for at most this long, after its first
 const PIXELS = 3.4e6; // the most pixels a frame is drawn at
+const TURN_MS = 420; // how long a face takes to turn over to read mirrored or back
+const TURN_SPREAD = 9; // ms a face turns after its neighbour one unit nearer where the view is
 
 // a cast's heat over its age a in ms: white at once, held while the metal is poured, then
 // cooling; and what glows, the heat with a last smoulder that dies slowly after it
@@ -79,7 +81,8 @@ layout(location=3) in vec4 meta;   // slot (-1 wood, -2 the bench), top, seed, c
 layout(location=4) in float power; // a cast's heat; below 0 the face is blank until it is cast
 uniform mat4 uVP, uLVP;
 uniform float uDepth, uT;
-out vec3 vN; out vec3 vW; out vec2 vUV; flat out vec4 vMeta; out float vTop; out float vAge; out float vPow; out float vForm; out vec4 vLS;
+uniform vec4 uTurn; // whether the faces read mirrored, when they turned (ms), and where from
+out vec3 vN; out vec3 vW; out vec2 vUV; flat out vec4 vMeta; out float vTop; out float vAge; out float vPow; out float vForm; out vec4 vLS; flat out float vTurn;
 // a cast: the sort rises out of the case, holds while its face sets, then drops under its own
 // weight and settles with a small rebound
 float rise(float a) {
@@ -104,6 +107,10 @@ void main() {
   float bottom = meta.x < -1.5 ? top - 1.0 : -uDepth;
   vec3 w = vec3(inst.x + p.x * inst.z, mix(bottom, top, p.y), inst.y + p.z * inst.w);
   vN = n; vW = w; vUV = p.xz + 0.5; vMeta = meta; vTop = top; vAge = a; vPow = pw; vForm = form;
+  // a face turns over in a wave out from where the view was: its glyph narrows to a line and
+  // widens the other way round. 1 reads the right way round, -1 mirrored.
+  float tp = smoothstep(0.0, 1.0, clamp((uT - uTurn.y - distance(inst.xy, uTurn.zw) * ${TURN_SPREAD}.0) / ${TURN_MS}.0, 0.0, 1.0));
+  vTurn = (uTurn.x > 0.5 ? 1.0 : -1.0) * cos(3.14159265 * tp);
   vLS = uLVP * vec4(w, 1.0);
   gl_Position = uVP * vec4(w, 1.0);
 }`;
@@ -115,7 +122,7 @@ void main() {}`;
 const FS = `#version 300 es
 precision highp float;
 precision highp sampler2DShadow;
-in vec3 vN; in vec3 vW; in vec2 vUV; flat in vec4 vMeta; in float vTop; in float vAge; in float vPow; in float vForm; in vec4 vLS;
+in vec3 vN; in vec3 vW; in vec2 vUV; flat in vec4 vMeta; in float vTop; in float vAge; in float vPow; in float vForm; in vec4 vLS; flat in float vTurn;
 uniform sampler2D uFaces;
 uniform sampler2DShadow uShadow;
 uniform float uCols, uCell, uFocus, uAperture, uFogNear, uFogFar, uHeatPow, uTexel, uT;
@@ -200,9 +207,12 @@ void main() {
     // face still blank or molten is plain bright metal
     float s = vMeta.x;
     vec2 c = vec2(mod(s, uCols), floor(s / uCols));
-    vec2 a = (c + clamp(vUV, 0.03, 0.97)) / uCols;
+    float turn = vTurn < 0.0 ? -1.0 : 1.0;
+    float u = 0.5 + (vUV.x - 0.5) * turn / max(abs(vTurn), 0.001);
+    float inside = step(abs(u - 0.5), 0.47);
+    vec2 a = (c + clamp(vec2(u, vUV.y), 0.03, 0.97)) / uCols;
     float f = vForm;
-    float mask = faceAt(a, 0.0);
+    float mask = faceAt(a, 0.0) * inside;
     float h = mask * f;
     // once the new face is in, its field cools first and crusts over, and its glyph last, so
     // the glyph burns on alone in fire, hottest down the middle of its strokes
@@ -220,8 +230,8 @@ void main() {
       fire += glow(lava(vW.xz, k * mix(0.3, 0.72 * (0.8 + 0.45 * faceAt(a, 3.0)), g), seed, mix(1.0, 0.4, g)));
     }
     float e = 1.0 / (uCell * uCols);
-    float hx = (faceAt(a + vec2(e, 0.0), 0.6) - faceAt(a - vec2(e, 0.0), 0.6)) * f;
-    float hz = (faceAt(a + vec2(0.0, e), 0.6) - faceAt(a - vec2(0.0, e), 0.6)) * f;
+    float hx = (faceAt(a + vec2(e, 0.0), 0.6) - faceAt(a - vec2(e, 0.0), 0.6)) * f * inside * turn;
+    float hz = (faceAt(a + vec2(0.0, e), 0.6) - faceAt(a - vec2(0.0, e), 0.6)) * f * inside;
     N = normalize(vec3(-hx * 1.8, 1.0, -hz * 1.8));
     vec2 d = abs(vUV - 0.5);
     float rim = smoothstep(0.44, 0.5, max(d.x, d.y));
@@ -548,6 +558,9 @@ export class TypeCase {
   private sparkNext = 0;
   private sparkDirty = false;
   private sparkUntil = 0; // the last spark is out by this time
+  // whether the faces read mirrored, as type is cast, when they turned (ms since t0), where from,
+  // and when the last of them is over
+  private turned = { on: false, at: -1e9, x: 0, z: 0, until: 0 };
   private later: { at: number; fn: () => void }[] = []; // moves the page has planned
   private pointer: [number, number] | null = null; // the mouse over the case
   private arrived = 0; // when the view opened
@@ -1054,6 +1067,17 @@ export class TypeCase {
     else this.look("top", this.rest());
   }
 
+  /** Turns the faces over to read mirrored, as type is cast and as it stands in the case, or
+   * back to read the right way round, as it prints. They turn in a wave out from where the view
+   * is, or at once when motion is reduced. */
+  mirror(on: boolean) {
+    if (on === this.turned.on) return;
+    const t = performance.now(), { x, z } = this.orbit.goal, { x0, x1, z0, z1 } = this.layout.bounds;
+    const far = Math.hypot(Math.max(x - x0, x1 - x), Math.max(z - z0, z1 - z));
+    this.turned = { on, at: this.still ? -1e9 : t - this.t0, x, z, until: this.still ? 0 : t + TURN_MS + far * TURN_SPREAD };
+    this.wake();
+  }
+
   /** Lays the about sheet on the case, or lifts it. The view turns to look straight down where
    * it is and the casting is not followed. When the sheet lifts the view goes back where it
    * was, and an opening cut short goes on to the view it was headed for. */
@@ -1252,7 +1276,7 @@ export class TypeCase {
     const dt = Math.min(1 / 30, this.last ? (now - this.last) / 1000 : 1 / 60);
     this.last = now;
     const t = performance.now();
-    let busy = t < this.until || t < this.sparkUntil;
+    let busy = t < this.until || t < this.sparkUntil || t < this.turned.until;
     if (this.later.length) {
       const due = this.later.filter((l) => l.at <= t);
       this.later = this.later.filter((l) => l.at > t);
@@ -1475,6 +1499,8 @@ export class TypeCase {
     const gi = this.bySlot.get(this.glowing.slot), gs = gi === undefined ? null : this.layout.sorts[gi];
     gl.uniform4fv(this.loc(b, "uHold"), gs ? [gs.x, this.cur[gi!] + 0.2, gs.z, this.glowing.pow] : [0, 0, 0, 0]);
     gl.uniform1f(this.loc(b, "uHoldSlot"), this.glowing.slot);
+    const tu = this.turned;
+    gl.uniform4f(this.loc(b, "uTurn"), tu.on ? 1 : 0, tu.at, tu.x, tu.z);
     gl.uniform3fv(this.loc(b, "uLight"), this.light);
     gl.uniform3fv(this.loc(b, "uEye"), eye);
     gl.uniform3fv(this.loc(b, "uLamp"), [1.0, 0.9, 0.78]);

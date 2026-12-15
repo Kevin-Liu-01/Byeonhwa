@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { FOV, TypeCase } from "@/lib/case";
 import { trays } from "@/lib/trays";
 import { hands } from "@/lib/orbit";
-import { casting, glyphs, held, pressed, view, viewing } from "@/lib/cast";
+import { casting, glyphs, held, mirrored, pressed, view, viewing } from "@/lib/cast";
 
 // The page: a type case holding one sort for every glyph of the font, in three trays. It opens
 // looking straight down on raw metal, and a fire spreading from the middle casts every face in
@@ -130,6 +130,7 @@ export default function Case({ order }: { order: string[] }) {
       if (holding) held.send(null);
       tc.choose(v);
     });
+    const unMirrored = mirrored.on((on) => tc.mirror(on));
     const unPressed = pressed.on((on) => {
       if (on && holding) held.send(null);
       tc.press(on);
@@ -142,6 +143,7 @@ export default function Case({ order }: { order: string[] }) {
       unCasting();
       unHeld();
       unView();
+      unMirrored();
       unPressed();
       tc.destroy();
     };

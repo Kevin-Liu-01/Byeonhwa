@@ -22,6 +22,7 @@ const MOUSE: [string, string][][] = [
   ],
   [
     ["Choose a view", "[1] [2] [3] [4]"],
+    ["Mirror the faces", "[M]"],
     ["Move", "[←] [↑] [↓] [→]"],
     ["Turn and tilt", "[⇧] and arrows"],
     ["Nearer or farther", "[+] [−]"],
