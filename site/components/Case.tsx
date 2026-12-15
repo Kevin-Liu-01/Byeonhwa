@@ -8,15 +8,15 @@ import { casting, glyphs, held, pressed, view, viewing } from "@/lib/cast";
 
 // The page: a type case holding one sort for every glyph of the font, in three trays. It opens
 // looking straight down on raw metal, and a fire spreading from the middle casts every face in
-// Byeonhwa's port of the first sample (scripts/case-font.ts) while the view tilts and turns to
-// look across the case. A run casts each sort anew the moment a worker draws its glyph, and the view
-// follows the casting. A sort pressed is held up out of the case, and a view chosen on the
-// slip at the left puts any held sort back first, as does the about sheet, under which the case
-// looks straight down. Without WebGL2 the case stays dark and the
-// bench still works.
+// Byeonhwa's port of the first sample (scripts/case-font.ts) while the view comes down over the
+// type. A run casts each sort anew the moment a worker draws its glyph, and the view sets off for
+// the first sorts as the run starts and follows the casting. A sort pressed is held up out of the
+// case, and a view chosen on the slip at the left puts any held sort back first, as does the
+// about sheet, under which the case looks straight down. Without WebGL2 the case stays dark and
+// the bench still works.
 
-/** Paints a character white and mirrored into a square of `size` pixels, centred on its ink,
- * at the size type is set in the atlas. */
+/** Paints a character white into a square of `size` pixels, centred on its ink, at the size
+ * type is set in the atlas. */
 function paintText(ctx: CanvasRenderingContext2D, size: number, ch: string) {
   ctx.font = `${Math.round(size * 0.8)}px "Byeonhwa Case"`;
   ctx.fillStyle = "#fff";
@@ -24,7 +24,6 @@ function paintText(ctx: CanvasRenderingContext2D, size: number, ch: string) {
   ctx.textBaseline = "alphabetic";
   const m = ctx.measureText(ch);
   ctx.translate(size / 2, size / 2);
-  ctx.scale(-1, 1);
   ctx.fillText(ch, (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
 }
 
@@ -42,7 +41,7 @@ function paintOutline(ctx: CanvasRenderingContext2D, size: number, contours: num
   const k = (size * 0.8) / 1000;
   ctx.fillStyle = "#fff";
   ctx.translate(size / 2, size / 2);
-  ctx.scale(-k, -k);
+  ctx.scale(k, -k);
   ctx.translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
   ctx.beginPath();
   for (const ring of contours) {
@@ -119,7 +118,8 @@ export default function Case({ order }: { order: string[] }) {
       // a new run drops what the last one still had waiting
       if (on) {
         early.length = 0;
-        tc.newRun();
+        // a run draws the slots in order, each worker a batch, so it casts about these first
+        tc.newRun(Array.from({ length: Math.min(96, order.length) }, (_, i) => i));
       } else tc.finish();
     });
     const unHeld = held.on((key) => {

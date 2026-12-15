@@ -1,13 +1,14 @@
 // A type case drawn with WebGL2: one sort of type metal for every glyph of the font, standing in
-// the trays of a wooden case on a bench, under one lamp. Each sort's glyph is cast mirrored on its
-// face, polished where it prints and inked in its counters. The lamp casts shadows, the polished
-// metal reflects the room, and the lens is focused where the view circles. A cast sends a sort up
+// the trays of a wooden case on a bench, under one lamp. Each sort's glyph is cast on its face,
+// reading the right way round, polished where it prints and inked in its counters. The lamp
+// casts shadows, the polished metal reflects the room, and the lens is focused where the view
+// circles. A cast sends a sort up
 // out of the case molten, throwing sparks and embers: the metal churns, then a dark skin closes
 // over it and the last heat shows in its cracks, ahead of the glyph, so the glyph shows written in
 // fire before it sets. The sort drops back under its own weight while its heat flickers on the
-// sorts around it and the air above it shimmers. The view opens straight down on the case and tilts
-// and turns to look across it at a slant, and a person may choose a view: across the rows, straight
-// down, low among the type, or the whole case. The lens pulls focus to the sort the pointer rests
+// sorts around it and the air above it shimmers. The view opens straight down on the case and comes
+// down over the type to read it, and a person may choose a view: across the rows, straight down,
+// low among the type, or the whole case. The lens pulls focus to the sort the pointer rests
 // on. Nothing is drawn while nothing moves.
 
 import { Orbit, type Pose } from "./orbit";
@@ -554,7 +555,8 @@ export class TypeCase {
   // the view free
   private mode: View = "top";
   private modeAt = 0;
-  private opening = false; // the view is straight down and waiting to tilt
+  private chosen: View | null = null; // the view a person last chose; until then the page's own, top
+  private opening = false; // the view is straight down over the whole case and waiting to come down
   private shownView: View | null | undefined = undefined;
   // where the view goes when a held sort is put back: a named view, framed for the screen as
   // it is then, or the pose it left
@@ -811,7 +813,7 @@ export class TypeCase {
 
   /** Casts every sort in a fire that spreads from the middle of the case along a ragged front,
    * lifting embers: each face shows as its sort cools. As the fire nears the edges the view
-   * tilts from straight down and turns to look across the case. A sort a run has already cast
+   * comes down over the type, still looking straight down. A sort a run has already cast
    * keeps its face. */
   intro(ms = 2400) {
     const sorts = this.layout.sorts;
@@ -839,10 +841,11 @@ export class TypeCase {
     });
     this.push();
     this.until = performance.now() + ms + 280 + CAST_MS;
-    // the tilt begins while the fire is still crossing the view, unless someone has the view
+    // the view comes down while the fire is still crossing it, unless someone has the view
     this.plan(1300, () => {
-      if (this.opening && this.orbit.touched < this.arrived) this.look("along", undefined, { omega: W_OPEN });
+      const go = this.opening && this.orbit.touched < this.arrived;
       this.opening = false;
+      if (go) this.look("top", this.rest(), { omega: W_OPEN });
     });
     this.wake();
   }
@@ -853,11 +856,24 @@ export class TypeCase {
     this.wake();
   }
 
-  /** A new run: the casts the last one still had waiting are dropped. Sorts already rising
-   * finish their casts. */
-  newRun() {
+  /** A new run: the casts the last one still had waiting are dropped, and the view sets off at
+   * once for the slots in `first`, the sorts the run casts first. Sorts already rising finish
+   * their casts. */
+  newRun(first: number[]) {
     this.pour = [];
     this.credit = 0;
+    let x = 0, z = 0, n = 0;
+    for (const slot of first) {
+      const i = this.bySlot.get(slot);
+      if (i === undefined) continue;
+      x += this.layout.sorts[i].x;
+      z += this.layout.sorts[i].z;
+      n++;
+    }
+    if (!n) return;
+    this.heat.x = x / n;
+    this.heat.z = z / n;
+    this.toward(x / n, z / n, W_CHOSEN);
   }
 
   /** Casts one glyph's sort anew from `paint`, in its turn: it rises molten, its new face lands
@@ -969,8 +985,8 @@ export class TypeCase {
   }
 
   /** The views. Along looks down across the rows at a slant from over the hanzi, high enough to
-   * read the glyphs, top looks straight down
-   * where the view is, square to the case, low stands among the type where the view is, and
+   * read the glyphs, top looks straight down from where the glyphs read, square to the case,
+   * over `at` or else where the view is, low stands among the type where the view is, and
    * whole shows the whole case; along, low and whole turn to BEARING. Cast follows the casting
    * in the view chosen, and sort looks down on a sort held up. While a sort is held a named view is
    * kept for when it is put back. */
@@ -995,13 +1011,13 @@ export class TypeCase {
       // no end; a person's top looks straight down where the view already is
       top: this.opening
         ? { x: (x0 + x1) / 2, z: (z0 + z1) / 2, yaw: 0, pitch: Math.PI / 2, dist: this.fit(Math.PI / 2) * (tall ? 0.5 : 0.74) }
-        : { x: g.x, z: g.z, yaw: square, pitch: Math.PI / 2, dist: Math.min(this.fit(Math.PI / 2) * 0.6, tall ? 40 : 70) },
+        : { x: at?.x ?? g.x, z: at?.z ?? g.z, yaw: square, pitch: Math.PI / 2, dist: tall ? 30 : 26 },
       // the eye at the height of a few sorts, the rows running off into the dark
       low: { x: g.x, z: g.z, yaw: slant, pitch: tall ? 0.2 : 0.17, dist: tall ? 18 : 16 },
       // the header and the console take the top and the foot of the screen, so the case sits a
       // little farther off and a little higher
       whole: { x: (x0 + x1) / 2 + Math.sin(BEARING) * 4, z: (z0 + z1) / 2 + Math.cos(BEARING) * 4, yaw: slant, pitch: 0.95, dist: this.fit(0.95, BEARING) * 1.02 },
-      cast: { x: at?.x ?? g.x, z: at?.z ?? g.z, yaw: g.yaw, ...chase[this.mode] },
+      cast: { x: at?.x ?? g.x, z: at?.z ?? g.z, yaw: g.yaw, ...chase[this.chosen ?? "top"] },
       // the held sort's face sits clear of the proof: left of it on a wide screen, above it on a
       // tall one
       sort: { x: (at?.x ?? 0) + Math.cos(g.yaw) * side + Math.sin(g.yaw) * near, z: (at?.z ?? 0) - Math.sin(g.yaw) * side + Math.cos(g.yaw) * near, yaw: g.yaw, pitch: HOLD_PITCH, dist: tall ? 10.5 : 8.5 },
@@ -1024,6 +1040,7 @@ export class TypeCase {
   choose(name: View) {
     this.orbit.touched = performance.now();
     this.opening = false;
+    this.chosen = name;
     this.look(name);
   }
 
@@ -1033,12 +1050,12 @@ export class TypeCase {
     if (this.pressed) return;
     const free = this.orbit.touched > this.modeAt;
     if (free && performance.now() - this.orbit.touched < 3500) return;
-    this.look(!free && (this.mode === "top" || this.mode === "low") ? this.mode : "whole");
+    this.look(!free && (this.chosen === "top" || this.chosen === "low") ? this.chosen : "whole");
   }
 
   /** Lays the about sheet on the case, or lifts it. The view turns to look straight down where
    * it is and the casting is not followed. When the sheet lifts the view goes back where it
-   * was, and an opening cut short goes on to the slanted view it was headed for. */
+   * was, and an opening cut short goes on to the view it was headed for. */
   press(on: boolean) {
     if (on === (this.pressed !== null)) return;
     if (on) {
@@ -1048,7 +1065,7 @@ export class TypeCase {
     } else {
       const p = this.pressed!;
       this.pressed = null;
-      if (p.opening) this.look("along", undefined, { omega: W_OPEN });
+      if (p.opening) this.look("top", this.rest(), { omega: W_OPEN });
       else if (p.kept) this.look(p.mode, undefined, { omega: W_BACK });
       else {
         this.orbit.to(p.pose, { omega: W_BACK, now: this.still });
@@ -1064,11 +1081,17 @@ export class TypeCase {
     return this.orbit.touched <= this.modeAt;
   }
 
-  /** Opens straight down on the case; intro() tilts and turns it to look across the case. */
+  /** Opens straight down on the whole case; intro() brings it down over the type. */
   arrive() {
     this.arrived = performance.now();
     this.opening = !this.still;
-    this.look(this.still ? "along" : "top", undefined, { now: true });
+    this.look("top", this.rest(), { now: true });
+  }
+
+  /** Where the view rests when the page has it: over the hanzi. */
+  private rest() {
+    const { x0, z1 } = this.layout.bounds;
+    return this.cssW < this.cssH ? { x: x0 + 15, z: z1 - 14 } : { x: x0 + 17.6, z: z1 - 16 };
   }
 
   /** The pointer in the canvas's own 0 to 1 coordinates, or null when it leaves. The lamp
@@ -1102,8 +1125,7 @@ export class TypeCase {
         this.lift(j);
       }
     if (i >= 0) {
-      // a sort taken up before the opening tilt comes back to the view the tilt was headed for
-      if (was < 0) this.back = { name: this.kept ? (this.opening ? "along" : this.mode) : undefined, pose: { ...this.orbit.goal } };
+      if (was < 0) this.back = { name: this.kept ? this.mode : undefined, pose: { ...this.orbit.goal } };
       this.opening = false;
       this.look("sort", this.layout.sorts[i]);
     } else if (this.back) {
@@ -1337,8 +1359,7 @@ export class TypeCase {
 
   /** Keeps the casting in view: the view aims ahead of the heat by as far as it trails a
    * steady sweep, and aims at the heat itself for a moment after the casting jumps to another
-   * tray, so it glides there once. The view rests while someone turns it or holds a sort, and
-   * while the about sheet lies on it. */
+   * tray, so it glides there once. */
   private chase(t: number, dt: number) {
     const a = this.aim, hx = this.heat.x, hz = this.heat.z;
     if (!a.on) Object.assign(a, { x: hx, z: hz, vx: 0, vz: 0, calm: 0, on: true });
@@ -1353,16 +1374,23 @@ export class TypeCase {
       a.vx += (dx / dt - a.vx) * k;
       a.vz += (dz / dt - a.vz) * k;
     }
-    if (t - this.orbit.touched < 3500 || this.picked >= 0 || this.pressed || (this.kept && this.mode === "whole")) return;
     let lx = a.vx * LEAD, lz = a.vz * LEAD;
     const m = Math.hypot(lx, lz);
     if (m > 12) {
       lx *= 12 / m;
       lz *= 12 / m;
     }
+    this.toward(hx + lx, hz + lz, W_FOLLOW);
+  }
+
+  /** Moves the view over (x, z) on a spring of `omega`, to follow the casting. The view rests
+   * while someone turns it or holds a sort, while the about sheet lies on it, and when a person
+   * chose the whole case. */
+  private toward(x: number, z: number, omega: number) {
+    if (performance.now() - this.orbit.touched < 3500 || this.picked >= 0 || this.pressed || (this.kept && this.chosen === "whole")) return;
     // a view a person turned keeps its bearing, tilt and distance, and only moves over the case
-    if (this.kept) this.look("cast", { x: hx + lx, z: hz + lz });
-    else this.orbit.to({ x: hx + lx, z: hz + lz }, { omega: W_FOLLOW });
+    if (this.kept) this.look("cast", { x, z }, { omega });
+    else this.orbit.to({ x, z }, { omega });
   }
 
   /** The lamp's view of the case, an orthographic box around it, for the shadows. */

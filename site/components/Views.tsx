@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { held, view, viewing, type View } from "@/lib/cast";
 
 // The views of the case, on a slip at the left edge above the controls (Help.tsx): across the rows at a slant, straight down, low
-// among the type, and the whole case. The view the case shows is pressed; once a person turns the
+// among the type, and the whole case. Straight down is the view the page rests in. The view the case shows is pressed; once a person turns the
 // case none is, and one press brings it back. The keys 1 to 4 choose them, and Escape puts a
-// held sort back or else returns to the slanted view.
+// held sort back or else returns to the view straight down.
 
 const VIEWS: { id: View; name: string; d: string }[] = [
   { id: "along", name: "Along", d: "M5.5 3.5h5l3 9h-11z M8 3.5v9 M3.8 8h8.4" },
@@ -33,7 +33,7 @@ export default function Views() {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || document.documentElement.hasAttribute("data-about")) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
-      if (e.key === "Escape") return holding.current ? held.send(null) : view.send("along");
+      if (e.key === "Escape") return holding.current ? held.send(null) : view.send("top");
       const v = VIEWS[Number(e.key) - 1];
       if (!v) return;
       e.preventDefault();
