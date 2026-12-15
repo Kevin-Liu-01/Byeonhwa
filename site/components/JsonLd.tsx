@@ -19,6 +19,7 @@ export const WEBSITE = {
   description: data.description,
   inLanguage: "en",
   author: AUTHOR,
+  creator: { "@id": AUTHOR["@id"] },
 };
 
 export const CONVERTER = {
