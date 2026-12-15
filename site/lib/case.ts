@@ -968,7 +968,8 @@ export class TypeCase {
     return Math.max(halfW / (t * aspect), halfD / t) * 1.04;
   }
 
-  /** The views. Along looks low across the rows from over the hanzi, top looks straight down
+  /** The views. Along looks down across the rows at a slant from over the hanzi, high enough to
+   * read the glyphs, top looks straight down
    * where the view is, square to the case, low stands among the type where the view is, and
    * whole shows the whole case; along, low and whole turn to BEARING. Cast follows the casting
    * in the view chosen, and sort looks down on a sort held up. While a sort is held a named view is
@@ -989,7 +990,7 @@ export class TypeCase {
       whole: { pitch: 0.95, dist: tall ? 30 : 26 },
     };
     const poses: Record<typeof name, Pose> = {
-      along: tall ? { x: x0 + 15, z: z1 - 14, yaw: slant, pitch: 0.42, dist: 26 } : { x: x0 + 17.6, z: z1 - 16, yaw: slant, pitch: 0.34, dist: 24 },
+      along: tall ? { x: x0 + 15, z: z1 - 14, yaw: slant, pitch: 0.8, dist: 24 } : { x: x0 + 17.6, z: z1 - 16, yaw: slant, pitch: 0.8, dist: 20 },
       // the opening fills the view past the case's edges, so it reads as a sheet of type with
       // no end; a person's top looks straight down where the view already is
       top: this.opening
