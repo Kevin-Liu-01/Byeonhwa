@@ -41,8 +41,8 @@ const CAST_MS = 2600; // a cast's whole motion, from rising molten to its glyph'
 const FACE_AT = 140; // ms into a cast when its new face lands, the metal at its hottest
 const SPARKS = 2048; // sparks and embers alive at once, at most
 // the springs of the page's own moves (orbit.ts): the opening tilt, the casting followed, the
-// whole case when a run ends, a sort held up and the way back from it, and the turn to look
-// down under the about sheet
+// whole case, a sort held up and the way back from it, and the turn to look down under the
+// about sheet
 const W_OPEN = 1.15;
 const W_PRESS = 3.2;
 const W_FOLLOW = 1.6;
@@ -1044,13 +1044,14 @@ export class TypeCase {
     this.look(name);
   }
 
-  /** The view when a run ends: the whole case, unless a person chose to look down or from low,
-   * or has the view in hand. */
+  /** The view when a run ends: back where the page rests, straight down over the hanzi, unless a
+   * person chose another view or has the view in hand. */
   finish() {
     if (this.pressed) return;
     const free = this.orbit.touched > this.modeAt;
     if (free && performance.now() - this.orbit.touched < 3500) return;
-    this.look(!free && (this.chosen === "top" || this.chosen === "low") ? this.chosen : "whole");
+    if (!free && this.chosen && this.chosen !== "top") this.look(this.chosen);
+    else this.look("top", this.rest());
   }
 
   /** Lays the about sheet on the case, or lifts it. The view turns to look straight down where
