@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { held, mirrored, view, viewing, type View } from "@/lib/cast";
+import { held, mirrored, sounding, view, viewing, type View } from "@/lib/cast";
+import { startSound } from "@/lib/sound";
 
 // The views of the case, on a slip at the left edge above the controls (Help.tsx): across the
 // rows at a slant, straight down, low among the type, and the whole case. Straight down is the
 // view the page rests in. The view the case shows is pressed; once a person turns the case none
 // is, and one press brings it back. The keys 1 to 4 choose them, and Escape puts a held sort
 // back or else returns to the view straight down. Under them a slip of its own turns the faces
-// to read mirrored, as type is cast, and back, as does the key M.
+// to read mirrored, as type is cast, and back, as does the key M, and turns the sound on or off,
+// as does the key S.
 
 const VIEWS: { id: View; name: string; d: string }[] = [
   { id: "along", name: "Along", d: "M5.5 3.5h5l3 9h-11z M8 3.5v9 M3.8 8h8.4" },
@@ -22,6 +24,8 @@ export default function Views() {
   const [mirror, setMirror] = useState(false);
   const holding = useRef<string | null>(null);
   const turned = useRef(false);
+  const [audible, setAudible] = useState(false);
+  const hears = useRef(false);
 
   useEffect(() => viewing.on(setShown), []);
   useEffect(
@@ -32,6 +36,17 @@ export default function Views() {
       }),
     [],
   );
+  useEffect(() => {
+    const stop = startSound();
+    const off = sounding.on((on) => {
+      hears.current = on;
+      setAudible(on);
+    });
+    return () => {
+      off();
+      stop();
+    };
+  }, []);
   useEffect(
     () =>
       held.on((key) => {
@@ -47,6 +62,7 @@ export default function Views() {
       if (t && (t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
       if (e.key === "Escape") return holding.current ? held.send(null) : view.send("top");
       if (e.key === "m" || e.key === "M") return mirrored.send(!turned.current);
+      if (e.key === "s" || e.key === "S") return sounding.send(!hears.current);
       const v = VIEWS[Number(e.key) - 1];
       if (!v) return;
       e.preventDefault();
@@ -79,6 +95,15 @@ export default function Views() {
           <span className="view-name" aria-hidden="true">
             Mirror
             <kbd>M</kbd>
+          </span>
+        </button>
+        <button type="button" className="view" aria-pressed={audible} aria-keyshortcuts="S" aria-label="Sound" onClick={() => sounding.send(!audible)}>
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <path d="M2.5 6.2h2.3L8 3.5v9L4.8 9.8H2.5z M10.6 5.9a3 3 0 0 1 0 4.2 M12.5 4.1a5.6 5.6 0 0 1 0 7.8" />
+          </svg>
+          <span className="view-name" aria-hidden="true">
+            Sound
+            <kbd>S</kbd>
           </span>
         </button>
       </div>

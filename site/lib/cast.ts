@@ -1,7 +1,8 @@
 // The bench and the case speak through here. The bench sends each glyph a run draws and
 // whether a run is casting; the case casts the glyph's sort anew and follows the casting.
 // Either side may hold a glyph up, or put it back, and both follow. The views ask the case for
-// a view, and the case says which view it shows. The slip says whether the faces read mirrored.
+// a view, and the case says which view it shows. The slip says whether the faces read mirrored
+// and whether the case sounds.
 // The bench says which font the case is cast in, and the about sheet says when it lies on the
 // case.
 
@@ -39,6 +40,8 @@ export const view = channel<View>();
 export const viewing = channel<View | null>(true);
 /** Whether the faces read mirrored, as type is cast, or the right way round, as it prints. */
 export const mirrored = channel<boolean>(true);
+/** Whether the case plays its music and sounds. */
+export const sounding = channel<boolean>(true);
 
 /** The font the case is cast in: its name, the Latin font it was drawn from as a URL or the
  * file's bytes, and the font a run wrote, or null for the case's own font. */
