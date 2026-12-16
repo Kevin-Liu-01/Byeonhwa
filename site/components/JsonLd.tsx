@@ -28,7 +28,7 @@ export const CONVERTER = {
   name: data.name,
   url: data.url,
   description:
-    "Pick a sample or drop a Latin font and Byeonhwa draws about 7,700 Chinese, Japanese and Korean glyphs with its strokes on your device, then writes a font you can download. " +
+    "Pick a sample or drop a Latin font and Byeonhwa draws about 8,900 Chinese, Japanese and Korean glyphs with its strokes on your device, then writes a font you can download. " +
     "The code is licensed under the MIT License, and every font it writes is licensed under the SIL Open Font License 1.1.",
   applicationCategory: "DesignApplication",
   operatingSystem: "Any",

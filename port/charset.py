@@ -2,14 +2,15 @@
 
 All kana, common CJK punctuation, the 2,350 Hangul syllables of KS X 1001 (exactly the
 syllables EUC-KR encodes), the 3,500 most frequent hanzi in Jun Da's Modern Chinese
-character frequency list (99.5% of running Chinese text), and every character of the test set
-and the test page.
+character frequency list (99.5% of running Chinese text), the 2,136 jōyō kanji of Japan's 2010
+list with the common forms of four of them, and every character of the test set and the test page.
 """
 
 from __future__ import annotations
 
 import re
 import sys
+import zipfile
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])  # -I drops the script folder; it holds only our code
 
@@ -17,6 +18,7 @@ from testset import ROOT, TEXT  # noqa: E402
 from texts import TEXTS  # noqa: E402
 
 FREQ = ROOT / "vendor/hanzi-freq/junda-modern.html"  # lingua.mtsu.edu, only its ranking is used
+UNIHAN = ROOT / "vendor/unihan/Unihan.zip"  # unicode.org, only its kJoyoKanji field is used
 PUNCT = "、。〈〉《》「」『』【】〔〕〜・！（），．：；？"
 
 
@@ -41,6 +43,14 @@ def hanzi(n: int = 3500) -> list[str]:
     return [ch for _, ch in re.findall(r"(?:<pre>|<br>)(\d+)\t(\S)\t", text)][:n]
 
 
+def joyo() -> list[str]:
+    """The jōyō kanji in code point order. Unihan marks each of the 2,136 with the list's year,
+    2010, and four common forms (剥, 叱, 填, 頬) with the list's own form, which they stand for.
+    The list's 𠮟 lies outside the planes is_cjk keeps, so 叱 stands for it."""
+    rows = zipfile.ZipFile(UNIHAN).read("Unihan_OtherMappings.txt").decode("utf-8").splitlines()
+    return [chr(int(r.split("\t")[0][2:], 16)) for r in rows if "\tkJoyoKanji\t" in r]
+
+
 def is_cjk(ch: str) -> bool:
     cp = ord(ch)
     return (0x3000 <= cp <= 0x30FF or 0x3400 <= cp <= 0x9FFF or 0xAC00 <= cp <= 0xD7A3
@@ -49,7 +59,7 @@ def is_cjk(ch: str) -> bool:
 
 def charset() -> list[str]:
     seen, out = set(), []
-    pools = [TEXT, "".join(TEXTS.values()), kana(), PUNCT, hangul(), hanzi()]
+    pools = [TEXT, "".join(TEXTS.values()), kana(), PUNCT, hangul(), hanzi(), joyo()]
     for pool in pools:
         for ch in pool:
             if is_cjk(ch) and ch not in seen and ch != "　":

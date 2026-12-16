@@ -21,7 +21,7 @@ export type Layout = { sorts: Sort[]; walls: Wall[]; bounds: Bounds };
 /** Paints one face white on black into a square `size` pixels across at the context's origin. */
 export type Paint = (ctx: CanvasRenderingContext2D, slot: number, size: number) => void;
 
-export const COLS = 88; // atlas cells a row: 7,744 cells, one for each of the 7,655 glyphs and the blank
+export const COLS = 95; // atlas cells a row: 9,025 cells, one for each of the 8,926 glyphs and the blank
 export const BLANK = COLS * COLS - 1; // the last cell stays empty, for a quad
 const SIZE = 0.94; // a sort's face, on a pitch of 1
 const FLOOR = 1.4; // how far below the type the bench is

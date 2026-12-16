@@ -10,24 +10,25 @@ Try it at [byeonhwa.kevinliu.studio](https://byeonhwa.kevinliu.studio). Pick one
 
 ## What it makes
 
-Each font has 7,655 glyphs:
+Each font has 8,926 glyphs:
 
 - the 3,500 most frequent hanzi in Jun Da's Modern Chinese frequency list, which cover 99.5% of running Chinese text;
+- the 2,136 jōyō kanji, Japan's official list of kanji for general use, which add 803 characters the hanzi leave out, such as 時, 語 and 駅;
 - the 2,350 Hangul syllables of KS X 1001, the set EUC-KR encodes;
-- all 183 kana, 24 CJK punctuation marks and 13 further characters used on the test page;
-- 1,585 Japanese forms, which text marked `lang="ja"` selects through a `locl` lookup.
+- all 183 kana and 24 CJK punctuation marks;
+- 2,066 Japanese forms, which text marked `lang="ja"` selects through a `locl` lookup.
 
-A run in the browser took 24 seconds for Inter and 3 minutes 17 seconds for EB Garamond on a Mac with 18 cores. Serif fonts take longer because each serif, beak and terminal is joined to its stroke with a path boolean.
+A run in the browser took 28 seconds for Inter and 4 minutes 8 seconds for EB Garamond on a Mac with 18 cores that other work kept busy. Serif fonts take longer because each serif, beak and terminal is joined to its stroke with a path boolean.
 
 ## Limits
 
 - Every glyph keeps the structure and proportions of Noto Sans CJK. Byeonhwa changes stroke widths, contrast, stroke ends and curves. It does not redesign a character. A serif input keeps Noto's Gothic skeleton and gains serif ends and Ming-style triangles on its bars, which is still some way from a true Ming or Mincho design.
-- The 3,500 hanzi leave about one character in 220 of Chinese prose to another font. The set follows simplified Chinese, so Japanese kanji whose form differs, such as 時, 語 and 駅, are missing.
+- The 3,500 hanzi leave about one character in 220 of Chinese prose to another font. Kanji outside the jōyō list, such as many of those in Japanese personal names, fall back too.
 - The fonts have no hinting, no kerning and no vertical metrics. Outlines are straight segments at a tolerance of 0.6 units.
 - Light serif fonts come out light. EB Garamond's horizontals are 35 units, from its 38-unit bar.
 - Dots, hooks and the end a stroke finishes at are found by rule from each stroke's shape, so some are misread. The rising tick of 氵 is drawn as a teardrop.
 - Italic and symbol fonts are refused, since Byeonhwa measures upright letters.
-- In the last census, run before the set grew to 3,500 hanzi, 39 of 7,248 glyphs drawn from four test fonts had a fault the legibility gate counts, such as a jog where two strokes meet.
+- In the last census, run before the set grew past 1,000 hanzi, 39 of 7,248 glyphs drawn from four test fonts had a fault the legibility gate counts, such as a jog where two strokes meet.
 
 ## How it works
 
@@ -87,6 +88,7 @@ It reads its sources from `vendor/`, which git ignores. Put each download in its
 - `noto-sans/`: `NotoSans[wdth,wght].ttf` from google/fonts, for the Greek and Cyrillic an input lacks.
 - `arvo/` and `eb-garamond/`: `Arvo-Regular.ttf` and `EBGaramond[wght].ttf` from google/fonts.
 - `hanzi-freq/`: `junda-modern.html`, Jun Da's frequency list from lingua.mtsu.edu. Only its ranking is used.
+- `unihan/`: `Unihan.zip` from [unicode.org](https://www.unicode.org/Public/UCD/latest/ucd/). Only its `kJoyoKanji` field is used.
 
 Katagami Sans and Serif come from a checkout of [Katagami](https://github.com/Kevin-Liu-01/Katagami). Set `KATAGAMI_FONTS` to its `fonts` folder, or keep it at `~/repos/Katagami/fonts`.
 

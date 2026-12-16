@@ -38,7 +38,7 @@ faces (`test/gray.ts`), and by proofs beside Hiragino Mincho, Hiragino Sans GB a
   - `np.unwrap` unwraps angles;
   - `round` is banker's rounding in Python, so use it only where Python does.
 - Keep names and the order of operations close to Python's, so a diff of behaviour can be traced line by line. Keep Python's comments where they explain a rule.
-- CanvasKit objects live in WebAssembly memory. `delete()` every intermediate `Path` once it is no longer needed. A worker draws about 7,700 glyphs.
+- CanvasKit objects live in WebAssembly memory. `delete()` every intermediate `Path` once it is no longer needed. A worker draws about 8,900 glyphs.
 
 ## skia-python to CanvasKit
 

@@ -5,7 +5,7 @@
 
 import { BLANK, type Layout, type Sort, type Wall } from "./case";
 
-const ROWS = 72;
+const ROWS = 78;
 const FRAME = 0.9; // the frame's walls, as wide as this many sorts
 const DIVIDER = 0.6; // and the walls between trays
 const FRAME_TOP = 0.3; // how far the frame stands over the type
