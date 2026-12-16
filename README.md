@@ -1,123 +1,96 @@
 # Byeonhwa
 
-Byeonhwa turns a Latin font into a Chinese, Japanese and Korean font. It measures 13 letters of the Latin font and redraws 3,996 CJK glyphs with their stems, serifs, terminals and curves.
+Byeonhwa draws Chinese, Japanese and Korean glyphs in the style of a Latin font. It measures the Latin font's stems, serifs, terminals and curves, and redraws the strokes of Noto Sans CJK with them.
 
-Try it at [byeonhwa.kevinliu.studio](https://byeonhwa.kevinliu.studio). Pick one of fourteen sample fonts or drop your own .ttf, .otf, .woff or .woff2 file, and the case of metal type casts every sort again in the new font. When the last sort is cast, the font is ready to download.
+Try it at [byeonhwa.kevinliu.studio](https://byeonhwa.kevinliu.studio). Pick one of fourteen sample fonts or drop a .ttf, .otf, .woff or .woff2 file, and download the TrueType font Byeonhwa draws from it. The work happens in your browser, and the file is never uploaded.
 
-![The type case in Byeonhwa's site: sorts cast in a new font rise molten and throw sparks while 永 is taken apart beside it](docs/case.webp)
+![Byeonhwa's site: a case of metal type, where each sort is cast again in the new font as its glyph is drawn](docs/case.webp)
 
-- A font holds 3,996 glyphs. They are the 1,000 most frequent hanzi, which cover 89.1% of running Chinese text, the 2,350 Hangul syllables of KS X 1001, all 183 kana, CJK punctuation, and 422 Japanese forms that text marked `lang="ja"` selects.
-- A run took 11.6 seconds for Inter and 91 seconds for EB Garamond on a Mac with 18 cores. Serif fonts take longer because every serif, beak and terminal is joined to its stroke with a boolean operation.
-- The browser does all the work, in Web Workers running CanvasKit (Skia compiled to WebAssembly). The font never leaves the device, and no AI model or server is involved.
-- The same Latin font always gives the same CJK font, since every stroke end is drawn from a measured Latin end.
-- The code is MIT. Every font Byeonhwa writes is under the SIL Open Font License 1.1, as its stroke source, Noto Sans CJK, is.
+![Katagami Sans, Katagami Serif, Arvo and EB Garamond, each followed by the Chinese, Japanese and Korean that Byeonhwa drew from it](docs/inputs.png)
 
-The name is 변화 (byeonhwa), the Korean reading of 變化, which Chinese reads biànhuà: change, the change from one writing system's strokes into another's.
+## What it makes
 
-![A mixed line in Katagami Sans, Katagami Serif, Arvo and EB Garamond, each followed by the CJK the tool drew from it](docs/inputs.png)
+Each font has 3,996 glyphs:
+
+- the 1,000 most frequent hanzi in Jun Da's Modern Chinese frequency list, which cover 89.1% of running Chinese text;
+- the 2,350 Hangul syllables of KS X 1001, the set EUC-KR encodes;
+- all 183 kana, 24 CJK punctuation marks and 17 further characters used on the test page;
+- 422 Japanese forms, which text marked `lang="ja"` selects through a `locl` lookup.
+
+A run in the browser took 11.6 seconds for Inter and 91 seconds for EB Garamond on a Mac with 18 cores. Serif fonts take longer because each serif, beak and terminal is joined to its stroke with a path boolean.
+
+## Limits
+
+- Every glyph keeps the structure and proportions of Noto Sans CJK. Byeonhwa changes stroke widths, contrast, stroke ends and curves. It does not redesign a character. A serif input keeps Noto's Gothic skeleton and gains serif ends and Ming-style triangles on its bars, which is still some way from a true Ming or Mincho design.
+- 1,000 hanzi cover about nine characters in ten of ordinary Chinese prose. The rest fall back to another font. Japanese kanji outside the 1,000 are missing too.
+- The fonts have no hinting, no kerning and no vertical metrics. Outlines are straight segments at a tolerance of 0.6 units.
+- Light serif fonts come out light. EB Garamond's horizontals are 35 units, from its 38-unit bar.
+- Dots, hooks and the end a stroke finishes at are found by rule from each stroke's shape, so some are misread. The rising tick of 氵 is drawn as a teardrop.
+- Italic and symbol fonts are refused, since Byeonhwa measures upright letters.
+- In the last census, 39 of 7,248 glyphs drawn from four test fonts had a fault the legibility gate counts, such as a jog where two strokes meet.
 
 ## How it works
 
-![永 at each step for Katagami Serif: Noto's outlines, the medians, the Latin letter each stroke borrows from, and the redrawn glyph](docs/pipeline.png)
+![永 at each step for Katagami Serif: Noto's outlines, the stroke medians, the Latin letter each stroke end borrows from, and the redrawn glyph](docs/pipeline.png)
 
-1. **Stroke source.** Noto Sans CJK SC's variable font (SIL OFL 1.1) draws most strokes as their own overlapping contour.
-   - `port/skeleton.py` thins each contour, with its holes, to a one-pixel skeleton. It splits the skeleton into paths between ends and junctions, and marks each end free, joined (it touches another contour) or junction.
-   - Where the source cut one stroke into two contours, the two are joined again. Their ends must meet with one on the other's centre line, and turn the way a stroke turns: right into down or down-left, down into right, or straight on. 永 comes out as five strokes, 学 as eight.
-   - Each stroke also records how wide Noto's heavy master (wght 600) draws it at mid-length. Light masters draw dots and short 撇 alike as lines. At wght 600, Noto's dots stay 0.7 to 1.1 stems wide and its short 撇 thin to about 0.45.
-2. **Measure the Latin.** `port/measure.py` takes these numbers from the Latin outlines at wght 400:
-   - from l and H: the stem;
-   - from H: the bar;
-   - from o: the curve contrast, the stress and the superellipse exponent;
-   - from v: both diagonals;
-   - from c, e, s, a and r: each curved terminal's direction, cut angle and thickness, and the diameter of a ball where one ends in a ball;
-   - from l: the head and foot serifs (reach, depth, tip, slope);
-   - from E: the arm's beak;
-   - from j and t: the tails that falling and rising hooks answer to;
-   - from i and the period: the two dots;
-   - from H, E and l: the corner radius;
-   - from x, H and o: cap height, x-height and side bearings.
-3. **Map and draw.** `port/render.py` keeps how the CJK source pairs with its own Latin, and changes each detail by the ratio between the target Latin and the source's Latin. For example, a CJK vertical is drawn at the source's CJK vertical × target stem ÷ source stem. Each stroke end maps to a Latin end:
+1. **Strokes.** Noto Sans CJK draws most strokes as separate overlapping contours. Byeonhwa thins each contour to its median, a one-pixel center line, and marks each end free or joined. Where Noto cut one stroke into two contours, they are joined again, so 永 comes out as five strokes.
+2. **Measures.** Byeonhwa reads the Latin font at weight 400. It takes the stem from l and H, the bar from H, contrast and stress from o, the diagonals from v, the terminals from c, e, s, a and r, the serifs from l, the beak from E, the hook tails from j and t, and the dots from i and the period.
+3. **Mapping.** Each width is Noto's own CJK width, scaled by the ratio between the input's Latin and Noto's Latin. Each free stroke end takes a Latin end:
 
-   | CJK stroke end | Latin end it borrows |
+   | CJK stroke end | Latin end |
    | --- | --- |
    | free top of a vertical | l's head serif |
    | free bottom of a vertical | l's foot serif |
-   | free right end of a horizontal | E's beak. It points down in the upper half and up in the lower half, as on E's top and bottom arms. |
-   | the end a curved stroke finishes at (撇 tails, kana ends) | the Latin terminal among c, e, s, a and r that points the way the stroke's last segment heads. The end takes its cut angle, its ball or a round end, at that terminal's thickness. |
-   | 捺 end | cut level, with a foot serif |
-   | falling hook (竖钩, 横折钩, 弯钩) | a wedge from the stem's outer corner, rounded on a quarter circle as Noto's is, to a tip cut and thickened like j's tail. Its throat leaves the stem no more than 0.9 of a stroke above the corner, however long the arm (月). Where the source turns on a curve rather than at a corner (か's bowl), the corner sits no farther than half a Noto stem from the median, so it stays inside the source's bend. On a falling stem that leans the way its arm runs (力, 马), the corner sits no lower than the median goes, so the heel lies level with the arm's underside. |
-   | rising hook (斜钩, 卧钩, 竖弯钩) | the same from t's tail. A U-turn (斜钩) thins along its own curve. |
-   | dot inside a letter (点) | a straight teardrop, along the line that best fits its median so the median's end flicks do not tip it (心's left dot), whose heavy lower end takes the i dot's shape and size. It tapers as much as the Latin's stroke contrast, so Katagami Sans's dots are nearly even and Garamond's taper. A dot is at most 2.4 dot widths long, centred on its stroke. One that another stroke crosses or meets in its middle (厶's 点) keeps its whole length. A heavy end that lands on a stroke at least half the dot's width (善's 丷 on its bar) keeps its place and runs into that stroke, cut, and where a corner of the cut would come out of the stroke's far side the dot is cut along the stroke's centre line. A light end joined to a stroke (欧's ⺈) runs into it the same way. |
-   | punctuation dot (、) | the same from the period |
-   | 冖 and 宀's roof, for a serif input | a dot on the left, and a bar whose right end turns down into a 横钩 like j's tail |
+   | free right end of a horizontal | E's beak |
+   | end of a curved stroke | the terminal of c, e, s, a or r that points the same way |
+   | falling hook | j's tail |
+   | rising hook | t's tail |
+   | dot | the dot of i |
+   | 、 | the period |
 
-   - Straight strokes take the stem, bar and diagonal widths by direction. Curved strokes take o's contrast about its stress.
-   - Where strokes meet, they meet cleanly.
-     - A median bends over its last stretch, into a junction or toward one corner of the source's slanted cut. Each joined end, and each free end a stroke starts at, is put back on the line the stroke runs along before it. A finish keeps its tail, such as a 捺's flat foot.
-     - Thinning runs a median into the outer corner of a turn and back (子's 横撇, 女's 撇点). Where a median reverses, by over 150 degrees beside a segment under a quarter stem, that spur goes, so the corner turns as the stroke does. A short segment at an end is a hook or a flick, and stays.
-     - Every turn inside one stroke (横折, 横撇, a 捺's foot) gets a miter, so the outer edges meet in a point. A square corner meets cleanly only at 90 degrees, and at any other angle it leaves a notch on the outer side or a step past the other edge. An acute corner (幺's foot) has its point cut square three quarters of a stroke from the corner, and a V sharper than 40 degrees inside (会's 厶) half a stroke from it, as Noto blunts them. The skeleton's short cut across such a V stays, since the two lines meet far past it.
-     - A stroke that leaves another alongside it, within 40 degrees, starts narrow enough to stay inside it and widens over a stroke and a half.
-     - A joined end that stops short of the stroke it meets, by up to three quarters of a stem, is run on along its line until it overlaps it.
-     - Two joined ends that meet (子's 撇 and vertical) make a corner and get the same miter.
-     - Thinning rounds a written turn over several short segments (女's 撇点, 辶's bend). The turn is put back at the point where the lines into and out of it cross. A turn of 90 degrees or more on a radius of 0.4 Noto stems or more is the source's own curve (乙's foot, 戈's hook) and stays round, since a miter there reaches past the source's bend.
-     - Two joined ends that meet at an acute corner (比's and 讠's 竖提) are one stroke again, turning where their lines cross. Two legs that both run up into their joint start there (ㅅ's head). The left leg keeps the upright head, and the right leg starts on its side where the two part.
-     - A short stroke's free end within half a stem of another stroke's joined end meets that stroke there (欧's ⺈). So does a dot's at any length: a dot that ends where another stroke starts is the leg of a turning stroke (写's 与, 廴's 折 in 健), drawn whole into the turn.
-     - A free end inside its own stroke, within 0.4 Noto stems of its median and two stems or more back from the end, lands there and takes no cap, so す's loop closes on its upright. An end inside another stroke stays free: joined there, it thickened the joint (音's 撇 under its bar) or closed a counter the source leaves open (额's 夂).
-     - A ring (ㅇ, ゜) closes without a seam, and strokes are united one boolean operation at a time, so overlaps never cancel out.
-     - A segment whose median strays less than 4.5 units from its chord is drawn straight.
-     - Each stroke is drawn on its own and the glyph is their union, so where two pieces meet their edges can miss by a few units. These include a joined end in the stroke it meets, a bar's end at a 撇's start, two segments of different widths, and a ribbon folding inside a tight curve. The outline then jogs: a step, a nick or a spike, which reads as a cut at a phone's text size. A run of straight outline under 22 units, between edges at least 6 units long that head within 75 degrees of each other, that turns 60 degrees more than that on the way and strays 1.5 units or more aside, is closed:
-       - between edges on one line, into that line;
-       - between edges that meet near it, into their corner;
-       - between parallel edges, into a ramp two and a half times its depth along each.
-     - The closing runs on the bodies' union before their corners are rounded, and again on the finished glyph, after hook wedges, knots and kept counters. There the input's serifs and beaks keep their own brackets and notches. A curve shorter than a jog (a knot disk's sliver, a small rounded corner) reads as straight; a longer one (a ball, a dot, a loop) is left as it is.
-     - Where two strokes of one contour cross (は's loop over its stem), the short stroke thinning leaves between the two junctions goes.
-   - Where a feature of the source is smaller than the new stroke, it would collapse into a ball, a spur or a clot. The port keeps such features the source's size:
-     - A dense glyph (囉, 鬱) thins its strokes, as Noto does. The length of its medians times Noto's stem is the ink it would lay down; past 0.4 of the em, every width, dot and serif is scaled so the ink stays at 0.4, but to no less than 0.65 of the style's, and no stroke below 31 units, the thinnest a phone's text size still shows (a serif input's hairlines stay as they are).
-     - A serif side that runs within a fifth of a stem of another stroke, or past the middle of the gap beside it (ㅔ's stems, 口's feet under its bottom bar), goes, and so does a beak that does the same (隹's bars). A stroke that curls back beside its own foot (ด) counts as another.
-     - A dot ends where the source's does: both its round ends sit inside its median.
-     - A free end that heads for another stroke and stops short of it in the source stops short of it in the port (内's 捺 inside 冂, 夕's 点 under its 撇, 冖's hook over 巾). Its ink within 0.3 Noto stems of that stroke goes, so the end is cut along that stroke's edge. A stroke that only runs beside another keeps its side, and an end that passes beyond the other stroke's end keeps its shape (ビ's ゛ over its ヒ).
-     - The skeleton bends a stroke's upper end, where the brush lands, toward a corner of the source's slanted cut (に's tick). Under 33 degrees that end runs on along its line instead. From 33 degrees the turn is the stroke's own curl (こ's lower stroke) and stays.
-     - A stroke start that turns 20 degrees or more within its first stretch takes no entry serif or beak, in any script, so こ, ん, ち and は keep their curls clean.
-     - A cut end turns to meet its stroke at 40 degrees at least, so Katagami Sans's level cut does not chop ر's tail a stroke long.
-   - A Latin terminal finishes a stroke, so only the end a stroke is written toward takes one. That is the lower end, or the right end when both sit level, or the upper end of a short straight stroke rising to the right (提).
-   - Curves are re-integrated with their tangents pushed toward or away from the axes, until a circle would reach the target o's superellipse exponent. Hanzi and Hangul take all of that. Kana take 0.35 of it, so their brush curves stay curves.
-   - The face is Noto's own. It is scaled by three parts the target's cap-height ratio to Noto's Latin and one part its x-height ratio, and narrowed or widened by o's side bearings. Noto sets Hangul on a 920-unit advance, and the port keeps that advance through the face's width.
-4. **Sheet.** `port/sheet.py` sets each sheet in this order:
-   - the Latin line;
-   - the test set (永, 20 hanzi, 10 kana and 10 Hangul) in this version and in round 1;
-   - Katagami CJK 1.8 for comparison, on Katagami inputs only;
-   - 永 large in every version;
-   - a mixed line and the measured numbers.
-5. **Font.** `port/build_font.py` draws a character set and writes a TrueType font of CJK only, licensed OFL as its Noto source requires. `port/page.py` writes a test page that sets each input's Latin first and its ported CJK after it. `port/running.py` draws the same running text into PNG proofs.
+4. **Drawing.** Strokes are drawn one at a time and united with path booleans. Turns get mitred corners, and small steps where two strokes' edges miss are closed.
+5. **Checking.** A legibility gate compares each port with Noto at a phone's text size: counters stay open, gaps stay clear, and no stroke goes missing. macOS Vision then reads the ported words back.
 
-## Japanese forms
+[docs/engine.md](docs/engine.md) gives every rule with its numbers, the legibility gate, the Japanese forms, and the known failures in detail.
 
-![The same Japanese line set with lang zh and with lang ja: 画, 海, 直, 角 and 写 change to their Japanese forms](docs/jp-forms.png)
+## Why Noto Sans CJK
 
-Noto draws 422 of the set's characters differently in its Japanese font. The JP glyphs of 画, 海, 直, 角 and 写 differ, and so do the centred ！ and ？. Each test font carries these as a second glyph, traced from Noto Sans CJK JP, and a `locl` lookup for the Japanese language selects them. Text marked `lang="ja"` takes the Japanese forms, and other text keeps the SC forms.
+| Source | Strokes | License | Result |
+| --- | --- | --- | --- |
+| Noto Sans CJK (Source Han Sans) | overlapping contours, mostly one per stroke | OFL 1.1 | used |
+| Katagami CJK 1.8 | merged per component | OFL 1.1 | would need skeletons through junctions |
+| Make Me a Hanzi, Hanzi Writer | stroke medians | Arphic Public License | cannot become OFL |
+| KanjiVG | stroke paths, Japanese only | CC BY-SA 3.0 | cannot become OFL |
 
-## Run
+Few-shot machine learning generators, such as FontDiffuser, were read about but not run. They output small raster images that need tracing, their training sets carry no OFL-compatible license, and they cannot keep the exact stem and serif numbers this method carries.
 
-Byeonhwa needs Python 3.12 or later and the packages in `requirements.txt`.
+## Run it locally
+
+The site needs Node and pnpm.
+
+```bash
+cd site && pnpm install && pnpm dev
+```
+
+It serves at http://localhost:3079. [docs/site.md](docs/site.md) describes the site and the scripts that build its data.
+
+The Python engine writes the test fonts, contact sheets and proofs. It needs Python 3.12 or later and the packages in `requirements.txt`.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
 
-It reads its sources from `vendor/`, which git ignores. Put each download in its own folder there:
+It reads its sources from `vendor/`, which git ignores. Put each download in its own folder:
 
-- `noto-cjk-sc-vf/`: `NotoSansCJKsc-VF.otf` from [notofonts/noto-cjk](https://github.com/notofonts/noto-cjk) (`Sans/Variable/OTF`), with its LICENSE (OFL 1.1, Reserved Font Name "Source").
-- `noto-cjk-jp-vf/`: `NotoSansCJKjp-VF.otf` from the same folder, under the same license.
-- `noto-cjk-tc-vf/`: `NotoSansCJKtc-VF.otf` from the same folder, under the same license.
-- `noto-hebrew/`, `noto-arabic/`, `noto-thai/`, `noto-devanagari/`: Noto Sans Hebrew, Arabic, Thai and Devanagari from google/fonts (`ofl/notosans…`), each with its OFL.txt, for the site's other scripts.
-- `noto-sans/`: `NotoSans[wdth,wght].ttf` from google/fonts (`ofl/notosans`), with its OFL.txt, for the Greek and Cyrillic an input lacks.
-- `arvo/`: `Arvo-Regular.ttf` from [google/fonts](https://github.com/google/fonts) (`ofl/arvo`), with its OFL.txt (Reserved Font Name "Arvo").
-- `eb-garamond/`: `EBGaramond[wght].ttf` from google/fonts (`ofl/ebgaramond`), with its OFL.txt.
-- `hanzi-freq/`: `junda-modern.html`, Jun Da's Modern Chinese character frequency list (lingua.mtsu.edu). Only its ranking is used, to choose the 1,000 hanzi.
+- `noto-cjk-sc-vf/`, `noto-cjk-jp-vf/` and `noto-cjk-tc-vf/`: `NotoSansCJKsc-VF.otf`, `NotoSansCJKjp-VF.otf` and `NotoSansCJKtc-VF.otf` from [notofonts/noto-cjk](https://github.com/notofonts/noto-cjk) (`Sans/Variable/OTF`), each with its license.
+- `noto-hebrew/`, `noto-arabic/`, `noto-thai/` and `noto-devanagari/`: Noto Sans Hebrew, Arabic, Thai and Devanagari from [google/fonts](https://github.com/google/fonts), for the legibility gate's other scripts.
+- `noto-sans/`: `NotoSans[wdth,wght].ttf` from google/fonts, for the Greek and Cyrillic an input lacks.
+- `arvo/` and `eb-garamond/`: `Arvo-Regular.ttf` and `EBGaramond[wght].ttf` from google/fonts.
+- `hanzi-freq/`: `junda-modern.html`, Jun Da's frequency list from lingua.mtsu.edu. Only its ranking is used.
 
-Katagami Sans and Serif come from a checkout of [Katagami](https://github.com/Kevin-Liu-01/Katagami). Set `KATAGAMI_FONTS` to its `fonts` folder. Without it, `~/repos/Katagami/fonts` is used. The site is drawn from Katagami 2.0. From Katagami 1.9 the default l of Sans, Serif and Round has a tail, which Byeonhwa reads as a stem with no foot serif, so `port/inputs.py` reads each Katagami input through a copy in `build/katagami/` whose l is the plain l that cv05 selects.
+Katagami Sans and Serif come from a checkout of [Katagami](https://github.com/Kevin-Liu-01/Katagami). Set `KATAGAMI_FONTS` to its `fonts` folder, or keep it at `~/repos/Katagami/fonts`.
 
-Trace the medians once, then build a font for each input:
+Trace the medians once, then build a font for an input:
 
 ```bash
 .venv/bin/python -I -B port/build_font.py medians
@@ -127,149 +100,16 @@ Trace the medians once, then build a font for each input:
 .venv/bin/python -I -B port/build_font.py vendor/arvo/Arvo-Regular.ttf Slab
 ```
 
-Draw a contact sheet, the test page, the running-text proofs and the README's pictures:
+Fonts go to `build/fonts/`. `port/sheet.py`, `port/page.py`, `port/running.py` and `port/legible.py --ocr` draw the contact sheets, the test page, running-text proofs and the legibility gate's report into `proofs/`.
 
-```bash
-.venv/bin/python -I -B port/sheet.py "$KATAGAMI_FONTS/serif/KatagamiSerif[wght].ttf" --katagami
-```
+## Layout
 
-```bash
-.venv/bin/python -I -B port/page.py
-```
-
-```bash
-.venv/bin/python -I -B port/running.py
-```
-
-```bash
-.venv/bin/python -I -B port/readme_images.py
-```
-
-- `port/round1.py` renders round 1 (commit f6c4bcb) for the sheets.
-- `port/face_compare.py` sets each input's mixed line under the old and new face rules.
-- `port/zoom.py` and `port/debug_medians.py` draw a few glyphs large and the medians over the source.
-
-Git ignores the output folders. Sheets go to `proofs/`, and fonts, the test page and cached medians go to `build/`. The README's pictures in `docs/` are committed.
-
-## Test fonts
-
-`port/build_font.py` writes one font per input into `build/fonts/` (not committed). Each covers 3,574 characters in 3,996 glyphs:
-
-- all 183 kana;
-- the 2,350 Hangul syllables of KS X 1001;
-- the 1,000 most frequent hanzi in Jun Da's Modern Chinese list;
-- common CJK punctuation;
-- every character of the test page;
-- the 422 Japanese forms.
-
-The set was sized by build time. Medians for the whole set take about 4 minutes once, on 6 processes. Each font then takes about a minute to draw and a few seconds to write.
-
-| Input | Test font |
-| --- | --- |
-| Katagami Sans | Byeonhwa Test KSans |
-| Katagami Serif | Byeonhwa Test KSerif |
-| Arvo | Byeonhwa Test Slab |
-| EB Garamond | Byeonhwa Test Oldstyle |
-
-- The fonts are OFL, carrying Noto's copyright and Reserved Font Name ("Source") in the name table and in `OFL.txt` beside them.
-- The names avoid every Reserved Font Name ("Source", "Arvo").
-- Outlines are lines at 0.6-unit tolerance, with no hinting, no kerning and no vertical metrics.
-
-## Site
-
-`site/` is the Next.js site at byeonhwa.kevinliu.studio. The page is one case of metal type on a bench under a lamp, drawn with WebGL2 (`site/lib/case.ts`, `site/components/Case.tsx`). The case holds one sort for each of the 3,996 glyphs the converter draws, in three trays: hanzi with the Japanese forms, kana with punctuation, and Hangul (`site/lib/trays.ts`). Each face carries its glyph the right way round, so the case reads from above, until a person turns the faces to read mirrored as real type does.
-
-The case opens looking straight down on raw metal. A fire spreads from the middle along a ragged front and casts every face in Byeonhwa's port of Inter, the first sample, and the view comes down over the type, still looking straight down, close enough to read it.
-
-Pick one of fourteen sample fonts, or drop a .ttf, .otf, .woff or .woff2 file anywhere on the page, and Byeonhwa casts the case again from it. Each sort rises molten and throws sparks and embers the moment a worker draws its glyph. Its new face lands at its hottest and churns. The face around the glyph cools first under a dark skin that keeps its last heat in its cracks, so the glyph shows in fire before it sets and then smoulders out. The casting flickers on the sorts around it, and the air above it shimmers. The view sets off for the first sorts the moment a font is chosen and follows the casting in the view the person chose, straight down unless they chose another, until they move it. Beside the case, 永 is taken apart on its large type body with its 米字 guide: its medians, the Latin letter each stroke end borrows, and its strokes (`site/lib/byeonhwa/anatomy.ts`). When the last glyph is drawn, the view comes back to rest straight down over the hanzi, or goes to the view the person chose, and the console offers the font to download on a sort of its own, which comes out of the mould hot and cools to metal.
-
-The page's controls float over the case on slips of paper. What is chosen is type metal like the sorts: the font and the view chosen, and the font a run casts. The icons are 변 polished on the face of a sort. The accent is the orange of metal as it is cast, and marks what Byeonhwa is doing now. The interface is set in IBM Plex Sans and Mono.
-
-Drag to slide the case under the pointer. A drag let go while it moves glides on. A drag with the right button, or with Shift, Option or Control held, turns the case all the way round and tilts it from straight down to the height of the type. Two fingers on a trackpad look around, and a pinch or a mouse wheel comes nearer toward the point under the pointer. On a phone one finger slides the case, and two fingers pinch, twist it, and tilt it as they move up or down together. The arrow keys move the view, and with Shift they turn it (`site/lib/orbit.ts`). The slip at the left edge holds four views: across the rows at a slant, straight down, low among the type, and the whole case (`site/components/Views.tsx`). The view straight down is the one the page rests in. The keys 1 to 4 choose them, and Escape returns to the view straight down. Under them the Mirror button, or the key M, turns every face over to read mirrored, the way a sort carries its glyph so that it prints the right way round, and turns them back. The faces turn in a wave out from the middle of the view. Under it the Sound button, or the key S, turns the case's sound on or off: a felt piano and pad under the case, the pour and the sparks while a run casts, a tick as a sort is held up, a click as one is put back or a run begins, the metal cooling when a run ends, and a ripple as the faces turn (`site/lib/sound.ts`). Nothing loads or plays until a person first presses or types, and the page remembers a person who turned the sound off. The music and the sounds were generated with ElevenLabs. Below them a button opens a sheet of every control, as do ⌘K (Ctrl K elsewhere) and ?, and on a touch screen it lists the gestures (`site/components/Help.tsx`). The About link at the top right turns the case to look straight down and lays a sheet of paper on the type at `/about`. The sheet falls onto the type under its own weight and lifts with the page printed on it: why Byeonhwa exists, the sample paragraphs in the font the case is cast in, and the licence. A new cast prints it again (`site/components/About.tsx`). Escape, the close button or the link lifts it off. The lens focuses on the sort under the pointer, or on the point the view circles, and keeps a band several sorts deep sharp. Each tap of its blur reads a copy of the picture already smoothed over the gap between taps, so the type out of focus is a smooth wash. Pressing a sort holds it up out of the case, where it burns as an ember and lifts embers of its own, and the view comes over it to look down on its glyph, with the glyph and its code point on a proof beside it. Pressing it again puts it back and returns the view. A run is followed from high enough to read the glyphs as they are cast, unless the person chose the low view. With reduced motion asked for, the view holds still and the faces change in place.
-
-A pool of Web Workers stays booted between runs, so a second font starts at once (`site/lib/porter.ts`). `site/lib/byeonhwa/PORTING.md` describes the porter.
-
-![Byeonhwa's share card: the type case mid-cast, with hanzi drawn from EB Garamond rising molten and throwing sparks](site/public/og.jpg)
-
-- `site/scripts/case-font.ts` draws the case's opening font, `site/public/fonts/case.woff2`, with the converter's engine. Each Japanese form takes a private-use code point from U+E000 in the order the converter draws them, so the page sets every face as text.
-- `port/site_data.py` writes the site's name, address and copy into `site/data/port.json`, and cuts the interface fonts.
-- `site/scripts/identity.ts` draws Byeonhwa's identity with Byeonhwa. The mark is 변 and 화 drawn from Katagami Serif (`site/data/katagami-serif.woff2`), each in a square of manuscript paper, and every icon is 변 in one square.
-- `site/scripts/samples.ts` lists the sample fonts in `site/data/samples.json`, with each name drawn from its own outlines, so the page loads no sample until it is picked. The samples are Inter, Geist, DM Sans, IBM Plex Sans, Roboto, JetBrains Mono, Manrope, Instrument Serif, EB Garamond, Katagami Sans, Arvo, Playfair Display, Oswald and Fraunces. The files in `site/public/samples/` are cut to Basic Latin, except IBM Plex Sans, Arvo and Playfair Display: their Reserved Font Names ask for the files unmodified, so IBM Plex Sans is IBM's own Latin-1 file. Inter, Geist, DM Sans, Roboto, JetBrains Mono and Manrope are static Regulars at weight 400 cut from their variable fonts. `port/site_data.py` cuts Katagami Sans from the same copy the inputs read, so it carries cv05's l. Oswald is a .woff and Arvo a .ttf, so every format the converter reads has a sample.
-- `site/public/og.jpg`, the share card, is a frame of the case casting EB Garamond, taken from the site at 1200 by 630.
-- `port/llms.py` writes `llms.txt`, and `llms-full.txt` with every word the site shows and the steps for porting a font.
-- Next.js writes `robots.txt`, `sitemap.xml` and `manifest.webmanifest` from `site/app/`. Each page has its own canonical link, card and JSON-LD.
-
-```bash
-cd site && pnpm exec tsx scripts/identity.ts && pnpm exec tsx scripts/samples.ts && pnpm exec tsx scripts/case-font.ts
-```
-
-```bash
-.venv/bin/python -I -B port/llms.py
-```
-
-```bash
-cd site && pnpm install && pnpm dev
-```
-
-The site serves at http://localhost:3079.
-
-### Legibility gate
-
-`port/legible.py` checks that a port reads as its source at a phone's text size. It sets "hello" in every input in ten rows: Greek, Cyrillic, simplified and traditional Chinese, Japanese, Korean, Hebrew, Arabic, Thai and Devanagari. These are the rows the scroll story's finale showed before the type case replaced it. Chinese, Japanese and Korean glyphs, and each input's style, come from the engine the converter runs: `port/ts_engine.py` starts `site/scripts/engine.ts` in Node and sends it each glyph's strokes, so `site/` needs `pnpm install` first. Other scripts are drawn by `port/render.py` against their source outlines.
-
-The gate compares each port with its source at 55.4 CSS px to the em, the size the finale set them on a 390-wide phone, on a raster in device pixels at 3×:
-
-- every counter of the source stays open, with at least 2 CSS px² and a fifth of the source's area, and the port closes none the source leaves open;
-- no ink falls outside the source grown by half the port's stroke;
-- no stretch of a source median goes undrawn (a stroke may end up to 1.5 strokes short at a free end, as a dot does);
-- across every gap between source strokes, the port leaves a run of background 1.2 CSS px wide;
-- no ink is thicker than a stroke or a dot of the input where the source is no thicker than a stroke (a ball), and none much thinner than a stroke stands outside the source where the source is not thin (a spur);
-- no serif or beak sits on a stroke start that curls (こ's lower stroke): ink the port has and the same port drawn with serifs of no reach and no beak lacks, within 1.25 strokes of a curled start and nearest that start's own median;
-- no knot (न, म, स) has a dent: read on the 1440 page's finale crop at 4×, a closing of 0.4 strokes' radius fills nothing deeper than 0.05 strokes into the port's knot where Noto's knot has no corner within a stroke, so a cleft, a notch or the scallop between two disks fails, and the square corners where Noto's knot meets its strokes do not;
-- no jog where strokes meet: read on the outline itself, not a raster, any run of straight outline that jogs as the closing above defines fails (`render.outline_jogs`). A ball or a dot on its stroke is a round shape's own and is not read.
-
-Ink outside, balls, spurs and jogs are read without the input's serifs and beaks. `python port/legible.py --ocr` runs the gate over the rows of every input in about a minute, draws them into `proofs/legible/`, and reads each word with macOS Vision (`port/ocr.swift`), from the source and from each port, at the same size. Vision reads Chinese, Japanese, Korean, Arabic, Thai and Cyrillic; it does not read Hebrew, Devanagari or Greek.
-
-- Hebrew, Arabic, Thai and Devanagari pass. Byeonhwa draws them from their Noto sources' medians in the input's measures, at the source's own scale and advances, and keeps every counter of the source outline.
-- Arabic letters join at the source's edges. Devanagari keeps its headline as one bar, run out to the ends of the source's ink at its height, and a gap in that ink stays open (ध's bar stops short of its loop). A knot (न, म, स) is Noto's own outline there, taken from the light master the medians are traced from and moved out by half the difference between the port's stem and that master's, so it keeps Noto's curve at the port's weight. A stroke's free end inside a knot stops at its centre. Within 0.12 of a stem of a knot the port keeps to Noto's outline at the same weight, and the knot meets its strokes in Noto's square corners, filled only to 0.12 of a stem: a wider fillet melted न's and म's knots into their strokes. A half form's arm runs into the next letter (स्त), and a mark above the headline (े) comes down onto it flush, with no serif or terminal between.
-- Greek and Cyrillic come with the Latin input. An input without them takes the letters they share with Latin from its own Latin, and Byeonhwa draws the rest from Noto Sans's strokes in its measures. Arvo is that input.
-
-```bash
-.venv/bin/python -I -B port/legible.py --ocr
-```
-
-## Why this stroke source
-
-The candidates were measured against an output that must be OFL:
-
-| Source | Strokes | License | Verdict |
-| --- | --- | --- | --- |
-| Noto Sans CJK VF (= Source Han Sans VF) | overlapping contours, mostly one per stroke: 人 2, 大 3, 天 4, 永 7 | OFL 1.1 | used |
-| Katagami CJK 1.8 (IBM Plex / Frex Sans) | merged per component: 人 1, 大 2, 永 4 | OFL 1.1 | needs skeletonizing through junctions |
-| Make Me a Hanzi, Hanzi Writer | stroke medians | Arphic Public License (copyleft) | cannot become OFL |
-| KanjiVG | stroke paths, Japanese only | CC BY-SA 3.0 | share-alike, cannot become OFL |
-
-Few-shot ML generators (FontDiffuser and the cross-lingual font papers) were checked on paper only, not run. They output small raster images that would need tracing. Their training sets are font collections with no stated OFL-compatible license. They also cannot promise the exact stem and serif numbers this method carries.
-
-## Known failures
-
-- **Light Garamond.** The face now grows to 0.88 × 0.85 for EB Garamond. Its CJK still reads light, because its horizontals are 35 units, taken from its 38-unit bar.
-- **Dots, hooks and starts are found by rule.**
-  - A dot is short and straight. It falls to the right, or is too short to be anything else, or is a steep stroke falling left that Noto's heavy master keeps a stem wide (心's left dot, 忄).
-  - The rising tick of 氵 passes that last test and is drawn as a teardrop, heavy at its start.
-  - A hook turns 78° or more, off a straight stem, abruptly. The classes are named from stem and arm direction, and only falling against rising changes the drawing (j's tail against t's).
-  - Which end a stroke finishes at is read from its shape, not from stroke order.
-- **The serif roof** is split into a dot and a 横钩 only when the roof is one contour with two short legs.
-- **Corner rounding** softens the stroke bodies only, and serifs, beaks and hook tips stay sharp. Where the rounding misreads a contour, the glyph keeps square corners. It misreads one when it takes away a piece longer than three radii (Garamond's 글) or adds ink the plain outline lacks (Garamond's 欢, where it filled 人 between its legs).
-- **Kana squareness** takes 0.35 of the Latin's curve warp. 0.35 is chosen by eye, not measured.
-- **Japanese forms** cover the 422 characters of the set whose Japanese form differs. Kanji outside the 1,000 hanzi are not in the fonts.
-- **Garamond's Devanagari knots** keep small horns where a fillet meets its stroke. EB Garamond's measured corner radius (17 units) rounds them into curves longer than a jog, which the closing leaves as they are.
-- **Vision's read of a dense glyph is fickle.** Vision reads Noto's 囉 as 囉 at every size, but a port of it as 囉, 囃, 囖 or 𡃈 by turns as its size moves a few pixels. The gate reads each word at five sizes around the phone's, and the most common read stands. Katagami Sans's 哈囉 reads as 哈𡃈 at three of them.
-- **Seams the joins miss.** Two contours are joined only when their ends meet end to end. A stroke the source splits at a T stays split.
+- `port/` holds the Python engine and its tools.
+- `site/` holds the Next.js site. `site/lib/byeonhwa/` is the engine in TypeScript, which runs in Web Workers on CanvasKit, Skia compiled to WebAssembly.
+- `docs/` holds the README's pictures and the longer documents.
 
 ## License
 
-- The code is licensed under the MIT License, in `LICENSE`.
-- Every font Byeonhwa outputs is licensed under the SIL Open Font License 1.1, because its strokes come from Noto Sans CJK. Each test font carries Noto's copyright and its Reserved Font Name "Source" in its name table and in the `OFL.txt` written beside it, and no output font may use the name "Source". `site/public/fonts/` holds the license of every font the site serves.
+The code is under the MIT License, in `LICENSE`. Every font Byeonhwa writes is under the SIL Open Font License 1.1, because its strokes come from Noto Sans CJK. Each font carries Noto's copyright and its Reserved Font Name "Source", and no output font may use that name. `site/public/fonts/` holds the license of every font the site serves.
 
-Contact sheet colours follow Katagami `tools/proof.py`. No Katagami code is copied.
+The site's music and sounds were generated with ElevenLabs. The contact sheet colours follow Katagami's `tools/proof.py`, and no Katagami code is copied.
