@@ -10,24 +10,24 @@ Try it at [byeonhwa.kevinliu.studio](https://byeonhwa.kevinliu.studio). Pick one
 
 ## What it makes
 
-Each font has 3,996 glyphs:
+Each font has 7,655 glyphs:
 
-- the 1,000 most frequent hanzi in Jun Da's Modern Chinese frequency list, which cover 89.1% of running Chinese text;
+- the 3,500 most frequent hanzi in Jun Da's Modern Chinese frequency list, which cover 99.5% of running Chinese text;
 - the 2,350 Hangul syllables of KS X 1001, the set EUC-KR encodes;
-- all 183 kana, 24 CJK punctuation marks and 17 further characters used on the test page;
-- 422 Japanese forms, which text marked `lang="ja"` selects through a `locl` lookup.
+- all 183 kana, 24 CJK punctuation marks and 13 further characters used on the test page;
+- 1,585 Japanese forms, which text marked `lang="ja"` selects through a `locl` lookup.
 
-A run in the browser took 11.6 seconds for Inter and 91 seconds for EB Garamond on a Mac with 18 cores. Serif fonts take longer because each serif, beak and terminal is joined to its stroke with a path boolean.
+A run in the browser took 24 seconds for Inter and 3 minutes 17 seconds for EB Garamond on a Mac with 18 cores. Serif fonts take longer because each serif, beak and terminal is joined to its stroke with a path boolean.
 
 ## Limits
 
 - Every glyph keeps the structure and proportions of Noto Sans CJK. Byeonhwa changes stroke widths, contrast, stroke ends and curves. It does not redesign a character. A serif input keeps Noto's Gothic skeleton and gains serif ends and Ming-style triangles on its bars, which is still some way from a true Ming or Mincho design.
-- 1,000 hanzi cover about nine characters in ten of ordinary Chinese prose. The rest fall back to another font. Japanese kanji outside the 1,000 are missing too.
+- The 3,500 hanzi leave about one character in 220 of Chinese prose to another font. The set follows simplified Chinese, so Japanese kanji whose form differs, such as 時, 語 and 駅, are missing.
 - The fonts have no hinting, no kerning and no vertical metrics. Outlines are straight segments at a tolerance of 0.6 units.
 - Light serif fonts come out light. EB Garamond's horizontals are 35 units, from its 38-unit bar.
 - Dots, hooks and the end a stroke finishes at are found by rule from each stroke's shape, so some are misread. The rising tick of 氵 is drawn as a teardrop.
 - Italic and symbol fonts are refused, since Byeonhwa measures upright letters.
-- In the last census, 39 of 7,248 glyphs drawn from four test fonts had a fault the legibility gate counts, such as a jog where two strokes meet.
+- In the last census, run before the set grew to 3,500 hanzi, 39 of 7,248 glyphs drawn from four test fonts had a fault the legibility gate counts, such as a jog where two strokes meet.
 
 ## How it works
 

@@ -58,7 +58,7 @@ COPY = {
         "and curves of letters such as l, E, o and i, and redraws every stroke of Noto Sans CJK with them. A "
         "vertical stroke ends in the l's serif, a horizontal one in the E's beak, and a dot takes the shape "
         "of the i's dot.",
-        "Each run writes a test font of about 4,000 glyphs in the browser, licensed under the SIL Open Font "
+        "Each run writes a test font of about 7,700 glyphs in the browser, licensed under the SIL Open Font "
         "License 1.1. It shows how a mixed line reads in one design before anyone draws the real thing.",
     ],
     "stages": [
@@ -67,8 +67,8 @@ COPY = {
         "Each stroke takes its width and its ends from the Latin letters set beside it.",
         "Every stroke is drawn again with the shapes measured from those letters.",
     ],
-    "fonts": "Each input becomes an installable test font of about 4,000 glyphs. It covers the kana, "
-             "the 2,350 common Hangul syllables and the 1,000 most frequent hanzi, with Japanese forms "
+    "fonts": "Each input becomes an installable test font of about 7,700 glyphs. It covers the kana, "
+             "the 2,350 common Hangul syllables and the 3,500 most frequent hanzi, with Japanese forms "
              "for Japanese text.",
     "footer": f"{NAME} is by Kevin Liu. The test fonts are licensed under the SIL Open Font License 1.1, "
               "and their strokes come from Noto Sans CJK.",

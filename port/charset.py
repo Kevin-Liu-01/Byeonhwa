@@ -1,8 +1,9 @@
 """The characters a test font covers.
 
 All kana, common CJK punctuation, the 2,350 Hangul syllables of KS X 1001 (exactly the
-syllables EUC-KR encodes), the 1,000 most frequent hanzi in Jun Da's Modern Chinese
-character frequency list, and every character of the test set and the test page.
+syllables EUC-KR encodes), the 3,500 most frequent hanzi in Jun Da's Modern Chinese
+character frequency list (99.5% of running Chinese text), and every character of the test set
+and the test page.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ def hangul() -> list[str]:
     return out
 
 
-def hanzi(n: int = 1000) -> list[str]:
+def hanzi(n: int = 3500) -> list[str]:
     text = FREQ.read_bytes().decode("gb18030", errors="replace")
     return [ch for _, ch in re.findall(r"(?:<pre>|<br>)(\d+)\t(\S)\t", text)][:n]
 

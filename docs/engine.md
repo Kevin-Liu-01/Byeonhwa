@@ -80,20 +80,20 @@ The full rules of the engine, step by step, with the numbers each rule uses. The
 
 ![The same Japanese line set with lang zh and with lang ja: 画, 海, 直, 角 and 写 change to their Japanese forms](jp-forms.png)
 
-Noto draws 422 of the set's characters differently in its Japanese font. The JP glyphs of 画, 海, 直, 角 and 写 differ, and so do the centred ！ and ？. Each test font carries these as a second glyph, traced from Noto Sans CJK JP, and a `locl` lookup for the Japanese language selects them. Text marked `lang="ja"` takes the Japanese forms, and other text keeps the SC forms.
+Noto draws 1,585 of the set's characters differently in its Japanese font. The JP glyphs of 画, 海, 直, 角 and 写 differ, and so do the centred ！ and ？. Each test font carries these as a second glyph, traced from Noto Sans CJK JP, and a `locl` lookup for the Japanese language selects them. Text marked `lang="ja"` takes the Japanese forms, and other text keeps the SC forms.
 
 ## Test fonts
 
-`port/build_font.py` writes one font per input into `build/fonts/` (not committed). Each covers 3,574 characters in 3,996 glyphs:
+`port/build_font.py` writes one font per input into `build/fonts/` (not committed). Each covers 6,070 characters in 7,655 glyphs:
 
 - all 183 kana;
 - the 2,350 Hangul syllables of KS X 1001;
-- the 1,000 most frequent hanzi in Jun Da's Modern Chinese list;
+- the 3,500 most frequent hanzi in Jun Da's Modern Chinese list, 99.5% of running Chinese text;
 - common CJK punctuation;
 - every character of the test page;
-- the 422 Japanese forms.
+- the 1,585 Japanese forms.
 
-The set was sized by build time. Medians for the whole set take about 4 minutes once, on 6 processes. Each font then takes about a minute to draw and a few seconds to write.
+The set was first sized by build time at 1,000 hanzi, then grew to 3,500 to cover 99.5% of running Chinese text. Medians for the whole set take about 4 minutes once, on 12 processes. Each font then takes about 3 minutes to draw on 12 processes and a few seconds to write.
 
 | Input | Test font |
 | --- | --- |
@@ -155,7 +155,7 @@ Few-shot ML generators (FontDiffuser and the cross-lingual font papers) were che
 - **The serif roof** is split into a dot and a 横钩 only when the roof is one contour with two short legs.
 - **Corner rounding** softens the stroke bodies only, and serifs, beaks and hook tips stay sharp. Where the rounding misreads a contour, the glyph keeps square corners. It misreads one when it takes away a piece longer than three radii (Garamond's 글) or adds ink the plain outline lacks (Garamond's 欢, where it filled 人 between its legs).
 - **Kana squareness** takes 0.35 of the Latin's curve warp. 0.35 is chosen by eye, not measured.
-- **Japanese forms** cover the 422 characters of the set whose Japanese form differs. Kanji outside the 1,000 hanzi are not in the fonts.
+- **Japanese forms** cover the 1,585 characters of the set whose Japanese form differs. Kanji outside the 3,500 hanzi are not in the fonts.
 - **Garamond's Devanagari knots** keep small horns where a fillet meets its stroke. EB Garamond's measured corner radius (17 units) rounds them into curves longer than a jog, which the closing leaves as they are.
 - **Vision's read of a dense glyph is fickle.** Vision reads Noto's 囉 as 囉 at every size, but a port of it as 囉, 囃, 囖 or 𡃈 by turns as its size moves a few pixels. The gate reads each word at five sizes around the phone's, and the most common read stands. Katagami Sans's 哈囉 reads as 哈𡃈 at three of them.
 - **Seams the joins miss.** Two contours are joined only when their ends meet end to end. A stroke the source splits at a T stays split.

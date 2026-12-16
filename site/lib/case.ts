@@ -21,7 +21,7 @@ export type Layout = { sorts: Sort[]; walls: Wall[]; bounds: Bounds };
 /** Paints one face white on black into a square `size` pixels across at the context's origin. */
 export type Paint = (ctx: CanvasRenderingContext2D, slot: number, size: number) => void;
 
-export const COLS = 64; // atlas cells a row
+export const COLS = 88; // atlas cells a row: 7,744 cells, one for each of the 7,655 glyphs and the blank
 export const BLANK = COLS * COLS - 1; // the last cell stays empty, for a quad
 const SIZE = 0.94; // a sort's face, on a pitch of 1
 const FLOOR = 1.4; // how far below the type the bench is
@@ -621,11 +621,11 @@ export class TypeCase {
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
-    // the atlas: one 8-bit channel, 64 cells a row, as large as the device allows up to 4096
+    // the atlas: one 8-bit channel, COLS cells a row, 64 pixels a cell where the device allows
     this.cell = (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) >= COLS * 64 ? 64 : 32;
     this.faces = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, this.faces);
-    gl.texStorage2D(gl.TEXTURE_2D, Math.log2(this.cell * COLS) + 1, gl.R8, this.cell * COLS, this.cell * COLS);
+    gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(this.cell * COLS)) + 1, gl.R8, this.cell * COLS, this.cell * COLS);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     const an = gl.getExtension("EXT_texture_filter_anisotropic");

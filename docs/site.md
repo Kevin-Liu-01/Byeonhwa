@@ -1,6 +1,6 @@
 # The site
 
-`site/` is the Next.js site at byeonhwa.kevinliu.studio. The page is one case of metal type on a bench under a lamp, drawn with WebGL2 (`site/lib/case.ts`, `site/components/Case.tsx`). The case holds one sort for each of the 3,996 glyphs the converter draws, in three trays: hanzi with the Japanese forms, kana with punctuation, and Hangul (`site/lib/trays.ts`). Each face carries its glyph the right way round, so the case reads from above, until a person turns the faces to read mirrored as real type does.
+`site/` is the Next.js site at byeonhwa.kevinliu.studio. The page is one case of metal type on a bench under a lamp, drawn with WebGL2 (`site/lib/case.ts`, `site/components/Case.tsx`). The case holds one sort for each of the 7,655 glyphs the converter draws, in three trays: hanzi with the Japanese forms, kana with punctuation, and Hangul (`site/lib/trays.ts`). Each face carries its glyph the right way round, so the case reads from above, until a person turns the faces to read mirrored as real type does.
 
 The case opens looking straight down on raw metal. A fire spreads from the middle along a ragged front and casts every face in Byeonhwa's port of Inter, the first sample, and the view comes down over the type, still looking straight down, close enough to read it.
 

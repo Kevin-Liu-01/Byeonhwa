@@ -28,8 +28,8 @@ HOWTO = {
         "Open byeonhwa.kevinliu.studio and pick a sample font, or drop a .ttf, .otf, .woff or .woff2 file of up to "
         "30 MB anywhere on the page.",
         "Byeonhwa measures the stems, serifs, terminals and curves of the font's H, E, the letters a to z and the period.",
-        "Web Workers on your device draw about 4,000 glyphs in that style. They cover the kana, the 2,350 common "
-        "Hangul syllables and the 1,000 most frequent hanzi, with Japanese forms for Japanese text.",
+        "Web Workers on your device draw about 7,700 glyphs in that style. They cover the kana, the 2,350 common "
+        "Hangul syllables and the 3,500 most frequent hanzi, with Japanese forms for Japanese text.",
         "You download a TTF. Your font never leaves your device.",
     ],
     "limits": [
