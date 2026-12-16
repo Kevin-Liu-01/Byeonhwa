@@ -6,7 +6,6 @@ pipeline.png shows 永 at each step for Katagami Serif: Noto's outlines, the med
 their ends, the Latin letter each stroke borrows from, and the redrawn glyph.
 inputs.png sets a mixed line in each input with its test font. jp-forms.png sets
 Japanese text with and without the fonts' Japanese forms. Build the fonts first.
-port/cards.py draws the site's share cards.
 """
 
 from __future__ import annotations

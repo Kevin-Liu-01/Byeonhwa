@@ -6,8 +6,8 @@ export const metadata = pageMeta({
   path: "/",
   title: data.name,
   description: data.description,
-  card: "/og.png",
-  alt: "Byeonhwa's manuscript sheet: a Latin font's letters on ruled lines, and the Chinese, Japanese and Korean it drew from them in squares.",
+  card: "/og.jpg",
+  alt: "The type case mid-cast: hanzi drawn from EB Garamond rise molten from their sorts and throw sparks.",
 });
 
 // The case is the page (layout.tsx).

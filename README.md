@@ -1,8 +1,18 @@
 # Byeonhwa
 
-Byeonhwa reads a Latin typeface and draws Chinese, Japanese and Korean characters with its stems, serifs, terminals and curves. It writes an installable test font of about 4,000 CJK glyphs for each Latin input, and a contact sheet of the measurements. The name is 변화 (byeonhwa), the Korean reading of 變化, which Chinese reads biànhuà: change, the change from one writing system's strokes into another's.
+Byeonhwa turns a Latin font into a Chinese, Japanese and Korean font. It measures 13 letters of the Latin font and redraws 3,996 CJK glyphs with their stems, serifs, terminals and curves.
 
-The site is at [byeonhwa.kevinliu.studio](https://byeonhwa.kevinliu.studio).
+Try it at [byeonhwa.kevinliu.studio](https://byeonhwa.kevinliu.studio). Pick one of fourteen sample fonts or drop your own .ttf, .otf, .woff or .woff2 file, and the case of metal type casts every sort again in the new font. When the last sort is cast, the font is ready to download.
+
+![The type case in Byeonhwa's site: sorts cast in a new font rise molten and throw sparks while 永 is taken apart beside it](docs/case.webp)
+
+- A font holds 3,996 glyphs. They are the 1,000 most frequent hanzi, which cover 89.1% of running Chinese text, the 2,350 Hangul syllables of KS X 1001, all 183 kana, CJK punctuation, and 422 Japanese forms that text marked `lang="ja"` selects.
+- A run took 11.6 seconds for Inter and 91 seconds for EB Garamond on a Mac with 18 cores. Serif fonts take longer because every serif, beak and terminal is joined to its stroke with a boolean operation.
+- The browser does all the work, in Web Workers running CanvasKit (Skia compiled to WebAssembly). The font never leaves the device, and no AI model or server is involved.
+- The same Latin font always gives the same CJK font, since every stroke end is drawn from a measured Latin end.
+- The code is MIT. Every font Byeonhwa writes is under the SIL Open Font License 1.1, as its stroke source, Noto Sans CJK, is.
+
+The name is 변화 (byeonhwa), the Korean reading of 變化, which Chinese reads biànhuà: change, the change from one writing system's strokes into another's.
 
 ![A mixed line in Katagami Sans, Katagami Serif, Arvo and EB Garamond, each followed by the CJK the tool drew from it](docs/inputs.png)
 
@@ -179,18 +189,18 @@ Drag to slide the case under the pointer. A drag let go while it moves glides on
 
 A pool of Web Workers stays booted between runs, so a second font starts at once (`site/lib/porter.ts`). `site/lib/byeonhwa/PORTING.md` describes the porter.
 
-![Byeonhwa's home page card: Katagami Serif's letters on the copybook lines with a mark where each number was taken, 永 taken apart in a manuscript square, and a row of glyphs Byeonhwa drew from it](site/public/og.png)
+![Byeonhwa's share card: the type case mid-cast, with hanzi drawn from EB Garamond rising molten and throwing sparks](site/public/og.jpg)
 
 - `site/scripts/case-font.ts` draws the case's opening font, `site/public/fonts/case.woff2`, with the converter's engine. Each Japanese form takes a private-use code point from U+E000 in the order the converter draws them, so the page sets every face as text.
 - `port/site_data.py` writes the site's name, address and copy into `site/data/port.json`, and cuts the interface fonts.
 - `site/scripts/identity.ts` draws Byeonhwa's identity with Byeonhwa. The mark is 변 and 화 drawn from Katagami Serif (`site/data/katagami-serif.woff2`), each in a square of manuscript paper, and every icon is 변 in one square.
 - `site/scripts/samples.ts` lists the sample fonts in `site/data/samples.json`, with each name drawn from its own outlines, so the page loads no sample until it is picked. The samples are Inter, Geist, DM Sans, IBM Plex Sans, Roboto, JetBrains Mono, Manrope, Instrument Serif, EB Garamond, Katagami Sans, Arvo, Playfair Display, Oswald and Fraunces. The files in `site/public/samples/` are cut to Basic Latin, except IBM Plex Sans, Arvo and Playfair Display: their Reserved Font Names ask for the files unmodified, so IBM Plex Sans is IBM's own Latin-1 file. Inter, Geist, DM Sans, Roboto, JetBrains Mono and Manrope are static Regulars at weight 400 cut from their variable fonts. `port/site_data.py` cuts Katagami Sans from the same copy the inputs read, so it carries cv05's l. Oswald is a .woff and Arvo a .ttf, so every format the converter reads has a sample.
-- `site/scripts/cards.ts` draws the share cards from what the converter draws: a sample's letters on the copybook lines, 永 taken apart, and a row of squares. `og.png` is Katagami Serif, 1200 by 630.
+- `site/public/og.jpg`, the share card, is a frame of the case casting EB Garamond, taken from the site at 1200 by 630.
 - `port/llms.py` writes `llms.txt`, and `llms-full.txt` with every word the site shows and the steps for porting a font.
 - Next.js writes `robots.txt`, `sitemap.xml` and `manifest.webmanifest` from `site/app/`. Each page has its own canonical link, card and JSON-LD.
 
 ```bash
-cd site && pnpm exec tsx scripts/identity.ts && pnpm exec tsx scripts/samples.ts && pnpm exec tsx scripts/cards.ts && pnpm exec tsx scripts/case-font.ts
+cd site && pnpm exec tsx scripts/identity.ts && pnpm exec tsx scripts/samples.ts && pnpm exec tsx scripts/case-font.ts
 ```
 
 ```bash
